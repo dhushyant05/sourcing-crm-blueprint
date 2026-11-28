@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../services/session.dart';
 import '../widgets/language_switch.dart';
 import '../widgets/common.dart';
+import '../widgets/presence_toggle.dart';
 import 'chat_screen.dart';
 import 'internal_chat_screen.dart';
 
@@ -135,7 +136,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l.indiaChinaChat), actions: const [LanguageSwitch()]),
+      appBar: AppBar(title: Text(l.indiaChinaChat), actions: [
+        if (context.watch<Session>().presence != null) PresenceToggle(presence: context.read<Session>().presence!),
+        const LanguageSwitch(),
+      ]),
       body: RefreshIndicator(
         onRefresh: () async => _reload(),
         child: AsyncView<_InboxData>(

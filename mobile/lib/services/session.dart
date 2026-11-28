@@ -1,3 +1,4 @@
+import 'presence.dart';
 import 'push.dart';
 import 'quick_unlock.dart';
 import 'dart:async';
@@ -67,6 +68,8 @@ class Session extends ChangeNotifier {
   StreamSubscription? _conn;
 
   SourceEasyRepository get repo => _repo!;
+  /// Customer-support Available/Away. Null when signed out.
+  Presence? presence;
   String? get accessToken => _api?.token;
   String get serverUrl => config.serverUrl;
   @visibleForTesting
@@ -198,8 +201,9 @@ class Session extends ChangeNotifier {
   Future<void> usePassword() => signOut();
 
   /// App lifecycle: lock again when the app comes back after 5+ minutes in the background.
-  void onPaused() { _pausedAt = DateTime.now(); }
+  void onPaused() { _pausedAt = DateTime.now(); presence?.setForeground(false); }
   void onResumed() {
+    presence?.setForeground(true);
     final t = _pausedAt; _pausedAt = null;
     if (t != null && signedIn && unlock.pinSet && DateTime.now().difference(t) > const Duration(minutes: 5)) { locked = true; notifyListeners(); }
   }
@@ -251,6 +255,8 @@ class Session extends ChangeNotifier {
   void _rebuildRepo() {
     _repo = SourceEasyRepository(api: _api!, store: _store!, perms: perms);
     _sync = SyncEngine(_store!, _repo!.replay);
+    presence?.stop();
+    presence = Presence.of(_repo!, storage: _secure)..start();
   }
 
   Future<SyncResult?> syncNow() async {
@@ -283,6 +289,8 @@ class Session extends ChangeNotifier {
     // Drop the in-memory session first so the UI goes straight to the login screen.
     unawaited(Push.stop());
     granted = null; userId = null; avatarUrl = null;
+    presence?.stop();
+    presence = null;
     _repo = null;
     _api = null;
     locked = false; offerPin = false; sessionExpired = expired;
@@ -301,6 +309,8 @@ class Session extends ChangeNotifier {
   @override
   void dispose() {
     _conn?.cancel();
+    presence?.dispose();
+    presence = null;
     super.dispose();
   }
 }

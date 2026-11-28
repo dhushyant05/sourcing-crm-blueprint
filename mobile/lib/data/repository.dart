@@ -332,6 +332,10 @@ class SourceEasyRepository {
   Future<List<Map<String, dynamic>>> quoteOptions(String q) => api.quoteOptions(q);
   Future<Map<String, dynamic>> openDm(List<String> userIds) => api.openDm(userIds);
   Future<void> leaveConversation(String id) => api.leaveConversation(id);
+  Future<Map<String, dynamic>> chatPresence() => api.chatPresence();
+  Future<Map<String, dynamic>> setChatPresence(String status) => api.setChatPresence(status);
+  Future<Map<String, dynamic>> chatPresenceBeat({bool? active}) => api.chatPresenceBeat(active: active);
+
 
   Future<List<Supplier>> suppliers({String? sourcingRequestId}) async {
     if (!perms.canSeeSupplierDetails) return const [];

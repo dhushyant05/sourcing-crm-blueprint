@@ -452,5 +452,18 @@
   "sensitiveMixedWarning": "这段内容看起来像电话、邮箱或价格。在印度与中国的混合对话中，所有成员都能看到。",
   "sendAnyway": "仍要发送",
   "searchQuotes": "搜索报价",
-  "chatOpenOnWeb": "请在 Source Easy 网页版中打开此对话进行回复。"
+  "chatOpenOnWeb": "请在 Source Easy 网页版中打开此对话进行回复。",
+  "presenceAvailable": "在线",
+  "presenceAway": "离开",
+  "presenceAutoAway": "闲置时自动离开",
+  "presenceAutoAwayOff": "关闭",
+  "presenceAutoAwayMin": "{n} 分钟",
+  "@presenceAutoAwayMin": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "presenceHint": "只有有人处于“在线”状态时，客户才会看到客服聊天为在线。"
 }

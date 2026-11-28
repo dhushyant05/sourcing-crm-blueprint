@@ -1467,4 +1467,25 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get chatOpenOnWeb =>
       'Open this conversation in the Source Easy web app to reply.';
+
+  @override
+  String get presenceAvailable => 'Available';
+
+  @override
+  String get presenceAway => 'Away';
+
+  @override
+  String get presenceAutoAway => 'Auto-away when idle';
+
+  @override
+  String get presenceAutoAwayOff => 'Off';
+
+  @override
+  String presenceAutoAwayMin(int n) {
+    return '$n min';
+  }
+
+  @override
+  String get presenceHint =>
+      'Customers see the support chat as Online only while someone is Available.';
 }
