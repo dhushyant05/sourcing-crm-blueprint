@@ -242,4 +242,14 @@ class ServerClient {
   Future<void> leaveConversation(String id) async {
     await send('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/leave');
   }
+
+  /// Own availability for the Customer support desk. `counts` is true only for India / Marketplace / super admin.
+  Future<Map<String, dynamic>> chatPresence() => _data('GET', '/api/chat/presence');
+
+  Future<Map<String, dynamic>> setChatPresence(String status) =>
+      _data('PUT', '/api/chat/presence', {'status': status});
+
+  /// [active] false marks the user auto-away (idle); true clears auto-away. Manual Away is left alone.
+  Future<Map<String, dynamic>> chatPresenceBeat({bool? active}) =>
+      _data('POST', '/api/chat/presence/heartbeat', {if (active != null) 'active': active});
 }

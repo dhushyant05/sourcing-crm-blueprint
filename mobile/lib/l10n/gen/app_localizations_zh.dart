@@ -1448,4 +1448,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chatOpenOnWeb => '请在 Source Easy 网页版中打开此对话进行回复。';
+
+  @override
+  String get presenceAvailable => '在线';
+
+  @override
+  String get presenceAway => '离开';
+
+  @override
+  String get presenceAutoAway => '闲置时自动离开';
+
+  @override
+  String get presenceAutoAwayOff => '关闭';
+
+  @override
+  String presenceAutoAwayMin(int n) {
+    return '$n 分钟';
+  }
+
+  @override
+  String get presenceHint => '只有有人处于“在线”状态时，客户才会看到客服聊天为在线。';
 }

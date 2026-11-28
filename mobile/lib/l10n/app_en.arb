@@ -801,5 +801,18 @@
   "sensitiveMixedWarning": "This looks like a phone number, email or price. In a mixed India–China chat it will be visible to everyone in the conversation.",
   "sendAnyway": "Send anyway",
   "searchQuotes": "Search quotes",
-  "chatOpenOnWeb": "Open this conversation in the Source Easy web app to reply."
+  "chatOpenOnWeb": "Open this conversation in the Source Easy web app to reply.",
+  "presenceAvailable": "Available",
+  "presenceAway": "Away",
+  "presenceAutoAway": "Auto-away when idle",
+  "presenceAutoAwayOff": "Off",
+  "presenceAutoAwayMin": "{n} min",
+  "@presenceAutoAwayMin": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "presenceHint": "Customers see the support chat as Online only while someone is Available."
 }

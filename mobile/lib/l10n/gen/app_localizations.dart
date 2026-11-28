@@ -2815,6 +2815,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open this conversation in the Source Easy web app to reply.'**
   String get chatOpenOnWeb;
+
+  /// No description provided for @presenceAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get presenceAvailable;
+
+  /// No description provided for @presenceAway.
+  ///
+  /// In en, this message translates to:
+  /// **'Away'**
+  String get presenceAway;
+
+  /// No description provided for @presenceAutoAway.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-away when idle'**
+  String get presenceAutoAway;
+
+  /// No description provided for @presenceAutoAwayOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get presenceAutoAwayOff;
+
+  /// No description provided for @presenceAutoAwayMin.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} min'**
+  String presenceAutoAwayMin(int n);
+
+  /// No description provided for @presenceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Customers see the support chat as Online only while someone is Available.'**
+  String get presenceHint;
 }
 
 class _AppLocalizationsDelegate
