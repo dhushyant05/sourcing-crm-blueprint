@@ -25,7 +25,8 @@
     "products": "产品",
     "banners": "横幅",
     "applications": "供应商申请",
-    "chat": "聊天"
+    "chat": "聊天",
+    "videos": "热门视频"
   },
   "header": {
     "search": "按参考编号、线索、产品搜索…",
@@ -993,7 +994,8 @@
       "chat.channels": "团队频道",
       "chat.manage_channels": "管理频道",
       "chat.see_customer_fields": "在聊天中查看客户字段",
-      "chat.see_supplier_fields": "在聊天中查看供应商字段"
+      "chat.see_supplier_fields": "在聊天中查看供应商字段",
+      "catalog.videos": "管理热门视频（短视频）"
     }
   },
   "del": {
@@ -1523,7 +1525,8 @@
       "GREETING": "节日问候",
       "PRODUCT": "产品",
       "BANNER": "横幅",
-      "MARKETPLACE": "商城"
+      "MARKETPLACE": "商城",
+      "TRENDING_VIDEO": "热门视频"
     },
     "place": {
       "LEAD_ATTACHMENT": "询盘附件",
@@ -1542,12 +1545,16 @@
       "BANNER_MOBILE": "横幅（手机）",
       "BANNER_IMAGE": "横幅图片",
       "BANNER_UNUSED": "未使用的横幅文件",
-      "CATALOG_ENQUIRY": "商城询价表单"
+      "CATALOG_ENQUIRY": "商城询价表单",
+      "TRENDING_VIDEO": "热门视频",
+      "TRENDING_POSTER": "热门视频封面",
+      "TRENDING_UNUSED": "未使用的热门视频文件"
     },
     "blocked": {
       "published_greeting": "问候已发布 — 请先取消发布",
       "published_product": "已发布产品 — 请先取消发布",
-      "live_banner": "正在展示的横幅 — 请先关闭"
+      "live_banner": "正在展示的横幅 — 请先关闭",
+      "trending_video": "热门视频正在使用 — 请在“热门视频”页面删除"
     },
     "olderThan": "上传超过",
     "days": "天",

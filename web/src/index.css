@@ -36,3 +36,17 @@
   .input, select { min-height: 44px; font-size: 16px; }
 }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+/* Trending reels */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.reel-fade-l { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 40px); mask-image: linear-gradient(to right, transparent 0, #000 40px); }
+.reel-fade-r { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 40px); mask-image: linear-gradient(to left, transparent 0, #000 40px); }
+.reel-fade-lr { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%); }
+.reel-ring { background: conic-gradient(from 210deg, #f97316, #ec4899, #8b5cf6, #f59e0b, #f97316); }
+@keyframes reel-pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.6); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); } }
+.reel-pop { animation: reel-pop .9s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after { animation: none; }
+  .reel-pop { animation: none; opacity: 0; }
+}

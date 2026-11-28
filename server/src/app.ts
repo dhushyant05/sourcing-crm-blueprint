@@ -44,6 +44,7 @@ import { registerPublicCatalog, registerStaffCatalog, registerPortalCatalog, mar
 import { SupplierAccountStore } from './supplier-accounts.js';
 import { registerPublicSupplier, registerStaffSupplier } from './supplier-routes.js';
 import { registerCatalogSeo } from './catalog-seo.js';
+import { registerPublicTrendingVideos, registerStaffTrendingVideos } from './trending-videos.js';
 import { syncSourcingDrafts, backfillSourcingDrafts, repairSourcingDrafts, linkSourcingDraftSuppliers } from './catalog-from-sourcing.js';
 import { recordEnquiryEvent } from './catalog-engagement.js';
 
@@ -741,6 +742,8 @@ export async function buildApp(o: AppOptions) {
   };
 
   registerPublicCatalog(app, catalogDeps);
+  const trendingDeps = { db: o.db, uploads, perms, mediaSync, readMultipart, secret: o.jwtSecret };
+  registerPublicTrendingVideos(app, trendingDeps);
   registerPublicSupplier(app, supplierAccounts);
 
   app.register(async (api) => {
@@ -756,6 +759,7 @@ export async function buildApp(o: AppOptions) {
       if (!supplierAllowed(path, req.method)) return reply.code(403).send({ error: 'This login can only manage your own catalog' });
     });
     registerStaffCatalog(api, catalogDeps);
+    registerStaffTrendingVideos(api, trendingDeps);
     api.post<{ Body: { dryRun?: boolean | string; confirm?: unknown } }>('/api/catalog/sourcing-drafts/backfill', async (req, reply) => {
       if (req.user!.role !== 'SUPER_ADMIN') throw new Forbidden('Super admin only');
       const dryRun = req.body?.dryRun === true || req.body?.dryRun === 'true';
@@ -3050,7 +3054,7 @@ export async function buildApp(o: AppOptions) {
     // row forever, and logs customer-safe timeline lines. No automatic / age / orphan-scan deletion exists.
     const saOnly = (u: User) => { if (u.role !== 'SUPER_ADMIN') throw new Forbidden('Only the super admin can manage storage'); };
     type Place = { kind: string; ref: string | null; recordId: string | null; customerVisible?: boolean; href?: string | null };
-    const MARKETPLACE_OWNERS = new Set(['PRODUCT', 'BANNER', 'GREETING']);
+    const MARKETPLACE_OWNERS = new Set(['PRODUCT', 'BANNER', 'GREETING', 'TRENDING_VIDEO']);
     const bannerIsLive = (rec: any, now: number) => {
       if (!rec || rec.active === false || rec.active === 0 || rec.active === 'false') return false;
       const start = rec.starts_at ? Date.parse(rec.starts_at) : NaN;
@@ -3070,6 +3074,7 @@ export async function buildApp(o: AppOptions) {
       const prM = new Map((await o.db.all('SELECT id, title, slug, status FROM products')).map((r: any) => [r.id as string, r]));
       const prFiles = new Map((await o.db.all('SELECT product_id, file_id, is_cover FROM product_images')).map((r: any) => [`${r.product_id}/${r.file_id}`, !!r.is_cover]));
       const bnM = new Map((await o.db.all('SELECT id, alt_text, file_id, mobile_file_id, active, starts_at, ends_at FROM banner_slides')).map((r: any) => [r.id as string, r]));
+      const tvM = new Map((await o.db.all('SELECT id, title, video_file_id, poster_file_id, active FROM trending_videos')).map((r: any) => [r.id as string, r]));
       const now = Date.now();
       const staffLeads = '/app#/leads';
       return (f: StoredFile): { places: Place[]; blocked: string | null; record: string | null; marketplace: boolean } => {
@@ -3104,6 +3109,14 @@ export async function buildApp(o: AppOptions) {
           places.push({ kind: !linked ? 'PRODUCT_UNUSED' : cover ? 'PRODUCT_COVER' : 'PRODUCT_IMAGE', ref: rec.title as string, recordId: rec.id as string, href });
           return { places, blocked: rec.status === 'PUBLISHED' && linked ? 'published_product' : null, record: rec.id as string, marketplace: true };
         }
+        if (f.owner === 'TRENDING_VIDEO') {
+          // Reel files are managed from the Trending videos page (delete the reel there); only leftovers may go here.
+          const rec = tvM.get(f.key.slice(3));
+          if (!rec) return { places: [{ kind: 'NO_RECORD', ref: null, recordId: null }], blocked: null, record: null, marketplace: true };
+          const kind = rec.video_file_id === f.id ? 'TRENDING_VIDEO' : rec.poster_file_id === f.id ? 'TRENDING_POSTER' : 'TRENDING_UNUSED';
+          places.push({ kind, ref: (rec.title as string) || 'Trending video', recordId: rec.id as string, href: '/app#/videos' });
+          return { places, blocked: kind === 'TRENDING_UNUSED' ? null : 'trending_video', record: rec.id as string, marketplace: true };
+        }
         if (f.owner === 'BANNER' || f.key.startsWith('bn_')) {
           const id = f.key.startsWith('bn_') ? f.key.slice(3) : f.key;
           const rec = bnM.get(id);
@@ -3124,7 +3137,7 @@ export async function buildApp(o: AppOptions) {
     api.get<{ Querystring: Record<string, string | undefined> }>('/api/storage', async (req) => {
       saOnly(req.user!);
       const q = req.query, all = inventory(uploads.root), ctx = await storageCtx();
-      const ownerOk = ['LEAD', 'QUOTE', 'SHIPPING', 'GREETING', 'PRODUCT', 'BANNER', 'MARKETPLACE'];
+      const ownerOk = ['LEAD', 'QUOTE', 'SHIPPING', 'GREETING', 'PRODUCT', 'BANNER', 'TRENDING_VIDEO', 'MARKETPLACE'];
       const type = ['image', 'video', 'document'].includes(q.type ?? '') ? q.type : null, owner = ownerOk.includes(q.owner ?? '') ? q.owner : null;
       const search = String(q.q ?? '').trim().toLowerCase().slice(0, 100);
       // Upload age: from the file's recorded upload time only (server clock). Unknown/invalid/future times never count as old.

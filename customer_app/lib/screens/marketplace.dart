@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../api.dart';
+import '../reels.dart';
 import 'support_chat.dart';
 
 class MarketplaceTab extends StatefulWidget {
@@ -73,6 +74,7 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
               Padding(padding: const EdgeInsets.only(right: 8), child: ClipRRect(borderRadius: BorderRadius.circular(16), child: _banner(b))),
           ])),
         ],
+        ReelsStrip(api: widget.api, openProduct: (ctx, slug) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ProductDetailScreen(api: widget.api, slug: slug, signedIn: widget.signedIn, onSignIn: widget.onSignIn)))),
         const SizedBox(height: 16),
         Text('Catalog', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         if (_loading) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),

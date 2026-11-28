@@ -25,7 +25,8 @@
     "products": "Products",
     "banners": "Banners",
     "applications": "Supplier applications",
-    "chat": "Chat"
+    "chat": "Chat",
+    "videos": "Trending videos"
   },
   "header": {
     "search": "Search by reference, lead, product…",
@@ -993,7 +994,8 @@
       "chat.channels": "Team channels",
       "chat.manage_channels": "Manage channels",
       "chat.see_customer_fields": "See customer fields in chat",
-      "chat.see_supplier_fields": "See supplier fields in chat"
+      "chat.see_supplier_fields": "See supplier fields in chat",
+      "catalog.videos": "Manage trending videos (reels)"
     }
   },
   "del": {
@@ -1523,7 +1525,8 @@
       "GREETING": "Greetings",
       "PRODUCT": "Products",
       "BANNER": "Banners",
-      "MARKETPLACE": "Marketplace"
+      "MARKETPLACE": "Marketplace",
+      "TRENDING_VIDEO": "Trending videos"
     },
     "place": {
       "LEAD_ATTACHMENT": "Lead attachment",
@@ -1542,12 +1545,16 @@
       "BANNER_MOBILE": "Banner (mobile)",
       "BANNER_IMAGE": "Banner image",
       "BANNER_UNUSED": "Unused banner file",
-      "CATALOG_ENQUIRY": "Marketplace quote form"
+      "CATALOG_ENQUIRY": "Marketplace quote form",
+      "TRENDING_VIDEO": "Trending video",
+      "TRENDING_POSTER": "Trending video cover",
+      "TRENDING_UNUSED": "Unused trending video file"
     },
     "blocked": {
       "published_greeting": "Published greeting — unpublish first",
       "published_product": "Published product — unpublish first",
-      "live_banner": "Live banner — turn it off first"
+      "live_banner": "Live banner — turn it off first",
+      "trending_video": "Used by a trending video — delete it on the Trending videos page"
     },
     "olderThan": "Uploaded more than",
     "days": "days ago",

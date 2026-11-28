@@ -21,12 +21,13 @@ import { SupplierAccess } from './pages/SupplierAccess';
 import { SupplierApplications } from './pages/SupplierApplications';
 import { SupplierStatus } from './pages/SupplierStatus';
 import { Banners } from './pages/Banners';
+import { TrendingVideos } from './pages/TrendingVideos';
 import { DownloadPage } from './pages/Download';
 import { Portal } from './portal/Portal';
 import { SupportWidget } from './support/SupportWidget';
 import type { Lead } from './lib/types';
 
-const routes: Route[] = ['dashboard', 'leads', 'quotations', 'orders', 'shipping', 'customers', 'suppliers', 'greetings', 'products', 'banners', 'applications', 'chat', 'users', 'settings'];
+const routes: Route[] = ['dashboard', 'leads', 'quotations', 'orders', 'shipping', 'customers', 'suppliers', 'greetings', 'products', 'banners', 'videos', 'applications', 'chat', 'users', 'settings'];
 const hashRoute = () => location.hash.replace(/^#\/?/, '').split('?')[0];
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] || '');
 const fromHash = (fallback: Route = 'dashboard'): Route => (routes.find((r) => r === hashRoute()) ?? fallback);
@@ -54,7 +55,7 @@ function Shell() {
   }, [api]);
   useEffect(() => {
     if (isSupplier && !['products', 'settings'].includes(route)) go('products');
-    else if (catalogOnly && !['products', 'banners', 'applications', 'chat', 'settings'].includes(route)) go('products');
+    else if (catalogOnly && !['products', 'banners', 'videos', 'applications', 'chat', 'settings'].includes(route)) go('products');
   }, [catalogOnly, isSupplier, route]);
   if (!session) return <Login />;
   return (
@@ -69,6 +70,7 @@ function Shell() {
       {route === 'greetings' && perms.can('greetings.manage') && <Greetings />}
       {route === 'products' && perms.can('catalog.edit') && (supplierReady ? <Products /> : <SupplierStatus />)}
       {route === 'banners' && perms.can('catalog.banners') && <Banners />}
+      {route === 'videos' && perms.can('catalog.videos') && <TrendingVideos />}
       {route === 'applications' && canReviewSuppliers && <SupplierApplications />}
       {route === 'chat' && session?.role !== 'SUPPLIER' && <ChatPage openLead={setLead} />}
       {route === 'users' && perms.manageUsers && <Team />}
