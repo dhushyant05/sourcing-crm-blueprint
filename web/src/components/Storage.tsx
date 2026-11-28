@@ -45,7 +45,7 @@ export function StorageCard() {
         <select className="input !w-auto" value={type} onChange={(e) => { setType(e.target.value); setOffset(0); }} aria-label={t('storage.type')}>
           <option value="">{t('storage.allTypes')}</option>{['image', 'video', 'document'].map((x) => <option key={x} value={x}>{t(`storage.t.${x}`)}</option>)}</select>
         <select className="input !w-auto" value={owner} onChange={(e) => { setOwner(e.target.value); setOffset(0); }} aria-label={t('storage.owner')}>
-          <option value="">{t('storage.allOwners')}</option>{['MARKETPLACE', 'LEAD', 'QUOTE', 'SHIPPING', 'GREETING', 'PRODUCT', 'BANNER'].map((x) => <option key={x} value={x}>{t(`storage.o.${x}`)}</option>)}</select>
+          <option value="">{t('storage.allOwners')}</option>{['MARKETPLACE', 'LEAD', 'QUOTE', 'SHIPPING', 'GREETING', 'PRODUCT', 'BANNER', 'TRENDING_VIDEO'].map((x) => <option key={x} value={x}>{t(`storage.o.${x}`)}</option>)}</select>
         <label className="flex items-center gap-1">{t('storage.olderThan')}<input className="input !w-20" type="number" min={1} max={3650} step={1} inputMode="numeric" value={days} data-testid="storage-days"
           onChange={(e) => { setDays(e.target.value.replace(/\D/g, '')); setOffset(0); setSel({}); }} />{t('storage.days')}</label>
         <input className="input !w-48" placeholder={t('storage.search')} value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} />

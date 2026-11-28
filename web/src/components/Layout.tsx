@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { NotificationBell } from './NotificationBell';
 import { ChatDock } from './ChatDock';
-import { Menu, X, ChevronsLeft, ChevronsRight, FileText, LayoutDashboard, LogOut, Moon, Search, Settings, Ship, Sun, Users, Contact, Factory, UserCog, Package, PartyPopper, ShoppingBag, Images, ClipboardList, MessageSquare } from 'lucide-react';
+import { Menu, X, ChevronsLeft, ChevronsRight, FileText, LayoutDashboard, LogOut, Moon, Search, Settings, Ship, Sun, Users, Contact, Factory, UserCog, Package, PartyPopper, ShoppingBag, Images, Clapperboard, ClipboardList, MessageSquare } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../lib/store';
 import { ROLES, type Role } from '../lib/roles';
@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitch } from './LanguageSwitch';
 import { Avatar } from './ui';
 
-export type Route = 'dashboard' | 'leads' | 'quotations' | 'orders' | 'shipping' | 'customers' | 'suppliers' | 'greetings' | 'products' | 'banners' | 'applications' | 'chat' | 'users' | 'settings';
+export type Route = 'dashboard' | 'leads' | 'quotations' | 'orders' | 'shipping' | 'customers' | 'suppliers' | 'greetings' | 'products' | 'banners' | 'videos' | 'applications' | 'chat' | 'users' | 'settings';
 
 export function Layout({ route, go, search, setSearch, children, openLeadId }: {
   route: Route; go: (r: Route) => void; search: string; setSearch: (s: string) => void; children: ReactNode; openLeadId: (id: string) => void;
@@ -38,6 +38,7 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
     { id: 'suppliers', icon: Factory, show: !catalogOnly && perms.suppliers && perms.can('suppliers.view') },
     { id: 'products', icon: ShoppingBag, show: perms.can('catalog.edit') },
     { id: 'banners', icon: Images, show: perms.can('catalog.banners') },
+    { id: 'videos', icon: Clapperboard, show: perms.can('catalog.videos') },
     { id: 'applications', icon: ClipboardList, show: canReviewSuppliers },
     { id: 'greetings', icon: PartyPopper, show: !catalogOnly && perms.can('greetings.manage') },
     { id: 'chat', icon: MessageSquare, show: session?.role !== 'SUPPLIER' && (perms.can('chat.view_own') || perms.can('chat.view_team') || perms.can('chat.view_all')) },

@@ -58,7 +58,7 @@ class PortalApi {
   }
 
   Uri _pub(String path, [Map<String, String>? q]) {
-    if (!path.startsWith('/api/public/catalog/')) throw ArgumentError('Only public catalog paths are allowed');
+    if (!path.startsWith('/api/public/catalog/') && path != '/api/public/trending-videos') throw ArgumentError('Only public catalog paths are allowed');
     return base.replace(path: path, queryParameters: q);
   }
 
@@ -86,6 +86,7 @@ class PortalApi {
   Future<List<Json>> favoriteList() async => ((await call('GET', '/api/portal/catalog/favorites'))['data'] as List? ?? []).cast<Json>();
   Future<void> favoriteAdd(String productId) async { await call('PUT', '/api/portal/catalog/favorites/${_e(productId)}'); }
   Future<void> favoriteRemove(String productId) async { await call('DELETE', '/api/portal/catalog/favorites/${_e(productId)}'); }
+  Future<List<Json>> trendingVideos() async => ((await _public('GET', '/api/public/trending-videos'))['data'] as List? ?? []).cast<Json>();
   Future<List<Json>> catalogBanners() async => ((await _public('GET', '/api/public/catalog/banners'))['data'] as List).cast<Json>();
   Future<List<Json>> catalogGreetings() async => ((await _public('GET', '/api/public/greetings'))['data'] as List? ?? []).cast<Json>();
   Future<Json> catalogEnquire(String id, Json body) async {

@@ -38,6 +38,8 @@ export const PERMISSIONS: PermDef[] = [
   { key: 'catalog.publish', group: 'catalog', side: 'ANY' },
   { key: 'catalog.delete', group: 'catalog', side: 'ANY' },
   { key: 'catalog.banners', group: 'catalog', side: 'ANY' },
+  // Trending videos (reels) on the marketplace homepage and customer app.
+  { key: 'catalog.videos', group: 'catalog', side: 'ANY' },
   { key: 'chat.view_own', group: 'chat', side: 'ANY' },
   { key: 'chat.view_team', group: 'chat', side: 'ANY' },
   { key: 'chat.view_all', group: 'chat', side: 'ANY' },
@@ -61,7 +63,7 @@ const CHAT_TEAM = [...CHAT_OWN, 'chat.view_team', 'chat.manage_canned'];
 const INDIA_STAFF = ['quotes.view', 'quotes.customer', 'prices.inr', 'orders.create', 'orders.production', 'orders.payment', 'leads.all', ...CHAT_OWN, 'chat.see_customer_fields'];
 const CHINA_STAFF = ['suppliers.view', 'suppliers.edit', 'quotes.view', 'quotes.create', 'orders.production', 'leads.all', ...CHAT_OWN, 'chat.see_supplier_fields'];
 const ADMIN_EXTRA = ['reports.view', 'staff.manage', 'data.export', 'chat.view_team', 'chat.manage_canned', 'chat.manage_channels'];
-const MARKETPLACE_TEAM = ['catalog.edit', 'catalog.delete', 'catalog.publish', 'catalog.price', 'chat.view_own', 'chat.view_team', 'chat.reference_quotes', 'chat.dm', 'chat.channels', 'chat.see_supplier_fields'];
+const MARKETPLACE_TEAM = ['catalog.edit', 'catalog.delete', 'catalog.publish', 'catalog.price', 'catalog.videos', 'chat.view_own', 'chat.view_team', 'chat.reference_quotes', 'chat.dm', 'chat.channels', 'chat.see_supplier_fields'];
 const SUPPLIER = ['catalog.edit', 'catalog.delete'];
 const INDIA_CATALOG = ['catalog.edit', 'catalog.price', 'catalog.delete'];
 export const ROLE_DEFAULTS: Record<Role, string[]> = {

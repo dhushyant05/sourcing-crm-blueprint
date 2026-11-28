@@ -13,6 +13,7 @@ import { priceLabel, useCurrency } from './currency';
 import { type Banner, type BannerSettings, type Breadcrumb, type Category, type Merchandising, type Product, type TrustItem } from './types';
 import { breadcrumbOf, childrenOf, categoryBySlug, topLevel } from './tree';
 import { openSupportWidget } from '../support/open-support';
+import { ReelsStrip } from './reels';
 
 const CAT_ICON: Record<string, typeof Factory> = {
   Hardware: Wrench, Housewares: Home, Kitchenware: UtensilsCrossed, Lighting: Lamp, Packaging: Package, Textiles: Shirt,
@@ -41,6 +42,8 @@ export function HomePage({ products, clearanceProducts = [], banners, settings, 
       </section>
 
       <CategoryExplorer categories={categories} products={products} banners={banners} settings={settings} icons={CAT_ICON} />
+
+      <ReelsStrip />
 
       <section id="trending" className="mx-auto max-w-7xl scroll-mt-56 px-4 py-6 sm:px-6" data-testid="trending-section">
         <div className="flex items-end justify-between">
