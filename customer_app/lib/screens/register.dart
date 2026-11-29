@@ -62,7 +62,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Create your account')),
         body: ListView(padding: const EdgeInsets.all(20), children: [
-          const Text('New to Source Easy? Register once with your email and mobile. After that you sign in with your password.', style: TextStyle(color: Colors.black54)),
+          Text('New to Source Easy? Register once with your email and mobile. After that you sign in with your password.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 16),
           _f('name', 'Your name *', hints: const [AutofillHints.name]), _f('company', 'Company'), _f('city', 'City'),
           _f('email', 'Email *', type: TextInputType.emailAddress, hints: const [AutofillHints.email]),

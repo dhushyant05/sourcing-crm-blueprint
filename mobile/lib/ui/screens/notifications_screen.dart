@@ -42,15 +42,18 @@ String notifText(BuildContext context, AppNotification n) {
 }
 
 class NotificationsScreen extends StatelessWidget {
-  const NotificationsScreen({super.key});
+  const NotificationsScreen({super.key, this.embedded = false});
+  final bool embedded;
   @override
   Widget build(BuildContext context) {
     final nc = context.watch<NotificationCenter>();
     return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.notifications), actions: [
+      appBar: embedded ? null : AppBar(title: Text(context.l10n.notifications), actions: [
         if (nc.unread > 0) TextButton(key: const Key('mark-all'), onPressed: () => nc.markRead(), child: Text(context.l10n.markAllRead)),
       ]),
-      body: RefreshIndicator(
+      body: Column(children: [
+        if (embedded && nc.unread > 0) Align(alignment: Alignment.centerRight, child: TextButton(key: const Key('mark-all'), onPressed: () => nc.markRead(), child: Text(context.l10n.markAllRead))),
+        Expanded(child: RefreshIndicator(
         onRefresh: nc.poll,
         child: nc.items.isEmpty
             ? ListView(children: [Padding(padding: const EdgeInsets.all(32), child: Center(child: Text(context.l10n.noNotifications)))])
@@ -73,7 +76,8 @@ class NotificationsScreen extends StatelessWidget {
                   );
                 },
               ),
-      ),
+      )),
+      ]),
     );
   }
 }

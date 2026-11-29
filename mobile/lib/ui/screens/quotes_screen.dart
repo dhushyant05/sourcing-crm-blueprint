@@ -10,8 +10,9 @@ import 'lead_detail_screen.dart';
 
 /// Every quote across all leads (server role-filters: China sees no customer/INR, India no supplier).
 class QuotesScreen extends StatefulWidget {
-  const QuotesScreen({super.key, this.initial});
+  const QuotesScreen({super.key, this.initial, this.embedded = false});
   final List<LeadQuote>? initial;
+  final bool embedded;
   @override
   State<QuotesScreen> createState() => _QuotesScreenState();
 }
@@ -33,7 +34,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
     final l = context.l10n, t = Theme.of(context), p = context.watch<Session>().perms;
     final list = _list;
     return Scaffold(
-      appBar: AppBar(title: Text(l.qlTitle)),
+      appBar: widget.embedded ? null : AppBar(title: Text(l.qlTitle)),
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(12), children: [
         SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
           for (final s in ['', 'DRAFT', 'SENT', 'ACCEPTED', 'REJECTED']) Padding(padding: const EdgeInsets.only(right: 6), child: ChoiceChip(

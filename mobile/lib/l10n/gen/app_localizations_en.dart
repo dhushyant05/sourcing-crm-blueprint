@@ -985,6 +985,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get homeTab => 'Home';
+
+  @override
+  String get workTab => 'Work';
+
+  @override
+  String get inboxTab => 'Inbox';
+
+  @override
   String get quotesTab => 'Quotes';
 
   @override

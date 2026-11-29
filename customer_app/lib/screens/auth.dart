@@ -38,9 +38,9 @@ class _LoginScreenState extends State<LoginScreen> {
         body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: AutofillGroup(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Image.asset('assets/brand/lockup.png', height: 96, semanticLabel: 'Source Easy'),
           const SizedBox(height: 8),
-          const Text('Customer app', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: Colors.black54)),
+          Text('Customer app', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 24),
-          if (widget.session.notice != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(widget.session.notice!, key: const Key('session-notice'), style: const TextStyle(color: Colors.black87))),
+          if (widget.session.notice != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(widget.session.notice!, key: const Key('session-notice'), style: TextStyle(color: Theme.of(context).colorScheme.onSurface))),
           TextField(key: const Key('login-phone'), controller: _phone, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Mobile number or email', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           TextField(key: const Key('login-password'), controller: _pw, obscureText: _hide, autofillHints: const [AutofillHints.password], onSubmitted: (_) => _go(),
@@ -52,7 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
           if (_signup?['enabled'] == true) OutlinedButton(key: const Key('login-register'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(session: widget.session, status: _signup!))), child: const Text('New customer? Create an account')),
           if (_signup?['enabled'] == true) const SizedBox(height: 12),
-          Text(_signup?['enabled'] == true ? 'Existing customer without a login? Contact your Source Easy manager.' : 'No login yet? Ask for one on the enquiry form at sourceeasy.in, or contact your Source Easy manager.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+          Text(_signup?['enabled'] == true ? 'Existing customer without a login? Contact your Source Easy manager.' : 'No login yet? Ask for one on the enquiry form at sourceeasy.in, or contact your Source Easy manager.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ])))))),
       );
 }

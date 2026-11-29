@@ -12,8 +12,9 @@ import '../../core/roles.dart';
 import '../../l10n/web_strings.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key, this.initial});
+  const OrdersScreen({super.key, this.initial, this.embedded = false});
   final List<SeOrder>? initial;
+  final bool embedded;
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
 }
@@ -41,7 +42,7 @@ class _OrdersScreenState extends State<OrdersScreen> with LiveRefresh {
     final zh = Localizations.localeOf(context).languageCode == 'zh';
     final nC = all?.where((o) => o.j['closed'] == true).length ?? 0, nO = (all?.length ?? 0) - nC;
     return Scaffold(
-      appBar: AppBar(title: Text(l.orTitle)),
+      appBar: widget.embedded ? null : AppBar(title: Text(l.orTitle)),
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.all(12), children: [
         SegTabs<bool>(key: const Key('orders-tabs'), value: _closed, onChanged: (v) => setState(() => _closed = v),
               items: [(false, zh ? '进行中' : 'Active', nO), (true, zh ? '已完成' : 'Closed', nC)]),

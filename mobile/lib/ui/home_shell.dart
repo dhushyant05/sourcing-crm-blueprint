@@ -13,16 +13,15 @@ import '../core/roles.dart';
 import '../data/models/models.dart';
 import '../services/notifications.dart';
 import '../services/session.dart';
-import 'screens/notifications_screen.dart';
-import 'screens/chat_list_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/leads_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/shipping_screen.dart';
-import 'screens/quotes_screen.dart';
-import 'screens/orders_screen.dart';
 import 'screens/admin_screen.dart';
 import 'screens/products_screen.dart';
+import 'screens/work_screen.dart';
+import 'screens/inbox_screen.dart';
 import 'widgets/floating_chat_button.dart';
 
 class HomeShell extends StatefulWidget {
@@ -33,7 +32,6 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _i = 0;
-  static const _pages = [DashboardScreen(), LeadsScreen(), QuotesScreen(), OrdersScreen(), NotificationsScreen(), MoreScreen()];
   late final NotificationCenter _nc;
 
   @override
@@ -139,9 +137,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ), Container(width: double.infinity, color: Theme.of(context).colorScheme.surfaceContainer, child: const SafeArea(top: false, child: VersionLabel()))]),
       );
     }
-    // Per-user permissions: hide the Quotes tab when /api/me does not grant quotes.view (updates live).
+    // Five-tab bar: Home, Leads, Work (quotes + orders), Inbox (chats + notifications), More.
     final showQ = s.perms.canViewQuotes;
-    final pages = showQ ? _pages : [..._pages.take(2), ..._pages.skip(3)];
+    final pages = <Widget>[const DashboardScreen(), const LeadsScreen(), WorkScreen(showQuotes: showQ), const InboxScreen(), const MoreScreen()];
     final idx = _i.clamp(0, pages.length - 1);
     return ChangeNotifierProvider.value(value: _nc, child: Builder(builder: (context) { final nc = context.watch<NotificationCenter>(); return Scaffold(
       body: Column(children: [
@@ -161,14 +159,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         selectedIndex: idx,
         onDestinationSelected: (i) => setState(() => _i = i),
         destinations: [
-          NavigationDestination(icon: const Icon(Icons.dashboard_outlined), selectedIcon: const Icon(Icons.dashboard), label: context.l10n.dashboard),
+          NavigationDestination(icon: const Icon(Icons.home_outlined), selectedIcon: const Icon(Icons.home), label: context.l10n.homeTab),
           NavigationDestination(icon: const Icon(Icons.people_outline), selectedIcon: const Icon(Icons.people), label: context.l10n.leads),
-          if (showQ) NavigationDestination(key: const Key('nav-quotes'), icon: const Icon(Icons.request_quote_outlined), selectedIcon: const Icon(Icons.request_quote), label: context.l10n.quotesTab),
-          NavigationDestination(key: const Key('nav-orders'), icon: const Icon(Icons.inventory_2_outlined), selectedIcon: const Icon(Icons.inventory_2), label: context.l10n.ordersTab),
-          NavigationDestination(key: const Key('nav-notifications'),
-              icon: Badge(isLabelVisible: nc.unread > 0, label: Text('${nc.unread}'), child: const Icon(Icons.notifications_outlined)),
-              selectedIcon: Badge(isLabelVisible: nc.unread > 0, label: Text('${nc.unread}'), child: const Icon(Icons.notifications)),
-              label: context.l10n.notifications),
+          NavigationDestination(key: const Key('nav-work'), icon: const Icon(Icons.work_outline), selectedIcon: const Icon(Icons.work), label: context.l10n.workTab),
+          NavigationDestination(key: const Key('nav-inbox'),
+              icon: Badge(isLabelVisible: nc.unread > 0, label: Text('${nc.unread}'), child: const Icon(Icons.inbox_outlined)),
+              selectedIcon: Badge(isLabelVisible: nc.unread > 0, label: Text('${nc.unread}'), child: const Icon(Icons.inbox)),
+              label: context.l10n.inboxTab),
           NavigationDestination(icon: const Icon(Icons.more_horiz), label: context.l10n.more),
         ],
       ), Container(width: double.infinity, color: Theme.of(context).colorScheme.surfaceContainer, child: const SafeArea(top: false, child: VersionLabel()))]),
@@ -176,7 +173,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 }
 
-/// Shipping, Chat and Settings moved here to make room for Quotes and Orders.
+/// Shipping, Products, Customers, Admin and Settings live here. Chats are on the Inbox tab.
 class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
   @override
@@ -188,7 +185,6 @@ class MoreScreen extends StatelessWidget {
       if (context.read<Session>().perms.canEditCatalog) tile(Icons.storefront_outlined, 'Products', const ProductsScreen()),
       if (context.read<Session>().perms.canSeeCustomers) tile(Icons.contacts_outlined, l.customers, const CustomersScreen()),
       tile(Icons.local_shipping_outlined, l.shipping, const ShippingScreen()),
-      tile(Icons.chat_bubble_outline, l.chat, const ChatListScreen()),
       const AdminSection(),
       tile(Icons.settings_outlined, l.settings, const SettingsScreen()),
     ]));
