@@ -160,10 +160,10 @@ function SupportBubble({ m, conversationId }: { m: LeadChatMessage; conversation
   return (
     <div className={`flex ${guest ? 'justify-start' : 'justify-end'}`}>
       <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${
-        note ? 'border border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'
+        note ? 'rounded-bl-sm border border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'
           : system ? 'bg-ink-100 text-ink-600 dark:bg-ink-800 dark:text-ink-300'
-          : guest ? 'bg-ink-100 text-ink-800 dark:bg-ink-800 dark:text-ink-100'
-          : 'bg-brand-600 text-white'
+          : guest ? 'rounded-bl-sm bg-ink-100 text-ink-800 dark:bg-ink-800 dark:text-ink-100'
+          : 'rounded-br-sm bg-brand-600 text-white'
       }`}>
         <div className="mb-0.5 text-[10px] font-medium opacity-80">
           {note ? 'Internal' : m.senderName || (guest ? 'Customer' : 'You')}

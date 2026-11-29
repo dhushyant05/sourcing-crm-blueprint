@@ -15,6 +15,8 @@ import '../widgets/common.dart';
 import 'dashboard_screen.dart' show pipelineStages, isOpenLead;
 import 'lead_detail_screen.dart';
 import 'lead_form_screen.dart';
+import 'chat_screen.dart';
+import '../widgets/states.dart';
 import '../widgets/delete_lead.dart';
 
 class LeadsScreen extends StatefulWidget {
@@ -152,14 +154,14 @@ class _LeadsScreenState extends State<LeadsScreen> with LiveRefresh {
                 final leads = all.where((l) => (!_unassigned || l.unassignedIndia) && (!_returned || back(l)) && (_status != null || isOpenLead(l)) && (_q.isEmpty || [l.leadRef, if (showCustomer) l.clientName, l.productInterest, l.name]
                     .whereType<String>().any((v) => v.toLowerCase().contains(_q)))).toList();
                 return leads.isEmpty
-                  ? ListView(children: [SizedBox(height: 120), Center(child: Text(context.l10n.noLeads))])
-                  : ListView.separated(
+                  ? ListView(children: [const SizedBox(height: 80), SeEmpty(icon: Icons.people_outline, message: context.l10n.noLeads)])
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
                       itemCount: leads.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (c, i) {
                         final l = leads[i];
                         final picked = _sel.containsKey(l.id);
-                        return ListTile(
+                        final tile = Card(margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 4), child: ListTile(
                           selected: picked,
                           onLongPress: s.perms.canBulkDeleteLeads && !l.pendingSync
                               ? () => setState(() => picked ? _sel.remove(l.id) : _sel[l.id] = l.leadRef) : null,
@@ -178,6 +180,22 @@ class _LeadsScreenState extends State<LeadsScreen> with LiveRefresh {
                                   await Navigator.push(c, MaterialPageRoute(builder: (_) => LeadDetailScreen(leadId: l.id)));
                                   _reload();
                                 },
+                        ));
+                        if (_sel.isNotEmpty || l.pendingSync) return tile;
+                        return Dismissible(
+                          key: Key('lead-swipe-${l.id}'),
+                          direction: DismissDirection.endToStart,
+                          confirmDismiss: (_) async {
+                            await Navigator.push(c, MaterialPageRoute(builder: (_) => ChatScreen(leadId: l.id, leadRef: l.leadRef, title: l.productInterest)));
+                            return false;
+                          },
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 20),
+                            decoration: BoxDecoration(color: Theme.of(c).colorScheme.primary, borderRadius: BorderRadius.circular(16)),
+                            child: Icon(Icons.chat_bubble_outline, color: Theme.of(c).colorScheme.onPrimary),
+                          ),
+                          child: tile,
                         );
                       });
               },

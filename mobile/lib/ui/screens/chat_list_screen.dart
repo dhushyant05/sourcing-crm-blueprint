@@ -215,12 +215,16 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       : [if (kind == 'CUSTOMER_SUPPORT') siteLabel(th['sourceSite'] as String?), th['leadRef'], th['product']]
                           .whereType<String>().where((s) => s.isNotEmpty).join(' · ');
                   return ListTile(
-                    leading: const Icon(Icons.forum_outlined),
-                    title: Text(title),
+                    leading: CircleAvatar(
+                      backgroundColor: unread > 0 ? Theme.of(c).colorScheme.primary : Theme.of(c).colorScheme.primaryContainer,
+                      foregroundColor: unread > 0 ? Theme.of(c).colorScheme.onPrimary : Theme.of(c).colorScheme.onPrimaryContainer,
+                      child: Text(title.isEmpty ? '?' : title.characters.first.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                    title: Text(title, style: TextStyle(fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500)),
                     subtitle: _subtitle(c, th),
                     trailing: unread > 0
-                        ? CircleAvatar(radius: 10, backgroundColor: Colors.red, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 10)))
-                        : const Icon(Icons.chevron_right),
+                        ? Badge(label: Text('$unread'))
+                        : null,
                     onTap: () async {
                       if (kind == 'CHANNEL' || kind == 'DM') {
                         await _openInternal(c, th);
@@ -279,7 +283,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     if (last == null && tags.isEmpty) return null;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (last != null) Text(last, maxLines: 1, overflow: TextOverflow.ellipsis),
-      if (tags.isNotEmpty) Text(tags.join(' · '), style: TextStyle(fontSize: 12, color: waiting != null ? Colors.red.shade700 : null)),
+      if (tags.isNotEmpty) Text(tags.join(' · '), style: TextStyle(fontSize: 12, color: waiting != null ? Theme.of(c).colorScheme.error : Theme.of(c).colorScheme.onSurfaceVariant)),
     ]);
   }
 
@@ -290,8 +294,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
       title: Text((item['title'] as String?) ?? ''),
       subtitle: (item['lastBody'] as String?) != null ? Text('${item['lastBody']}', maxLines: 1, overflow: TextOverflow.ellipsis) : null,
       trailing: unread > 0
-          ? CircleAvatar(radius: 10, backgroundColor: Colors.red, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 10)))
-          : const Icon(Icons.chevron_right),
+          ? Badge(label: Text('$unread'))
+          : null,
       onTap: () => _openInternal(c, item),
     );
   }
@@ -305,7 +309,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
       leading: Icon(personal ? Icons.inbox_outlined : Icons.groups_outlined),
       title: Text(personal ? l.myInbox : (i['name'] as String? ?? '')),
       trailing: unread > 0
-          ? CircleAvatar(radius: 10, backgroundColor: Colors.red, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 10)))
+          ? Badge(label: Text('$unread'))
           : null,
       onTap: () {
         setState(() {

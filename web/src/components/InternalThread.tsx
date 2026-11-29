@@ -198,7 +198,7 @@ function Bubble({ m, conversationId }: { m: LeadChatMessage; conversationId: str
     <div className={`flex ${system ? 'justify-center' : mine ? 'justify-end' : 'justify-start'}`}>
       <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${
         system ? 'bg-transparent text-center text-[11px] text-ink-400'
-          : mine ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-800 dark:bg-ink-800 dark:text-ink-100'
+          : mine ? 'rounded-br-sm bg-brand-600 text-white' : 'rounded-bl-sm bg-ink-100 text-ink-800 dark:bg-ink-800 dark:text-ink-100'
       }`}>
         {!system && <div className="mb-0.5 text-[10px] font-medium opacity-80">{mine ? 'You' : m.senderName}{m.at && <span className="ml-2 font-normal opacity-70">{fmtDate(m.at)}</span>}</div>}
         {card ? (

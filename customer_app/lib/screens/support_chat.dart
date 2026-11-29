@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../chat_kit.dart';
+import '../widgets.dart';
 
 /// Customer support chat for signed-in accounts and (with a stored visitor cookie) guests.
 class SupportChatScreen extends StatefulWidget {
@@ -171,59 +173,64 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
       body: Column(children: [
         Container(
           width: double.infinity,
-          color: online ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Text(online ? 'Online · ${_desk?['message'] ?? 'We usually reply within 2 hours.'}' : (_desk?['message'] as String? ?? "We're away right now. Leave a message and we'll reply within 1 business day.")),
+          color: online ? Theme.of(context).colorScheme.primaryContainer : Theme.of(context).colorScheme.tertiaryContainer,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: online ? success : Theme.of(context).colorScheme.tertiary, shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(online ? 'Online · ${_desk?['message'] ?? 'We usually reply within 2 hours.'}' : (_desk?['message'] as String? ?? "We're away right now. Leave a message and we'll reply within 1 business day."),
+                style: TextStyle(color: online ? Theme.of(context).colorScheme.onPrimaryContainer : Theme.of(context).colorScheme.onTertiaryContainer))),
+          ]),
         ),
         if (widget.productTitle != null || _conv?['productTitle'] != null)
           Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Align(alignment: Alignment.centerLeft, child: Text('About: ${widget.productTitle ?? _conv?['productTitle']}', style: const TextStyle(fontWeight: FontWeight.w600)))),
-        if (_err != null) Padding(padding: const EdgeInsets.all(12), child: Text(_err!, style: const TextStyle(color: Color(0xFFBE123C)))),
+        if (_err != null) Padding(padding: const EdgeInsets.all(12), child: Text(_err!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
         if (_list) Expanded(child: ListView(children: [
           for (final c in _history)
             ListTile(
-              title: Text('${c['productTitle'] ?? 'Support chat'}'),
-              subtitle: Text('${c['lastBody'] ?? ''}'),
+              leading: CircleAvatar(backgroundColor: brandContainer, foregroundColor: brandDark, child: Text('${c['productTitle'] ?? 'S'}'.characters.first.toUpperCase())),
+              title: Text('${c['productTitle'] ?? 'Support chat'}', style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('${c['lastBody'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
               onTap: () => _openHistory(c),
             ),
         ]))
-        else if (_conv != null) Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
+        else if (_conv != null) Expanded(child: ListView(padding: const EdgeInsets.symmetric(vertical: 12), children: [
           for (final m in msgs)
-            Align(
-              alignment: (m['authorKind'] == 'guest' || m['authorKind'] == 'customer') ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                constraints: const BoxConstraints(maxWidth: 320),
-                decoration: BoxDecoration(
-                  color: (m['authorKind'] == 'guest' || m['authorKind'] == 'customer') ? const Color(0xFF0E7490) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text('${m['content'] ?? ''}', style: TextStyle(color: (m['authorKind'] == 'guest' || m['authorKind'] == 'customer') ? Colors.white : const Color(0xFF0F172A))),
-              ),
+            ChatBubble(
+              mine: m['authorKind'] == 'guest' || m['authorKind'] == 'customer',
+              showTail: true,
+              showAvatar: !(m['authorKind'] == 'guest' || m['authorKind'] == 'customer'),
+              sender: (m['authorKind'] == 'guest' || m['authorKind'] == 'customer') ? null : (m['senderName'] as String? ?? 'Source Easy'),
+              initials: m['senderName'] as String? ?? 'SE',
+              child: Text('${m['content'] ?? ''}'),
             ),
           if (_conv?['convertedLeadRef'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('We opened sourcing request ${_conv!['convertedLeadRef']} for you.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12))),
         ]))
         else if (widget.signedIn) Expanded(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Message the Source Easy team. Your chat history stays with your account.'),
-          const SizedBox(height: 12),
+          Text('Message the Source Easy team. Your chat history stays with your account.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 16),
           TextField(controller: _draft, decoration: const InputDecoration(labelText: 'Message'), maxLines: 4),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           FilledButton(onPressed: _busy ? null : _start, child: Text(_busy ? 'Sending…' : 'Start chat')),
         ])))
         else Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Tell us how to reach you and we’ll pick up the conversation here.'),
+          Text('Tell us how to reach you and we’ll pick up the conversation here.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 16),
           TextField(controller: _name, decoration: const InputDecoration(labelText: 'Name')),
+          const SizedBox(height: 12),
           TextField(controller: _phone, decoration: const InputDecoration(labelText: 'Phone'), keyboardType: TextInputType.phone),
+          const SizedBox(height: 12),
           TextField(controller: _email, decoration: const InputDecoration(labelText: 'Email'), keyboardType: TextInputType.emailAddress),
-          const Padding(padding: EdgeInsets.only(top: 4, bottom: 8), child: Text('Enter a phone number or email — one is enough.', style: TextStyle(fontSize: 12))),
+          Padding(padding: const EdgeInsets.only(top: 6, bottom: 12), child: Text('Enter a phone number or email — one is enough.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
           TextField(controller: _draft, decoration: const InputDecoration(labelText: 'Message'), maxLines: 3),
           CheckboxListTile(contentPadding: EdgeInsets.zero, value: _consent, onChanged: (v) => setState(() => _consent = v ?? false), title: const Text('I agree to be contacted about this conversation.')),
           FilledButton(onPressed: _busy ? null : _start, child: Text(_busy ? 'Starting…' : 'Start chat')),
         ])),
-        if (_conv != null) SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Row(children: [
-          Expanded(child: TextField(controller: _draft, decoration: const InputDecoration(hintText: 'Write a message…'), minLines: 1, maxLines: 4, onSubmitted: (_) => _send())),
-          IconButton(onPressed: _busy ? null : _send, icon: const Icon(Icons.send)),
-        ]))),
+        if (_conv != null) ChatComposer(
+          enabled: !_busy,
+          onSend: _busy ? null : _send,
+          input: TextField(controller: _draft, decoration: const InputDecoration(hintText: 'Write a message…', isDense: true, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false, contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10)), minLines: 1, maxLines: 4, onSubmitted: (_) => _send()),
+        ),
       ]),
     );
   }
