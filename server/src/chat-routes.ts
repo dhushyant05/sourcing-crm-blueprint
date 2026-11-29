@@ -108,6 +108,17 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
       viaEmail: !!m.email_message_id,
     };
   };
+  /** When the customer started waiting: their oldest message after the last customer-visible staff reply (null = answered). */
+  const waitingSinceOf = (msgs: any[]): string | null => {
+    let since: string | null = null;
+    for (const m of msgs) {
+      const author = m.author_kind ?? (m.sender_id ? 'staff' : 'guest');
+      if (author === 'staff' && (m.visibility ?? 'customer') !== 'staff_only') since = null;
+      else if ((author === 'guest' || author === 'customer') && !since) since = m.created_at instanceof Date ? m.created_at.toISOString() : String(m.created_at);
+    }
+    return since;
+  };
+  const mutedBy = (userId: string, conversationId: string) => chat.isMuted(userId, conversationId);
   const presentSupport = async (u: User, conv: any) => {
     const msgs = await chat.messages(conv.id);
     const parts = await chat.participants(conv.id);
@@ -135,6 +146,7 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
       sourceSite: conv.sourceSite ?? 'sourceeasy',
       assignedTo: conv.assignedTo,
       assignedToName: conv.assignedTo ? names().get(conv.assignedTo) ?? null : null,
+      waitingSince: waitingSinceOf(msgs),
       canConvert: kind === 'CUSTOMER_SUPPORT' && !conv.convertedLeadId,
       quotes: [],
       suggestedQuoteId: null,
@@ -330,7 +342,8 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
       if (site && (!isSupportConv(c) || c.kind !== 'CUSTOMER_SUPPORT' || (c.sourceSite ?? 'sourceeasy') !== site)) continue;
       if (isSupportConv(c)) {
         if (!deskAllowed(req.user!, c)) continue;
-        const last = (await chat.messages(c.id)).at(-1);
+        const msgs = await chat.messages(c.id);
+        const last = msgs.at(-1);
         out.push({
           ...c,
           leadRef: c.guestName || 'Support',
@@ -338,6 +351,7 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
           lastBody: last ? String(last.body ?? '').slice(0, 140) : null,
           lastAt: last?.created_at ?? c.lastMessageAt,
           assignedToName: c.assignedTo ? names().get(c.assignedTo) ?? null : null,
+          waitingSince: waitingSinceOf(msgs),
         });
         continue;
       }
@@ -358,7 +372,7 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
 
   api.get<{ Params: { id: string } }>('/api/chat/conversations/:id', async (req) => {
     const conv = await guard(req.user!, req.params.id);
-    return { data: await presentConversation(req.user!, conv) };
+    return { data: { ...(await presentConversation(req.user!, conv)), muted: await mutedBy(req.user!.id, conv.id) } };
   });
 
   api.post<{ Params: { id: string } }>('/api/leads/:id/chat', async (req) => {
@@ -589,7 +603,7 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
         await assign.notify([uid], {
           leadId: null, leadRef: conv.guestName || 'Support', product: conv.productTitle ?? null,
           kind: 'CHAT_MESSAGE', office: deskKind(conv) === 'SUPPLIER_EMAIL' ? 'CHINA' : 'INDIA', byName: u.name, detail: 'Chat assigned to you', conversationId: conv.id,
-        });
+        }, { ignoreMute: true });
       } else {
         const lead = await leads.get(requireLeadId(conv.leadId));
         await assign.notify([uid], {
@@ -599,6 +613,37 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
       }
     }
     return { data: await presentConversation(u, (await chat.get(conv.id))!) };
+  });
+
+  // Claim / release a support chat: any support-desk user may pick up an unclaimed chat; everyone sees who has it.
+  api.post<{ Params: { id: string }; Body: { release?: boolean } }>('/api/chat/conversations/:id/claim', async (req, reply) => {
+    const u = req.user!;
+    const conv = await guard(u, req.params.id);
+    if (!isSupportConv(conv) || !deskAllowed(u, conv)) throw Object.assign(new Error('Only support chats can be claimed'), { status: 400 });
+    const admin = u.role === 'SUPER_ADMIN' || u.role.endsWith('ADMIN');
+    if (req.body?.release === true) {
+      if (conv.assignedTo && conv.assignedTo !== u.id && !admin) throw Object.assign(new Error('Only the person who claimed this chat can release it'), { status: 403 });
+      await chat.setAssigned(conv.id, null);
+      await chat.post(conv.id, u.id, `${u.name} released this chat.`, 'system', null, { authorKind: 'system', visibility: 'staff_only' });
+    } else {
+      if (conv.assignedTo && conv.assignedTo !== u.id) {
+        return reply.code(409).send({ error: `Already claimed by ${names().get(conv.assignedTo) ?? 'someone else'}`, code: 'claimed', assignedTo: conv.assignedTo, assignedToName: names().get(conv.assignedTo) ?? null });
+      }
+      await chat.setAssigned(conv.id, u.id);
+      await chat.addParticipant(conv.id, u.id, u.id);
+      await chat.post(conv.id, u.id, `${u.name} picked up this chat.`, 'system', null, { authorKind: 'system', visibility: 'staff_only' });
+    }
+    const assignedTo = req.body?.release === true ? null : u.id;
+    live(null, conv.id, 'assign', { userId: assignedTo, kind: deskKind(conv) });
+    return { data: { ...(await presentConversation(u, (await chat.get(conv.id))!)), muted: await mutedBy(u.id, conv.id) } };
+  });
+
+  // Mute / unmute one chat for me (no notification or push for new messages; the unread count still shows).
+  api.post<{ Params: { id: string }; Body: { muted?: boolean } }>('/api/chat/conversations/:id/mute', async (req) => {
+    const u = req.user!;
+    const conv = await guard(u, req.params.id);
+    await chat.setMuted(u.id, conv.id, req.body?.muted !== false);
+    return { data: { muted: await mutedBy(u.id, conv.id) } };
   });
 
   api.post<{ Params: { id: string }; Body: { userId?: string } }>('/api/chat/conversations/:id/participants', async (req) => {

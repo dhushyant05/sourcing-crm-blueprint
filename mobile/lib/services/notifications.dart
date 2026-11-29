@@ -36,12 +36,15 @@ class NotificationCenter extends ChangeNotifier {
   void Function(Map<String, String?> target)? onOpen;
   bool _handler = false;
   bool keepAlive = false;
+  /// Firebase push is active on this phone (then the keep-alive service is not needed).
+  bool fcmActive = false;
 
   void _listenTaps() {
     if (_handler) return;
     _handler = true;
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'openTarget' && call.arguments is Map) _open(Map<String, dynamic>.from(call.arguments as Map));
+      if (call.method == 'notifAction' && call.arguments is Map) return _notifAction(Map<String, dynamic>.from(call.arguments as Map));
       return null;
     });
   }
@@ -107,9 +110,39 @@ class NotificationCenter extends ChangeNotifier {
     Timer(Duration(seconds: d), () { if (_running) { poll(); _connect(); } });
   }
 
+  /// Android notification tag: one alert per conversation (FCM pushes use the same tag, so they replace each other).
+  static String tagOf(AppNotification n) => n.conversationId != null && n.conversationId!.isNotEmpty ? 'se-chat-${n.conversationId}' : 'se-${n.id}';
+
+  /// Removes the conversation's alert (e.g. when the chat is opened).
+  static Future<void> cancelChatAlert(String conversationId, {MethodChannel channel = const MethodChannel('sourceeasy/notify')}) async {
+    try { await channel.invokeMethod('cancel', {'tag': 'se-chat-$conversationId'}); } catch (_) {}
+  }
+
+  /// Quick reply / mark read from the notification. Returns true when done (or queued offline).
+  Future<bool> Function(String conversationId, String text)? onQuickReply;
+
+  Future<bool> _notifAction(Map<String, dynamic> m) async {
+    final cid = m['conversationId']?.toString();
+    if (cid == null || cid.isEmpty) return false;
+    final ids = items.where((n) => n.conversationId == cid && !n.read).map((n) => n.id).toList();
+    if (m['notificationId'] != null && !ids.contains('${m['notificationId']}')) ids.add('${m['notificationId']}');
+    var ok = true;
+    if (m['action'] == 'reply') {
+      final text = '${m['text'] ?? ''}'.trim();
+      if (text.isEmpty) return false;
+      ok = await (onQuickReply?.call(cid, text) ?? Future.value(false));
+    }
+    if (!ok) return false;
+    try { await _repo.markConversationRead(cid); } catch (_) {}
+    for (final id in ids) { try { await _repo.markNotificationRead(id); } catch (_) {} }
+    await poll();
+    return true;
+  }
+
   Future<void> _alert(AppNotification n) async {
     try {
       await _ch.invokeMethod('show', {
+        'tag': tagOf(n), 'line': describe?.call(n) ?? (n.leadRef ?? ''), 'canReply': n.isChat,
         'id': n.id.hashCode & 0x7fffffff, 'title': n.isChat ? (chatTitle ?? title) : title, 'body': describe?.call(n) ?? (n.leadRef ?? ''), 'channel': title,
         'notificationId': n.id, 'kind': n.kind,
         if (n.conversationId != null) 'conversationId': n.conversationId,

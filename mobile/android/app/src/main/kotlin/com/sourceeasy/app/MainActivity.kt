@@ -62,10 +62,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     /** Extras of a tapped chat / lead notification, for Dart to open the thread. */
     private fun targetOf(i: Intent?): Map<String, String?>? {
-        val conv = i?.getStringExtra("se_conversation_id")
-        val lead = i?.getStringExtra("se_lead_id")
+        // Own alerts use se_* extras; a tapped FCM push carries its data keys (conversationId, leadId, kind, id).
+        val conv = i?.getStringExtra("se_conversation_id") ?: i?.getStringExtra("conversationId")?.takeIf { it.isNotEmpty() }
+        val lead = i?.getStringExtra("se_lead_id") ?: i?.getStringExtra("leadId")?.takeIf { it.isNotEmpty() }
         if (conv == null && lead == null) return null
-        return mapOf("conversationId" to conv, "leadId" to lead, "kind" to i?.getStringExtra("se_kind"), "notificationId" to i?.getStringExtra("se_notification_id"))
+        return mapOf("conversationId" to conv, "leadId" to lead, "kind" to (i?.getStringExtra("se_kind") ?: i?.getStringExtra("kind")), "notificationId" to (i?.getStringExtra("se_notification_id") ?: i?.getStringExtra("id")))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -107,7 +108,7 @@ class MainActivity : FlutterFragmentActivity() {
             when (call.method) {
                 "takeLaunchTarget" -> {
                     val t = targetOf(intent)
-                    if (t != null) { intent?.removeExtra("se_conversation_id"); intent?.removeExtra("se_lead_id") }
+                    if (t != null) { for (k in listOf("se_conversation_id", "se_lead_id", "conversationId", "leadId")) intent?.removeExtra(k) }
                     result.success(t)
                 }
                 "startKeepAlive" -> {
@@ -122,37 +123,11 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
                 "show" -> try {
-                    val bell = Uri.parse("android.resource://$packageName/" + R.raw.bell)
-                    val nm = getSystemService(NotificationManager::class.java)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        // Channel sound is fixed at creation, so the bell uses a new channel id.
-                        nm.createNotificationChannel(NotificationChannel("alerts_bell", call.argument<String>("channel") ?: "Leads", NotificationManager.IMPORTANCE_HIGH).apply {
-                            setSound(bell, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
-                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                            enableVibration(true)
-                        })
-                        nm.deleteNotificationChannel("leads")
-                    }
-                    // Tapping opens the chat / lead it is about (extras read in onNewIntent / takeLaunchTarget).
-                    val launch = packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    call.argument<String>("conversationId")?.let { launch.putExtra("se_conversation_id", it) }
-                    call.argument<String>("leadId")?.let { launch.putExtra("se_lead_id", it) }
-                    call.argument<String>("kind")?.let { launch.putExtra("se_kind", it) }
-                    call.argument<String>("notificationId")?.let { launch.putExtra("se_notification_id", it) }
-                    val open = PendingIntent.getActivity(this, call.argument<Int>("id") ?: 0, launch,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                    val n = NotificationCompat.Builder(this, "alerts_bell")
-                        .setSmallIcon(R.drawable.ic_stat_notify).setColor(0xFF2A9FD6.toInt())
-                        .setContentTitle(call.argument<String>("title"))
-                        .setContentText(call.argument<String>("body"))
-                        .setStyle(NotificationCompat.BigTextStyle().bigText(call.argument<String>("body")))
-                        .setPriority(NotificationCompat.PRIORITY_HIGH).setSound(bell)
-                        .setAutoCancel(true).setContentIntent(open).build()
-                    if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                        NotificationManagerCompat.from(this).notify(call.argument<Int>("id") ?: 1, n)
-                    }
+                    @Suppress("UNCHECKED_CAST")
+                    ChatNotifier.show(this, (call.arguments as? Map<String, Any?>) ?: emptyMap())
                     result.success(null)
                 } catch (e: Exception) { result.error("notify_failed", e.message, null) }
+                "cancel" -> { try { ChatNotifier.cancel(this, call.argument<String>("tag") ?: "") } catch (_: Exception) {}; result.success(null) }
                 else -> result.notImplemented()
             }
         }

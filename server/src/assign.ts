@@ -47,9 +47,15 @@ export class AssignStore {
     await this.db.run('UPDATE leads SET assigned_to = NULL WHERE assigned_to = ?', userId);
     await this.db.run('DELETE FROM notifications WHERE user_id = ?', userId);
   }
-  async notify(userIds: string[], n: Omit<Notification, 'id' | 'createdAt' | 'read'>) {
+  async notify(userIds: string[], n: Omit<Notification, 'id' | 'createdAt' | 'read'>, opts: { ignoreMute?: boolean } = {}) {
     const at = new Date().toISOString(), product = n.product?.slice(0, 120) ?? null;
+    // Chat alerts skip users who muted that conversation (an explicit assignment still gets through).
+    let muted = new Set<string>();
+    if (n.conversationId && n.kind === 'CHAT_MESSAGE' && !opts.ignoreMute) {
+      muted = new Set((await this.db.all<{ user_id: string }>('SELECT user_id FROM chat_mutes WHERE conversation_id = ?', n.conversationId).catch(() => [])).map((r) => String(r.user_id)));
+    }
     for (const u of new Set(userIds)) {
+      if (muted.has(u)) continue;
       const id = randomUUID();
       await this.db.run('INSERT INTO notifications (id,user_id,lead_id,lead_ref,product,kind,office,by_name,created_at,detail,conversation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         id, u, n.leadId ?? null, n.leadRef, product, n.kind, n.office, n.byName, at, n.detail ?? null, n.conversationId ?? null);
