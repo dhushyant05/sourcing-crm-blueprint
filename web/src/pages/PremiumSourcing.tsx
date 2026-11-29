@@ -10,7 +10,7 @@ type Viewer = { seeCustomer: boolean; seeSupplier: boolean; canShare: boolean; c
 type Result = { source: 'LIBRARY' | 'NEW'; supplierId?: string | null; name?: string; contact?: string | null; phone?: string | null; email?: string | null; wechat?: string | null; website?: string | null; city?: string | null; address?: string | null; products?: string | null; notes?: string | null; hidden?: boolean };
 type Row = {
   id: string; reference: string; product: string; category: string | null; urgency: string; status: string; outcome: string | null; price: { total: number; libraryFee: number; sourcingFee: number; gstPct: number }; topup: { total: number; status: string } | null;
-  createdAt: string; sharedAt: string | null; assignedToName: string | null; hasResult: boolean; customer: { name: string | null; company: string | null; email: string | null; phone: string | null; masked?: boolean }; result: Result | null;
+  createdAt: string; sharedAt: string | null; assignedToName: string | null; hasResult: boolean; billingMode?: 'free' | 'paid'; customer: { name: string | null; company: string | null; email: string | null; phone: string | null; masked?: boolean }; result: Result | null;
   description?: string | null; specs?: string | null; targetPrice?: { amount: number; currency: string } | null; quantity?: string | null; destination?: string | null; deadline?: string | null;
   files?: { id: string; name: string; mime: string; size: number }[]; payments?: { purpose: string; status: string; total?: number; orderId?: string; paymentId?: string | null; paidAt?: string | null }[]; events?: { at: string; kind: string; by: string | null }[]; viewer?: Viewer;
 };
@@ -27,20 +27,22 @@ const fromLocal = (s: string) => (s ? new Date(`${s}:00+05:30`).toISOString() : 
 
 export function PremiumSourcing() {
   const [tab, setTab] = useState<'board' | 'settings' | 'banners'>('board');
-  const [rows, setRows] = useState<Row[] | null>(null), [counts, setCounts] = useState<Record<string, number>>({}), [viewer, setViewer] = useState<Viewer | null>(null), [configured, setConfigured] = useState(true);
+  const [rows, setRows] = useState<Row[] | null>(null), [counts, setCounts] = useState<Record<string, number>>({}), [viewer, setViewer] = useState<Viewer | null>(null);
   const [filter, setFilter] = useState(''), [open, setOpen] = useState<string | null>(null), [err, setErr] = useState<string | null>(null);
-  const load = useCallback(() => staffReq<{ data: Row[]; counts: Record<string, number>; viewer: Viewer; paymentConfigured: boolean }>('GET', `/api/premium-sourcing${filter ? `?status=${filter}` : ''}`)
-    .then((r) => { setRows(r.data); setCounts(r.counts); setViewer(r.viewer); setConfigured(r.paymentConfigured); }).catch((e) => setErr(e.message)), [filter]);
+  const [billing, setBilling] = useState<{ requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null } | null>(null);
+  const load = useCallback(() => staffReq<{ data: Row[]; counts: Record<string, number>; viewer: Viewer; paymentConfigured: boolean; billing?: { requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null } }>('GET', `/api/premium-sourcing${filter ? `?status=${filter}` : ''}`)
+    .then((r) => { setRows(r.data); setCounts(r.counts); setViewer(r.viewer); if (r.billing) setBilling(r.billing); }).catch((e) => setErr(e.message)), [filter]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const h = (e: Event) => { if ((e as CustomEvent).detail?.type === 'premium') void load(); }; addEventListener('se:data', h); return () => removeEventListener('se:data', h); }, [load]);
   return (
     <div data-testid="premium-staff">
-      <PageHeader title="Premium sourcing" subtitle="Paid “Find a supplier” requests from customers." actions={<button className="btn-outline" onClick={() => void load()}><RefreshCw size={16} />Refresh</button>} />
+      <PageHeader title="Premium sourcing" subtitle="“Find a supplier” requests from customers." actions={<button className="btn-outline" onClick={() => void load()}><RefreshCw size={16} />Refresh</button>} />
       <div className="mb-4 flex flex-wrap gap-2">
         {([['board', 'Board'], ...(viewer?.canManage ? [['settings', 'Fees & payment'], ['banners', 'Banners']] : [])] as [typeof tab, string][]).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={tab === k ? 'btn-primary' : 'btn-outline'}>{l}</button>))}
       </div>
-      {!configured && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Online payment is not set up yet (Cashfree keys missing), so customers see “coming soon”.</p>}
+      {billing?.warning && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="billing-warning">{billing.warning}</p>}
+      {billing?.effective === 'free' && !billing.warning && <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">Customers can raise Find a supplier requests for free. Switch to Paid in Fees &amp; payment when Cashfree keys are ready.</p>}
       {err && <p role="alert" className="mb-4 text-sm text-rose-600">{err}</p>}
       {tab === 'board' && <>
         {viewer && !viewer.seeCustomer && <p className="mb-3 text-xs text-ink-500">Customer identity and contacts are hidden for your role.</p>}
@@ -69,10 +71,10 @@ function List({ rows, onOpen, compact }: { rows: Row[]; onOpen: (id: string) => 
   if (!rows.length) return <p className="px-1 py-3 text-xs text-ink-400">Nothing here.</p>;
   return <ul className="space-y-2">{rows.map((r) => (
     <li key={r.id}><button onClick={() => onOpen(r.id)} className="card w-full p-3 text-left hover:border-brand-300" data-testid="premium-card">
-      <div className="flex items-center justify-between gap-2"><span className="font-mono text-xs font-semibold text-brand-700">{r.reference}</span>{r.urgency === 'EXPRESS' && <span className="rounded bg-warm-50 px-1.5 text-[10px] font-semibold text-warm-600">EXPRESS</span>}</div>
+      <div className="flex items-center justify-between gap-2"><span className="font-mono text-xs font-semibold text-brand-700">{r.reference}</span><span className="flex gap-1">{r.billingMode === 'free' && <span className="rounded bg-emerald-50 px-1.5 text-[10px] font-semibold text-emerald-700">FREE</span>}{r.urgency === 'EXPRESS' && <span className="rounded bg-warm-50 px-1.5 text-[10px] font-semibold text-warm-600">EXPRESS</span>}</span></div>
       <p className="mt-1 line-clamp-2 text-sm font-medium text-ink-900 dark:text-white">{r.product}</p>
       <p className="mt-1 text-xs text-ink-500">{r.customer.masked ? r.customer.name : r.customer.company || r.customer.name}{!compact && ` · ${LABEL[r.status]}`}</p>
-      <p className="mt-1 text-xs text-ink-400">{inr(r.price.total)}{r.topup ? ` · top-up ${r.topup.status.toLowerCase()}` : ''} · {when(r.createdAt)}</p>
+      <p className="mt-1 text-xs text-ink-400">{r.billingMode === 'free' || r.price.total === 0 ? 'Free' : inr(r.price.total)}{r.topup ? ` · top-up ${r.topup.status.toLowerCase()}` : ''} · {when(r.createdAt)}</p>
     </button></li>))}</ul>;
 }
 
@@ -93,7 +95,7 @@ function Drawer({ id, onClose, onChange }: { id: string; onClose: () => void; on
           <dl className="mt-4 divide-y divide-ink-100 dark:divide-ink-800">
             {row('Customer', r.customer.masked ? 'Hidden for your role' : [r.customer.name, r.customer.company].filter(Boolean).join(' · '))}{row('Email', r.customer.email)}{row('Mobile', r.customer.phone)}
             {row('Category', r.category)}{row('Quantity', r.quantity)}{row('Destination', r.destination)}{row('Timeline', r.deadline)}{row('Urgency', r.urgency)}
-            {row('Target price', r.targetPrice ? `${r.targetPrice.currency} ${r.targetPrice.amount}` : null)}{row('Paid', `${inr(r.price.total)} (library fee ${inr(r.price.libraryFee)}, sourcing ${inr(r.price.sourcingFee)}, GST ${r.price.gstPct}%)`)}
+            {row('Target price', r.targetPrice ? `${r.targetPrice.currency} ${r.targetPrice.amount}` : null)}{row(r.billingMode === 'free' || r.price.total === 0 ? 'Fee' : 'Paid', r.billingMode === 'free' || r.price.total === 0 ? 'Free (no payment)' : `${inr(r.price.total)} (library fee ${inr(r.price.libraryFee)}, sourcing ${inr(r.price.sourcingFee)}, GST ${r.price.gstPct}%)`)}
             {r.topup && row('Top-up', `${inr(r.topup.total)} · ${r.topup.status}`)}{row('Assigned', r.assignedToName)}
           </dl>
           {r.description && <p className="mt-3 whitespace-pre-wrap text-sm">{r.description}</p>}
@@ -149,9 +151,11 @@ function ResultForm({ initial, onSave, busy }: { initial: Result | null; onSave:
   );
 }
 
+type Billing = { requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null; updatedBy: string | null; updatedAt: string | null };
+
 function FeeSettings() {
   const { session } = useApp(); const isSa = session?.role === 'SUPER_ADMIN';
-  const [d, setD] = useState<{ data: Fee | null; history: Fee[]; payment: { configured: boolean; mode: string; webhookUrl: string } } | null>(null);
+  const [d, setD] = useState<{ data: Fee | null; history: Fee[]; payment: { configured: boolean; mode: string; webhookUrl: string }; billing?: Billing } | null>(null);
   const [f, setF] = useState({ enabled: false, libraryFee: '', sourcingFee: '', expressSurcharge: '0', gstPct: '18', pitch: '' }), [rules, setRules] = useState<{ category: string; libraryFee: string; sourcingFee: string }[]>([]);
   const [msg, setMsg] = useState<string | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const load = () => staffReq<NonNullable<typeof d>>('GET', '/api/premium-sourcing/settings').then((x) => {
@@ -159,11 +163,31 @@ function FeeSettings() {
   }).catch((e) => setErr(e.message));
   useEffect(() => { void load(); }, []);
   const save = async () => { setBusy(true); setErr(null); setMsg(null); try { const x = await staffReq<{ data: Fee }>('PUT', '/api/premium-sourcing/settings', { ...f, categoryRules: rules }); setMsg(`Saved as version ${x.data.id}. New requests use it; existing requests keep the price they were charged.`); void load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  const setMode = async (billingMode: 'free' | 'paid') => { setBusy(true); setErr(null); setMsg(null); try { await staffReq('PUT', '/api/premium-sourcing/billing', { billingMode }); setMsg(billingMode === 'free' ? 'Customers now raise requests for free, with no payment step.' : 'Paid mode selected. It takes effect once Cashfree keys and a fee are in place; until then customers stay on Free.'); void load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
   const lib = Number(f.libraryFee) || 0, gst = Number(f.gstPct) || 0;
+  const b = d?.billing;
   return (
     <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]" data-testid="premium-settings">
       <div className="card space-y-4 p-5">
-        <label className="flex items-center justify-between gap-3"><span><span className="font-medium">Service on</span><span className="block text-xs text-ink-500">When off (or payment keys are missing) customers see “coming soon — contact us”.</span></span>
+        <div data-testid="billing-mode">
+          <p className="font-medium">Find a supplier billing</p>
+          <p className="mt-1 text-xs text-ink-500">Free is the default. Paid uses Cashfree and only goes live when keys are saved and a fee is switched on. If Paid is selected without keys, customers stay on Free.</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {([
+              ['free', 'Free', 'No payment, no Cashfree keys. Requests go straight to the staff board.'],
+              ['paid', 'Paid', 'Existing Cashfree flow, with a fee and optional top-up for new sourcing.'],
+            ] as const).map(([k, label, hint]) => (
+              <button key={k} type="button" disabled={!isSa || busy} data-testid={`billing-mode-${k}`} onClick={() => void setMode(k)}
+                className={`rounded-xl border p-3 text-left ${b?.requested === k ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/20' : 'border-ink-200 hover:border-brand-300'} disabled:cursor-not-allowed disabled:opacity-70`}>
+                <span className="block font-semibold text-ink-800">{label}{b?.effective === k && b?.requested === k ? ' · live' : b?.requested === k && b?.effective !== k ? ' · selected' : ''}</span>
+                <span className="mt-1 block text-xs text-ink-500">{hint}</span>
+              </button>))}
+          </div>
+          {!isSa && <p className="mt-2 text-xs text-ink-500">Only the super admin can switch Free and Paid. You can still edit fees and banners.</p>}
+          {b?.warning && <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900" data-testid="billing-mode-warning">{b.warning}</p>}
+          {b?.effective === 'free' && <p className="mt-2 text-xs text-emerald-700">Customers currently see “Free for a limited time” and can raise a request without paying.</p>}
+        </div>
+        <label className="flex items-center justify-between gap-3"><span><span className="font-medium">Paid service on</span><span className="block text-xs text-ink-500">Needed only for Paid mode, together with Cashfree keys and a fee above ₹0. Until then customers stay on Free.</span></span>
           <input type="checkbox" className="h-5 w-5" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} data-testid="premium-enabled" /></label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label><span className="label">Library fee (₹, charged upfront)</span><input className="input" inputMode="decimal" value={f.libraryFee} onChange={(e) => setF({ ...f, libraryFee: e.target.value })} /></label>
@@ -238,7 +262,7 @@ function GatewayKeys({ onChange }: { onChange: () => void }) {
         <button className="btn-outline" disabled={busy || (!f.appId.trim() && !v?.configured)} onClick={() => void test()}><BadgeCheck size={16} />Test connection</button>
         {saved && <button className="btn-ghost text-rose-600" disabled={busy} onClick={clear}><Trash2 size={16} />Remove keys</button>}
       </div>
-      <p className="text-xs text-ink-500">Customers see “coming soon” until keys are active <i>and</i> the service is switched on with a fee.</p>
+      <p className="text-xs text-ink-500">Paid mode uses these keys. If Paid is selected without keys, customers stay on Free and the form keeps working.</p>
       {!!g?.history.length && <details className="text-xs"><summary className="cursor-pointer text-ink-500">Change log</summary>
         <ul className="mt-2 space-y-1">{g.history.map((h, i) => <li key={i}><b>{h.action.toLowerCase()}</b>{h.detail?.mode ? ` · ${String(h.detail.mode)}` : ''}{h.detail?.ok != null ? ` · ${h.detail.ok ? 'ok' : 'failed'}` : ''} · {h.by ?? '—'} · {when(h.at)}</li>)}</ul></details>}
     </div>

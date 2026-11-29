@@ -71,10 +71,12 @@ describe('Cashfree keys in admin settings', () => {
     // Saved keys test OK without re-sending the secret.
     expect((await t.call('sa', 'POST', '/api/premium-sourcing/gateway/test', {})).json().data.ok).toBe(true);
 
-    // Coming soon until the admin also switches the service on with a fee.
-    expect((await t.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.comingSoon).toBe(true);
+    // Keys alone do not put customers on Paid; the super admin must switch the mode and switch a fee on.
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data).toMatchObject({ enabled: true, comingSoon: false, billingMode: 'free' });
+    await t.call('sa', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' });
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.billingMode).toBe('free'); // fee not on yet
     await t.call('sa', 'PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 0, gstPct: 18 });
-    expect((await t.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data).toMatchObject({ enabled: true, comingSoon: false, paymentMode: 'sandbox' });
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data).toMatchObject({ enabled: true, comingSoon: false, billingMode: 'paid', paymentMode: 'sandbox' });
 
     // Replace only the mode (secret kept); clear the custom webhook secret.
     const m = (await t.call('sa', 'PUT', '/api/premium-sourcing/gateway', { mode: 'production', clearWebhookSecret: true })).json();
@@ -84,10 +86,10 @@ describe('Cashfree keys in admin settings', () => {
     const audit = JSON.stringify(await t.db.all('SELECT * FROM payment_gateway_audit'));
     expect(audit).not.toContain(DB_SECRET); expect(audit).not.toContain('whsec_custom'); expect(audit).not.toContain('cfsk_wrong');
 
-    // Clear → back to "none" → coming soon again.
+    // Clear keys → customers stay on Free (Paid was selected, but keys are gone).
     expect((await t.call('sa', 'DELETE', '/api/premium-sourcing/gateway')).statusCode).toBe(400);
     expect((await t.call('sa', 'DELETE', '/api/premium-sourcing/gateway?confirm=1')).json().data).toMatchObject({ source: 'none', configured: false });
-    expect((await t.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.comingSoon).toBe(true);
+    expect((await t.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data).toMatchObject({ comingSoon: false, billingMode: 'free' });
   });
 
   it('DB keys take priority over env; clearing falls back to env; unreadable keys (secret rotated) fall back too', async () => {
@@ -108,6 +110,7 @@ describe('Cashfree keys in admin settings', () => {
   it('orders and webhooks use the active DB keys (env secret no longer accepted)', async () => {
     const t = await env({ CASHFREE_APP_ID: ENV_APP, CASHFREE_SECRET_KEY: ENV_SECRET });
     await t.call('sa', 'PUT', '/api/premium-sourcing/gateway', { mode: 'sandbox', appId: DB_APP, secretKey: DB_SECRET });
+    await t.call('sa', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' });
     await t.call('sa', 'PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 0, gstPct: 18 });
     const c = await t.customer('Ravi Buyer', '9822233344', 'RaviCo');
     const req = (await t.as(c.token, 'POST', '/api/portal/premium/requests', { product: 'Steel bottles', email: 'ravi@example.test' })).json().data;

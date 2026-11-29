@@ -1,12 +1,15 @@
 /**
- * Premium "Find a supplier / Source a product" requests: a paid service for signed-in portal customers.
+ * "Find a supplier / Source a product" requests for signed-in portal customers.
  *
- * Money: the fee comes ONLY from the current admin fee version (versioned rows), is snapshotted on the request, and the
- * Cashfree order is created server-side for that snapshot. A request becomes PAID only after Cashfree itself reports
- * the order PAID with the same amount (webhook with a valid signature, or the customer's return, both re-checked with
- * GET /orders/{id}); marking paid is idempotent. Upfront = "from our library" fee (+ express surcharge); when staff
- * move a request to new sourcing and the sourcing fee is higher, the difference becomes a top-up the customer pays
- * before the supplier is shared (staff with sourcing.premium.manage may waive it).
+ * Billing: a super-admin setting chooses Free (default) or Paid. In Free mode the request goes straight to staff
+ * fulfilment with no Cashfree keys, no payment step and no top-up. Paid mode keeps the Cashfree flow: the fee comes
+ * ONLY from the current admin fee version (versioned rows), is snapshotted on the request, and the Cashfree order is
+ * created server-side for that snapshot. A request becomes PAID only after Cashfree itself reports the order PAID with
+ * the same amount (webhook with a valid signature, or the customer's return, both re-checked with GET /orders/{id});
+ * marking paid is idempotent. Upfront = "from our library" fee (+ express surcharge); when staff move a request to new
+ * sourcing and the sourcing fee is higher, the difference becomes a top-up the customer pays before the supplier is
+ * shared (staff with sourcing.premium.manage may waive it). If Paid is selected without Cashfree keys (or without an
+ * enabled fee), customers stay on Free so the form never breaks; the admin sees a warning.
  *
  * Privacy: China staff never see the customer's identity or contact (masked request). India staff never see supplier
  * identity; only the Marketplace Team, China staff and the super admin do. The customer sees supplier details only
@@ -51,6 +54,21 @@ export function priceFor(v: FeeVersion, category: string | null | undefined, urg
   return { versionId: v.id, currency: 'INR', libraryFee, sourcingFee, express, amount, gstPct: v.gstPct, gst, total: r2(amount + gst), category: cat, urgency };
 }
 export function topUpFor(p: PriceSnapshot) { const amount = r2(Math.max(0, p.sourcingFee - p.libraryFee)); const gst = r2((amount * p.gstPct) / 100); return { amount, gst, total: r2(amount + gst) }; }
+
+export const BILLING_MODES = ['free', 'paid'] as const;
+export type BillingMode = (typeof BILLING_MODES)[number];
+export interface BillingState { requested: BillingMode; effective: BillingMode; warning: string | null }
+/** Effective customer mode: Paid only when it was selected AND Cashfree keys and an enabled fee are in place; otherwise Free. */
+export function billingState(requested: BillingMode, opts: { cashfreeEnabled: boolean; feeEnabled: boolean }): BillingState {
+  if (requested !== 'paid') return { requested: 'free', effective: 'free', warning: null };
+  if (!opts.cashfreeEnabled) return { requested: 'paid', effective: 'free', warning: 'Paid mode needs Cashfree keys. Customers stay on Free until the keys are saved.' };
+  if (!opts.feeEnabled) return { requested: 'paid', effective: 'free', warning: 'Paid mode needs a fee above ₹0 with the service switched on. Customers stay on Free until then.' };
+  return { requested: 'paid', effective: 'paid', warning: null };
+}
+export const FREE_PROMO = 'Free for a limited time';
+export function freePrice(category: string | null | undefined, urgency: Urgency, versionId = 0): PriceSnapshot {
+  return { versionId, currency: 'INR', libraryFee: 0, sourcingFee: 0, express: 0, amount: 0, gstPct: 0, gst: 0, total: 0, category: clip(category, 120) || null, urgency };
+}
 
 export function cleanFeeInput(b: Record<string, unknown>) {
   const need = (k: string) => money(b[k]) ?? bad(`${k} must be an amount between 0 and 1,00,00,000`, 400, k);
@@ -113,6 +131,22 @@ export class PremiumStore {
       v.enabled, v.libraryFee, v.sourcingFee, v.expressSurcharge, v.gstPct, JSON.stringify(v.categoryRules), v.pitch, by);
     return (await this.fee())!;
   }
+  async requestedBilling(): Promise<BillingMode> {
+    const r = await this.db.get<{ billing_mode: string }>('SELECT billing_mode FROM premium_service_settings WHERE id = 1');
+    return r?.billing_mode === 'paid' ? 'paid' : 'free';
+  }
+  async billingOf(deps: Pick<PremiumDeps, 'cashfree'>): Promise<BillingState> {
+    const fee = await this.fee();
+    return billingState(await this.requestedBilling(), { cashfreeEnabled: deps.cashfree.enabled, feeEnabled: !!fee?.enabled });
+  }
+  async saveBilling(mode: BillingMode, by: string) {
+    await this.db.run(`INSERT INTO premium_service_settings (id, billing_mode, updated_by, updated_at) VALUES (1,?,?,now())
+      ON CONFLICT (id) DO UPDATE SET billing_mode = EXCLUDED.billing_mode, updated_by = EXCLUDED.updated_by, updated_at = now()`, mode, by);
+    return mode;
+  }
+  async billingMeta() {
+    return this.db.get<{ billing_mode: BillingMode; updated_by: string | null; updated_at: string }>('SELECT billing_mode, updated_by, updated_at FROM premium_service_settings WHERE id = 1');
+  }
   async get(id: string) { return this.db.get<any>('SELECT * FROM premium_requests WHERE id = ?', clip(id, 80)); }
   async event(requestId: string, kind: string, actor: { kind: 'STAFF' | 'CUSTOMER' | 'SYSTEM'; id: string | null }, data: Record<string, unknown> = {}, db: Db = this.db) {
     await db.run('INSERT INTO premium_events (request_id, kind, actor_kind, actor_id, data) VALUES (?,?,?,?,?)', requestId, kind, actor.kind, actor.id, JSON.stringify(data));
@@ -140,14 +174,17 @@ async function processBanner(path: string, w: number, h: number) {
   catch { return bad('The banner image could not be read. Use a JPG, PNG or WebP image.', 400, 'image'); }
 }
 
-/** Customer-facing public facts: is the service open, from-price and banners. Never internal data. */
+/** Customer-facing public facts: is the service open, billing mode, from-price and banners. Never internal data. */
 async function publicInfo(store: PremiumStore, deps: PremiumDeps, extra: { registration: boolean }) {
   const v = await store.fee();
-  const open = !!v?.enabled && deps.cashfree.enabled;
+  const billing = await store.billingOf(deps);
+  const paid = billing.effective === 'paid';
   const banners = (await deps.db.all<any>(LIVE_BANNERS)).map(bannerPublic);
   return {
-    enabled: open, comingSoon: !open, paymentMode: deps.cashfree.enabled ? deps.cashfree.cfg.env : null,
-    fee: v && open ? { currency: 'INR', from: v.libraryFee, sourcingFee: v.sourcingFee, expressSurcharge: v.expressSurcharge, gstPct: v.gstPct, categories: v.categoryRules.map((r) => r.category) } : null,
+    enabled: true, comingSoon: false, billingMode: billing.effective, requestedBillingMode: billing.requested,
+    promo: billing.effective === 'free' ? FREE_PROMO : null,
+    paymentMode: paid ? deps.cashfree.cfg.env : null,
+    fee: v && paid ? { currency: 'INR', from: v.libraryFee, sourcingFee: v.sourcingFee, expressSurcharge: v.expressSurcharge, gstPct: v.gstPct, categories: v.categoryRules.map((r) => r.category) } : null,
     pitch: v?.pitch ?? null, banners, registration: extra.registration,
   };
 }
@@ -243,9 +280,10 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     const pays = await deps.db.all<any>('SELECT purpose, status, total, paid_at, created_at FROM premium_payments WHERE request_id = ? ORDER BY created_at', r.id);
     const base = {
       id: r.id, reference: r.ref, product: r.product, category: r.category, urgency: r.urgency, status: r.status, statusLabel: CUSTOMER_STATUS[r.status] ?? r.status,
-      price: r.price, topup: r.topup ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
-      paid: pays.some((p) => p.purpose === 'INITIAL' && p.status === 'PAID'),
-      canPay: r.status === 'AWAITING_PAYMENT' && deps.cashfree.enabled, canPayTopup: r.topup?.status === 'DUE' && deps.cashfree.enabled, canCancel: r.status === 'AWAITING_PAYMENT',
+      price: r.price, topup: r.topup ?? null, createdAt: r.created_at, updatedAt: r.updated_at, billingMode: r.billing_mode === 'free' ? 'free' : 'paid',
+      paid: r.billing_mode === 'free' || pays.some((p) => p.purpose === 'INITIAL' && p.status === 'PAID'),
+      canPay: r.status === 'AWAITING_PAYMENT' && r.billing_mode !== 'free' && deps.cashfree.enabled, canPayTopup: r.topup?.status === 'DUE' && r.billing_mode !== 'free' && deps.cashfree.enabled,
+      canCancel: r.status === 'AWAITING_PAYMENT' || (r.billing_mode === 'free' && r.status === 'IN_REVIEW'),
       result: shared(r) ? r.result : null, sharedAt: shared(r) ? r.shared_at : null,
     };
     if (!full) return base;
@@ -263,8 +301,14 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     return { data: { info: await publicInfo(store, deps, { registration: opts.registration() }), requests: list, contact: { email: c.email, phone: c.phone } } };
   });
   api.post<{ Body: { category?: string; urgency?: string } }>('/api/portal/premium/quote', async (req) => {
-    const v = await store.fee(); if (!v?.enabled || !deps.cashfree.enabled) bad('This service is coming soon', 503, 'disabled');
+    const billing = await store.billingOf(deps);
+    const v = await store.fee();
     const u = (URGENCIES as readonly string[]).includes(String(req.body?.urgency)) ? (req.body!.urgency as Urgency) : 'STANDARD';
+    if (billing.effective === 'free') {
+      const p = freePrice(req.body?.category, u, v?.id ?? 0);
+      return { data: { ...p, topUpIfNewSourcing: { amount: 0, gst: 0, total: 0 } } };
+    }
+    if (!v?.enabled) bad('This service is coming soon', 503, 'disabled');
     const p = priceFor(v!, req.body?.category, u);
     return { data: { ...p, topUpIfNewSourcing: topUpFor(p) } };
   });
@@ -274,12 +318,15 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     if (req.isMultipart()) { const m = await deps.readMultipart(req, 5); if (m.err) return reply.code(m.err.status).send({ error: m.err.error, code: m.err.code }); Object.assign(b, m.fields); files = m.files; }
     else Object.assign(b, Object.fromEntries(Object.entries((req.body ?? {}) as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')])));
     try {
-      const v = await store.fee(); if (!v?.enabled || !deps.cashfree.enabled) bad('This service is coming soon', 503, 'disabled');
+      const billing = await store.billingOf(deps);
+      const v = await store.fee();
       const product = clip(b.product, 300) || bad('Tell us the product you need', 400, 'product');
       const u: Urgency = b.urgency === 'EXPRESS' ? 'EXPRESS' : 'STANDARD';
-      const price = priceFor(v!, b.category, u);
-      // Fee check: the client echoes the total it showed; a changed fee is refused so nobody pays an unseen price.
-      if (b.expectedTotal !== undefined && b.expectedTotal !== '' && Math.abs(Number(b.expectedTotal) - price.total) > 0.009) bad('The fee changed. Please review the new fee.', 409, 'fee_changed');
+      const free = billing.effective === 'free';
+      if (!free && !v?.enabled) bad('This service is coming soon', 503, 'disabled');
+      const price = free ? freePrice(b.category, u, v?.id ?? 0) : priceFor(v!, b.category, u);
+      // Fee check (paid only): the client echoes the total it showed; a changed fee is refused so nobody pays an unseen price.
+      if (!free && b.expectedTotal !== undefined && b.expectedTotal !== '' && Math.abs(Number(b.expectedTotal) - price.total) > 0.009) bad('The fee changed. Please review the new fee.', 409, 'fee_changed');
       const target = b.targetPrice ? money(b.targetPrice) : null;
       // Contact = the account's own email and mobile (no extra verification for existing customers).
       const email = clip(b.email, 160) || c.email; const phone = c.phone;
@@ -292,14 +339,14 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
       for (let i = 0; i < 5; i++) {
         try {
           ref = await store.nextRef();
-          await deps.db.run(`INSERT INTO premium_requests (id, ref, customer_id, customer_user_id, product, description, category, specs, target_price, target_currency, quantity, destination, timeline, urgency, contact_email, contact_phone, fee_version_id, price)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, ref, c.customerId, c.id, product, clip(b.description, 3000) || null, price.category, clip(b.specs, 3000) || null, target, target != null ? (['INR', 'USD', 'CNY'].includes(b.targetCurrency) ? b.targetCurrency : 'INR') : null,
-            clip(b.quantity, 80) || null, clip(b.destination, 200) || null, clip(b.timeline, 120) || null, u, email, phone, v!.id, JSON.stringify(price));
+          await deps.db.run(`INSERT INTO premium_requests (id, ref, customer_id, customer_user_id, product, description, category, specs, target_price, target_currency, quantity, destination, timeline, urgency, contact_email, contact_phone, status, fee_version_id, price, billing_mode)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, ref, c.customerId, c.id, product, clip(b.description, 3000) || null, price.category, clip(b.specs, 3000) || null, target, target != null ? (['INR', 'USD', 'CNY'].includes(b.targetCurrency) ? b.targetCurrency : 'INR') : null,
+            clip(b.quantity, 80) || null, clip(b.destination, 200) || null, clip(b.timeline, 120) || null, u, email, phone, free ? 'IN_REVIEW' : 'AWAITING_PAYMENT', v?.id ?? null, JSON.stringify(price), free ? 'free' : 'paid');
           break;
         } catch (e: any) { if (!/unique|duplicate/i.test(String(e?.message)) || i === 4) throw e; }
       }
       if (files.length) { const list = deps.uploads.commit(psKey(id), files); files = []; await deps.mediaSync?.(psKey(id), list); }
-      await store.event(id, 'CREATED', { kind: 'CUSTOMER', id: c.id }, { total: price.total, version: v!.id });
+      await store.event(id, 'CREATED', { kind: 'CUSTOMER', id: c.id }, { total: price.total, version: v?.id ?? null, billingMode: free ? 'free' : 'paid' });
       return reply.code(201).send({ data: await dto(await store.get(id), true) });
     } finally { if (files.length) deps.uploads.discard(files); }
   });
@@ -311,6 +358,7 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
   api.post<{ Params: { id: string }; Body: { purpose?: string } }>('/api/portal/premium/requests/:id/pay', async (req) => {
     const c = req.customer!; const r = await own(c, req.params.id);
     const purpose = req.body?.purpose === 'TOPUP' ? 'TOPUP' : 'INITIAL';
+    if (r.billing_mode === 'free') bad('This request is free and does not need payment', 409, 'free');
     if (purpose === 'INITIAL' && r.status !== 'AWAITING_PAYMENT') bad('This request is already paid', 409, 'paid');
     if (purpose === 'TOPUP' && r.topup?.status !== 'DUE') bad('No top-up is due', 409, 'no_topup');
     if (!deps.cashfree.enabled) bad('Online payment is coming soon', 503, 'disabled');
@@ -328,8 +376,10 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
   });
   api.post<{ Params: { id: string } }>('/api/portal/premium/requests/:id/cancel', async (req) => {
     const c = req.customer!; const r = await own(c, req.params.id);
-    if (r.status !== 'AWAITING_PAYMENT') bad('Paid requests cannot be cancelled here. Please contact Source Easy.', 409, 'paid');
-    await deps.db.run("UPDATE premium_requests SET status = 'CANCELLED', updated_at = now() WHERE id = ? AND status = 'AWAITING_PAYMENT'", r.id);
+    const cancellable = r.status === 'AWAITING_PAYMENT' || (r.billing_mode === 'free' && r.status === 'IN_REVIEW');
+    if (!cancellable) bad('This request cannot be cancelled here. Please contact Source Easy.', 409, 'paid');
+    const n = await deps.db.run("UPDATE premium_requests SET status = 'CANCELLED', updated_at = now() WHERE id = ? AND status = ?", r.id, r.status);
+    if (!n) bad('This request cannot be cancelled here. Please contact Source Easy.', 409, 'paid');
     await store.event(r.id, 'CANCELLED', { kind: 'CUSTOMER', id: c.id });
     return { data: await dto(await store.get(r.id), true) };
   });
@@ -346,6 +396,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     const result = r.result ? (v.seeSupplier ? r.result : { source: r.result.source, hidden: true }) : null;
     const base = {
       id: r.id, reference: r.ref, product: r.product, category: r.category, urgency: r.urgency, status: r.status, outcome: r.outcome, price: r.price, topup: r.topup ?? null,
+      billingMode: r.billing_mode === 'free' ? 'free' : 'paid',
       createdAt: r.created_at, updatedAt: r.updated_at, sharedAt: r.shared_at, assignedTo: r.assigned_to, assignedToName: nameOf(r.assigned_to), hasResult: !!r.result,
       customer: v.seeCustomer ? { id: r.customer_id, name: cust?.name ?? null, company: cust?.company ?? null, email: r.contact_email, phone: r.contact_phone }
         : { id: null, name: 'Customer (hidden)', company: null, email: maskEmail(r.contact_email), phone: maskPhone(r.contact_phone), masked: true },
@@ -368,7 +419,8 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     const rows = await deps.db.all<any>(`SELECT * FROM premium_requests ${st ? 'WHERE status = ?' : "WHERE status <> 'AWAITING_PAYMENT' AND status <> 'CANCELLED'"} ORDER BY created_at DESC LIMIT 500`, ...(st ? [st] : []));
     const data = []; for (const r of rows) data.push(await dto(r, v, false));
     const counts = Object.fromEntries((await deps.db.all<any>('SELECT status, count(*)::int AS n FROM premium_requests GROUP BY status')).map((x) => [x.status, Number(x.n)]));
-    return { data, counts, viewer: v, paymentConfigured: deps.cashfree.enabled };
+    const billing = await store.billingOf(deps);
+    return { data, counts, viewer: v, paymentConfigured: deps.cashfree.enabled, billing };
   });
   api.get<{ Params: { id: string } }>('/api/premium-sourcing/requests/:id', async (req) => ({ data: await dto(await rowOf(req.params.id), who(req.user!), true) }));
   api.get<{ Params: { id: string; fid: string } }>('/api/premium-sourcing/requests/:id/files/:fid', async (req, reply) => {
@@ -384,8 +436,10 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     if (to === 'FOUND_IN_LIBRARY') { set.outcome = 'LIBRARY'; if (r.topup?.status === 'DUE') set.topup = null; }
     if (to === 'SOURCING') {
       set.outcome = 'SOURCING';
-      const t = topUpFor(r.price);
-      if (t.total > 0 && !r.topup) set.topup = JSON.stringify({ ...t, status: 'DUE' });
+      if (r.billing_mode !== 'free') {
+        const t = topUpFor(r.price);
+        if (t.total > 0 && !r.topup) set.topup = JSON.stringify({ ...t, status: 'DUE' });
+      }
     }
     if (!r.assigned_to) set.assigned_to = u.id;
     const cols = Object.keys(set);
@@ -457,6 +511,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     if (['AWAITING_PAYMENT', 'CANCELLED', 'REFUNDED'].includes(r.status)) bad('Nothing to refund', 409, 'not_paid');
     const note = clip(req.body?.note, 200) || 'Premium sourcing refund';
     const paid = await deps.db.all<any>("SELECT * FROM premium_payments WHERE request_id = ? AND status = 'PAID'", r.id);
+    if (!paid.length) bad('Nothing to refund', 409, 'not_paid');
     for (const p of paid) {
       let refund: Record<string, unknown> = { mode: 'manual', note, by: u.id, at: new Date().toISOString() };
       if (req.body?.mode === 'cashfree') {
@@ -479,13 +534,29 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
   api.get('/api/premium-sourcing/settings', async (req) => {
     manage(req.user!);
     const history = await store.feeHistory();
-    return { data: history[0] ?? null, history: history.map((h) => ({ ...h, createdByName: nameOf(h.createdBy) })), payment: { configured: deps.cashfree.enabled, mode: deps.cashfree.cfg.env, webhookUrl: deps.cashfree.cfg.notifyUrl } };
+    const billing = await store.billingOf(deps);
+    const meta = await store.billingMeta();
+    return {
+      data: history[0] ?? null, history: history.map((h) => ({ ...h, createdByName: nameOf(h.createdBy) })),
+      payment: { configured: deps.cashfree.enabled, mode: deps.cashfree.cfg.env, webhookUrl: deps.cashfree.cfg.notifyUrl },
+      billing: { ...billing, updatedBy: nameOf(meta?.updated_by ?? null), updatedAt: meta?.updated_at ?? null },
+    };
   });
   api.put<{ Body: Record<string, unknown> }>('/api/premium-sourcing/settings', async (req) => {
     const u = req.user!; manage(u);
     const v = await store.saveFee(cleanFeeInput(req.body ?? {}), u.id);
     deps.log?.info({ by: u.id, version: v.id, enabled: v.enabled }, 'premium sourcing fee saved');
-    return { data: v };
+    return { data: v, billing: await store.billingOf(deps) };
+  });
+  api.put<{ Body: { billingMode?: string } }>('/api/premium-sourcing/billing', async (req) => {
+    const u = req.user!;
+    if (u.role !== 'SUPER_ADMIN') bad('Only the super admin can switch Free and Paid mode', 403, 'forbidden');
+    const mode: BillingMode = req.body?.billingMode === 'paid' ? 'paid' : req.body?.billingMode === 'free' ? 'free' : bad('Choose Free or Paid', 400, 'billingMode');
+    await store.saveBilling(mode, u.id);
+    deps.log?.info({ by: u.id, billingMode: mode }, 'premium sourcing billing mode saved');
+    const billing = await store.billingOf(deps);
+    const meta = await store.billingMeta();
+    return { data: { ...billing, updatedBy: nameOf(meta?.updated_by ?? null), updatedAt: meta?.updated_at ?? null } };
   });
 
   // ---- banners ----

@@ -28,6 +28,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   PortalApi get api => widget.session.api;
   int _tab = 0;
   List<Json>? _reqs, _ships;
+  Json? _premium;
   String? _err;
   final _changes = StreamController<String>.broadcast();
   Completer<void>? _stop;
@@ -86,8 +87,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _refresh() async {
     try {
-      final r = await Future.wait([api.requests(), api.shippingList()]);
-      if (mounted) setState(() { _reqs = r[0]; _ships = r[1]; _err = null; });
+      final r = await Future.wait([api.requests(), api.shippingList(), api.premiumPublic().catchError((_) => <String, dynamic>{})]);
+      if (mounted) setState(() { _reqs = r[0] as List<Json>; _ships = r[1] as List<Json>; _premium = r[2] as Json; _err = null; });
     } on PortalError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } catch (_) {
@@ -105,7 +106,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
           if (_tab == 1) GreetingBanner(api: api, store: widget.session.store),
           if (_tab == 1) Card(key: const Key('premium-entry'), color: accent.withValues(alpha: .08), elevation: 0, child: ListTile(leading: const Icon(Icons.manage_search, color: accent),
-              title: const Text('Find a supplier · Premium', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('My sourcing requests — we find the right supplier for you'),
+              title: Text(_premium?['billingMode'] == 'paid' ? 'Find a supplier' : 'Find a supplier · Free', style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(_premium?['billingMode'] == 'paid' ? 'My sourcing requests — we find the right supplier for you' : '${_premium?['promo'] ?? 'Free for a limited time'} — raise a request, no payment today'),
               trailing: const Icon(Icons.chevron_right), onTap: () => _open(PremiumListScreen(api: api)))),
           if (_err != null && items == null) ErrorRetry(_err!, _refresh)
           else if (items == null) const SizedBox(height: 240, child: SeSkeletonList(rows: 4))

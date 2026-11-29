@@ -22,6 +22,7 @@ class FakeServer {
   final premium = <Map<String, dynamic>>[];
   final premiumPays = <String>[];
   bool premiumPaid = false;
+  bool premiumFree = false;
   int renewals = 0;
   Map<String, dynamic> prefs = {'email': true, 'push': true, 'emailAvailable': false, 'pushAvailable': false};
 
@@ -37,7 +38,7 @@ class FakeServer {
     if (p == '/api/public/catalog/status') return _j({'homepageEnabled': true, 'hasPublished': true, 'showMarketplace': true});
     if (p.endsWith('/related') && p.startsWith('/api/public/catalog/products/')) return _j({'data': []});
     if (p.startsWith('/api/public/catalog/products/')) return _j({'data': {'id': 'p1', 'slug': 'demo', 'title': 'Demo', 'images': [], 'price': {}}});
-    if (p == '/api/public/premium') return _j({'data': premiumInfo});
+    if (p == '/api/public/premium') return _j({'data': premiumFree ? premiumInfoFree : premiumInfo});
     if (!p.startsWith('/api/portal/')) return _j({'error': 'staff endpoint called'}, 500);
     if (p == '/api/portal/auth/register/status') return _j({'data': {'enabled': signupEnabled, 'email': signupEnabled, 'mobile': false, 'codeLength': 6, 'validityMinutes': 5, 'resendSeconds': 30}});
     if (p == '/api/portal/auth/register/otp/generate') { if (!signupEnabled) return _j({'error': 'off'}, 503); return _j({'message': 'OTP is generated and sent to your email', 'resendInSec': 30, 'expiresInSec': 300}); }
@@ -73,10 +74,13 @@ class FakeServer {
       if (req.method == 'PUT') return _j({'ok': true}, 201);
       return _j({'data': []});
     }
-    if (p == '/api/portal/premium') return _j({'data': {'info': premiumInfo, 'requests': premium, 'contact': {'email': 'asha@example.test', 'phone': '9876543210'}}});
-    if (p == '/api/portal/premium/quote') return _j({'data': premiumPrice});
+    if (p == '/api/portal/premium') return _j({'data': {'info': premiumFree ? premiumInfoFree : premiumInfo, 'requests': premium, 'contact': {'email': 'asha@example.test', 'phone': '9876543210'}}});
+    if (p == '/api/portal/premium/quote') return _j({'data': premiumFree ? premiumPriceFree : premiumPrice});
     if (p == '/api/portal/premium/requests' && req.method == 'POST') {
-      final r = {'id': 'PR1', 'reference': 'PS-2026-0001', 'product': 'Steel bottle', 'category': null, 'urgency': 'STANDARD', 'status': 'AWAITING_PAYMENT', 'statusLabel': 'Awaiting payment',
+      final r = premiumFree
+        ? {'id': 'PR1', 'reference': 'PS-2026-0001', 'product': 'Steel bottle', 'category': null, 'urgency': 'STANDARD', 'status': 'IN_REVIEW', 'statusLabel': 'In review', 'billingMode': 'free',
+            'price': premiumPriceFree, 'topup': null, 'createdAt': '2026-11-29T05:30:00Z', 'paid': true, 'canPay': false, 'canPayTopup': false, 'canCancel': true, 'result': null, 'sharedAt': null, 'timeline': []}
+        : {'id': 'PR1', 'reference': 'PS-2026-0001', 'product': 'Steel bottle', 'category': null, 'urgency': 'STANDARD', 'status': 'AWAITING_PAYMENT', 'statusLabel': 'Awaiting payment', 'billingMode': 'paid',
         'price': premiumPrice, 'topup': null, 'createdAt': '2026-11-29T05:30:00Z', 'paid': false, 'canPay': true, 'canPayTopup': false, 'canCancel': true, 'result': null, 'sharedAt': null, 'timeline': []};
       premium.add(r); return _j({'data': r}, 201);
     }
@@ -133,7 +137,10 @@ Map<String, dynamic> freightShip() => {
         'note': null, 'status': 'SENT', 'createdAt': '2026-11-03T05:30:00Z', 'decidedAt': null, 'canDecide': true}],
     };
 
-const premiumInfo = {'enabled': true, 'comingSoon': false, 'paymentMode': 'sandbox', 'pitch': null, 'registration': false, 'banners': [],
+const premiumInfo = {'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'promo': null, 'paymentMode': 'sandbox', 'pitch': null, 'registration': false, 'banners': [],
   'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}};
+const premiumInfoFree = {'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'promo': 'Free for a limited time', 'paymentMode': null, 'pitch': null, 'registration': false, 'banners': [], 'fee': null};
 const premiumPrice = {'versionId': 1, 'currency': 'INR', 'libraryFee': 500, 'sourcingFee': 1500, 'express': 0, 'amount': 500, 'gstPct': 18, 'gst': 90, 'total': 590, 'category': null, 'urgency': 'STANDARD',
   'topUpIfNewSourcing': {'amount': 1000, 'gst': 180, 'total': 1180}};
+const premiumPriceFree = {'versionId': 0, 'currency': 'INR', 'libraryFee': 0, 'sourcingFee': 0, 'express': 0, 'amount': 0, 'gstPct': 0, 'gst': 0, 'total': 0, 'category': null, 'urgency': 'STANDARD',
+  'topUpIfNewSourcing': {'amount': 0, 'gst': 0, 'total': 0}};

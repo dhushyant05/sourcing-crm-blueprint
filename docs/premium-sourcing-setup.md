@@ -1,15 +1,24 @@
 # Premium sourcing ("Find a supplier") — setup
 
-Customers raise a paid **Find a supplier / Source a product** request from the website (`/find-supplier`, linked next to
-"How Source Easy works"), the customer portal (`/portal#/premium`) or the customer Android app (Requests → *Find a supplier*).
-Staff work the requests on **Premium sourcing** in the staff app. Raising a request needs a customer login.
+Customers raise a **Find a supplier / Source a product** request from the website (`/find-supplier`, linked next to
+"How Source Easy works" and featured on the homepage), the customer portal (`/portal#/premium`) or the customer Android
+app (Requests → *Find a supplier*). Staff work the requests on **Premium sourcing** in the staff app. Raising a request
+needs a customer login.
 
-The feature is **off ("coming soon — contact us") until both are true**:
+## Billing: Free or Paid
 
-1. Cashfree keys are active (entered in the admin settings, or set on the server — below), and
-2. an admin switches the service **on** in *Premium sourcing → Fees & payment* with a fee above ₹0.
+A **super admin** sets the mode in *Premium sourcing → Fees & payment → Find a supplier billing*:
 
-## 1. Cashfree Payment Gateway
+- **Free** (the default): logged-in customers submit a request with no payment step and no Cashfree keys. It goes
+  straight to the staff board (In review). Staff fulfil it from the supplier library or by sourcing a new supplier; there
+  is no top-up. Customers see “Free for a limited time”.
+- **Paid**: the existing Cashfree flow (library fee upfront, optional new-sourcing top-up). Paid only becomes live when
+  Cashfree keys are saved **and** a fee above ₹0 is switched on. If Paid is selected without keys, customers **stay on
+  Free** so the form never breaks; the admin sees a warning.
+
+Existing free requests keep their free snapshot if you later switch to Paid.
+
+## 1. Cashfree Payment Gateway (Paid mode)
 
 ### Recommended: enter the keys in the admin settings
 
@@ -69,7 +78,7 @@ How payment works:
 | China staff and admin | **no** (masked) | yes (adds supplier details) | no |
 | Customer | own requests only | only after it is shared | — |
 
-Statuses: Awaiting payment → Paid → In review → Found in library / Sourcing → Supplier shared → Closed, plus Refunded and Cancelled.
+Statuses: (Free) In review → Found in library / Sourcing → Supplier shared → Closed; (Paid) Awaiting payment → Paid → In review → Found in library / Sourcing → Supplier shared → Closed, plus Refunded and Cancelled.
 
 ## 4. New-customer registration (email one-time code)
 

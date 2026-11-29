@@ -80,4 +80,28 @@ void main() {
     expect(find.text('Paid'), findsOneWidget);
     expect(s.calls.where((c) => !c.contains('/api/portal/') && !c.contains('/api/public/')), isEmpty);
   });
+
+  testWidgets('free mode: shows Free for a limited time and submits without opening payment', (t) async {
+    t.view.physicalSize = const Size(800, 3000); t.view.devicePixelRatio = 1; addTearDown(t.view.reset);
+    final s = FakeServer()..mustChange = false..premiumFree = true;
+    final api = PortalApi(baseUrl: 'https://x.test', client: s.client);
+    await Session(api, MemoryKeyValue()).signIn('9876543210', 'temp-pass-1');
+    final opened = <Uri>[];
+    await t.pumpWidget(MaterialApp(home: PremiumListScreen(api: api, open: (u) async { opened.add(u); return true; })));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('premium-free')), findsOneWidget);
+    expect(find.byKey(const Key('premium-from')), findsNothing);
+    await t.tap(find.byKey(const Key('premium-new')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('ps-free')), findsOneWidget);
+    expect(find.text('Submit request'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('ps-product')), 'Steel bottle');
+    await t.ensureVisible(find.byKey(const Key('ps-pay')));
+    await t.tap(find.byKey(const Key('ps-pay')));
+    await t.pumpAndSettle();
+    expect(s.premiumPays, isEmpty);
+    expect(opened, isEmpty);
+    expect(find.text('In review'), findsOneWidget);
+    expect(find.text('Free for a limited time'), findsWidgets);
+  });
 }
