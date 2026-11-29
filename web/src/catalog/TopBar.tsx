@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, FileText, Menu, Search, UserRound, X } from 'lucide-react';
+import { ChevronDown, FileText, Menu, Search, Sparkles, UserRound, X } from 'lucide-react';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { CurrencySwitch } from './currency';
 import type { Category, Product } from './types';
 import { CategoryMegaMenu } from './CategoryExplorer';
+import { aiSearchPath, SuggestList, useAiStatus, useRotatingPlaceholder, useSuggestions, type Suggestion } from './aiSearch';
 
 const PORTAL = '/portal';
 const WA = 'https://wa.me/917299541489';
@@ -12,10 +13,27 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
   const [q, setQ] = useState(query);
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
+  const ai = useAiStatus();
+  const [focus, setFocus] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const sugg = useSuggestions(q, ai.enabled && focus);
+  const placeholder = useRotatingPlaceholder(ai.examples, ai.enabled && !focus && !q, 'Search products, categories or materials');
   useEffect(() => { setQ(query); }, [query]);
   const go = (path: string) => { setOpen(false); setMenu(null); if (path.startsWith('http')) location.href = path; else history.pushState({}, '', path); dispatchEvent(new PopStateEvent('popstate')); };
   const openQuote = () => { const path = location.pathname.replace(/\/$/, '') || '/'; go(/^\/p\//.test(path) ? `${path}${location.search}#quote` : '/#quote'); };
-  const submit = (e: React.FormEvent) => { e.preventDefault(); go(`/products${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); onSearch(q.trim()); };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault(); setFocus(false);
+    if (ai.enabled && q.trim().length >= 2) { go(aiSearchPath(q.trim())); return; }
+    go(`/products${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); onSearch(q.trim());
+  };
+  const pick = (s: Suggestion) => { setFocus(false); setHi(-1); go(s.type === 'category' ? `/c/${s.slug}` : `/p/${s.slug}`); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!sugg.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHi((x) => (x + 1) % sugg.length); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((x) => (x <= 0 ? sugg.length - 1 : x - 1)); }
+    else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(sugg[hi]!); }
+    else if (e.key === 'Escape') setFocus(false);
+  };
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md">
@@ -68,14 +86,18 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
             </MenuBtn>
             <button type="button" onClick={() => go('/#how')} className="shrink-0 rounded-full px-3 py-1.5 hover:bg-white hover:text-brand-700">How Source Easy works</button>
           </nav>
-          <form onSubmit={submit} className="flex items-center gap-2 rounded-full border border-ink-200 bg-white p-1.5 shadow-soft">
-            <Search size={18} className="ml-3 shrink-0 text-ink-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products, categories or materials" aria-label="Search products"
+          <form onSubmit={submit} className={`relative flex items-center gap-2 rounded-full border bg-white p-1.5 shadow-soft transition ${ai.enabled ? (focus ? 'border-warm-500 ring-4 ring-warm-100' : 'border-warm-200') : 'border-ink-200'}`} data-testid={ai.enabled ? 'ai-search-bar' : 'search-bar'}>
+            {ai.enabled
+              ? <Sparkles size={18} className="ml-3 shrink-0 text-warm-500" aria-hidden />
+              : <Search size={18} className="ml-3 shrink-0 text-ink-400" />}
+            <input value={q} onChange={(e) => { setQ(e.target.value); setHi(-1); }} placeholder={placeholder} aria-label="Search products"
+              onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} onKeyDown={onKey} autoComplete="off" role={ai.enabled ? 'combobox' : undefined} aria-expanded={ai.enabled ? sugg.length > 0 : undefined}
               className="h-11 min-w-0 flex-1 bg-transparent text-sm text-ink-800 outline-none" />
             <button type="button" onClick={openQuote} className="hidden shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium text-ink-600 hover:bg-ink-50 sm:inline-flex">
               <FileText size={16} />Search with file
             </button>
-            <button className="h-11 shrink-0 rounded-full bg-warm-500 px-5 text-sm font-semibold text-white hover:bg-warm-600">Search</button>
+            <button className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-warm-500 px-5 text-sm font-semibold text-white hover:bg-warm-600">{ai.enabled && <Sparkles size={14} aria-hidden />}Search</button>
+            {ai.enabled && focus && <SuggestList items={sugg} active={hi} onPick={pick} />}
           </form>
         </div>
       </div>

@@ -40,6 +40,7 @@ import { AssignStore, type Assignment, type Office, type NotifKind } from './ass
 import { WorkflowStore, warnAt, type LeadEvent, type EventKind, type Vis } from './workflow.js';
 import { PortalStore, PortalError, loginView, tempPassword, customerStage, sourcingFlow, freightFlow, PORTAL_MIN_PASSWORD, type CustomerUser } from './portal.js';
 import { phoneKey } from './customers.js';
+import { AiSearch, registerAiSearch, registerAiSearchAdmin, type AiSearchDeps } from './ai-search.js';
 import { registerPublicCatalog, registerStaffCatalog, registerPortalCatalog, marketplaceTeamAllowed, supplierAllowed, CatalogStore, isActiveMember } from './catalog.js';
 import { SupplierAccountStore } from './supplier-accounts.js';
 import { registerPublicSupplier, registerStaffSupplier } from './supplier-routes.js';
@@ -77,6 +78,8 @@ export interface AppOptions {
   emailTickMs?: number;
   /** Cross-origin support-chat embed allowlist, "origin=site,..." (default: env SUPPORT_EMBED_ORIGINS, else fortuneengineering.in). */
   supportEmbedOrigins?: string;
+  /** AI search (RAG). Default: env-configured (AI_SEARCH_ENABLED, OPENROUTER_*), disabled without a key. Tests inject config + a mocked fetch. */
+  aiSearch?: Pick<AiSearchDeps, 'config' | 'env' | 'fetch'>;
 }
 
 declare module 'fastify' { interface FastifyRequest { user?: User; customer?: CustomerUser } interface FastifyInstance { slaTick: () => Promise<{ warn: number; breach: number }>; emailChannel?: EmailChannel } }
@@ -742,6 +745,9 @@ export async function buildApp(o: AppOptions) {
   };
 
   registerPublicCatalog(app, catalogDeps);
+  const aiSearch = new AiSearch({ db: o.db, bus: o.bus, ...(o.aiSearch ?? {}), log: (m) => app.log.warn(m) });
+  registerAiSearch(app, aiSearch);
+  aiSearch.start();
   const trendingDeps = { db: o.db, uploads, perms, mediaSync, readMultipart, secret: o.jwtSecret };
   registerPublicTrendingVideos(app, trendingDeps);
   registerPublicSupplier(app, supplierAccounts);
@@ -759,6 +765,7 @@ export async function buildApp(o: AppOptions) {
       if (!supplierAllowed(path, req.method)) return reply.code(403).send({ error: 'This login can only manage your own catalog' });
     });
     registerStaffCatalog(api, catalogDeps);
+    registerAiSearchAdmin(api, aiSearch, (req) => req.user?.role === 'SUPER_ADMIN');
     registerStaffTrendingVideos(api, trendingDeps);
     api.post<{ Body: { dryRun?: boolean | string; confirm?: unknown } }>('/api/catalog/sourcing-drafts/backfill', async (req, reply) => {
       if (req.user!.role !== 'SUPER_ADMIN') throw new Forbidden('Super admin only');
