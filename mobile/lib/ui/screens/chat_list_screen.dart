@@ -14,7 +14,8 @@ import 'internal_chat_screen.dart';
 
 /// Channels, direct messages, then personal and team inboxes.
 class ChatListScreen extends StatefulWidget {
-  const ChatListScreen({super.key});
+  const ChatListScreen({super.key, this.embedded = false});
+  final bool embedded;
   @override
   State<ChatListScreen> createState() => _ChatListScreenState();
 }
@@ -144,7 +145,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     return Scaffold(
-      appBar: AppBar(title: Text(l.indiaChinaChat), actions: [
+      appBar: widget.embedded ? null : AppBar(title: Text(l.indiaChinaChat), actions: [
         if (context.watch<Session>().presence != null) PresenceToggle(presence: context.read<Session>().presence!),
         const LanguageSwitch(),
       ]),

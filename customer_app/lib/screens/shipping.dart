@@ -78,13 +78,13 @@ class _ShippingDetailScreenState extends State<ShippingDetailScreen> {
         const SizedBox(height: 12),
         WorkflowTracker(r['workflow'] is Map ? r['workflow'] as Json : null),
         const SizedBox(height: 8),
-        kv('Type', r['kind'] == 'SOURCED' ? 'Sourced order ${r['leadReference'] ?? ''}' : 'Freight only'),
-        kv('Quantity', r['quantity'] != null ? '${r['quantity']} ${r['unit'] ?? ''}' : null),
-        kv('Packages', r['packages']), kv('Weight', r['weightKg'] != null ? '${r['weightKg']} kg' : null), kv('Volume', r['cbm'] != null ? '${r['cbm']} CBM' : null),
-        kv('Pickup', [r['pickupAddress'], r['pickupCity']].whereType<String>().join(', ')),
-        kv('Shipper', [r['shipperName'], r['shipperPhone']].whereType<String>().join(' · ')),
-        kv('Deliver to', [r['destAddress'], r['destCity'], r['destPincode']].whereType<String>().join(', ')),
-        kv('Mode', modes.firstWhere((m) => m.$1 == r['mode'], orElse: () => ('', '')).$2), kv('Ready on', r['readyDate'] != null ? day(r['readyDate']) : null), kv('Your note', r['customerNote']),
+        kv(context, 'Type', r['kind'] == 'SOURCED' ? 'Sourced order ${r['leadReference'] ?? ''}' : 'Freight only'),
+        kv(context, 'Quantity', r['quantity'] != null ? '${r['quantity']} ${r['unit'] ?? ''}' : null),
+        kv(context, 'Packages', r['packages']), kv(context, 'Weight', r['weightKg'] != null ? '${r['weightKg']} kg' : null), kv(context, 'Volume', r['cbm'] != null ? '${r['cbm']} CBM' : null),
+        kv(context, 'Pickup', [r['pickupAddress'], r['pickupCity']].whereType<String>().join(', ')),
+        kv(context, 'Shipper', [r['shipperName'], r['shipperPhone']].whereType<String>().join(' · ')),
+        kv(context, 'Deliver to', [r['destAddress'], r['destCity'], r['destPincode']].whereType<String>().join(', ')),
+        kv(context, 'Mode', modes.firstWhere((m) => m.$1 == r['mode'], orElse: () => ('', '')).$2), kv(context, 'Ready on', r['readyDate'] != null ? day(r['readyDate']) : null), kv(context, 'Your note', r['customerNote']),
         if (r['canReply'] == true) Card(color: const Color(0xFFFFF7ED), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Source Easy needs more information', style: TextStyle(fontWeight: FontWeight.w600)),
           if (r['question'] != null) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('“${r['question']}”')),
@@ -97,13 +97,13 @@ class _ShippingDetailScreenState extends State<ShippingDetailScreen> {
         ]))),
         if (fqs.isNotEmpty) ...[
           const SectionTitle('Freight quotes'),
-          const Text('Source Easy books the shipment only after you accept a freight quote.', key: Key('booking-gate'), style: TextStyle(color: Colors.black54)),
+          Text('Source Easy books the shipment only after you accept a freight quote.', key: const Key('booking-gate'), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           for (final q in fqs.reversed) _freightCard(q),
         ],
         if (t != null) ...[
           const SectionTitle('Tracking'),
-          kv('Stage', srStatus[t['stage']] ?? t['stage']), kv('Shipment', t['shipmentRef']), kv('Carrier', t['carrier']), kv('Tracking no.', t['tracking']), kv('Container', t['container']),
-          kv('ETD', t['etd'] != null ? day(t['etd']) : null), kv('ETA', t['eta'] != null ? day(t['eta']) : null), kv('Delivered', t['deliveredAt'] != null ? when(t['deliveredAt']) : null),
+          kv(context, 'Stage', srStatus[t['stage']] ?? t['stage']), kv(context, 'Shipment', t['shipmentRef']), kv(context, 'Carrier', t['carrier']), kv(context, 'Tracking no.', t['tracking']), kv(context, 'Container', t['container']),
+          kv(context, 'ETD', t['etd'] != null ? day(t['etd']) : null), kv(context, 'ETA', t['eta'] != null ? day(t['eta']) : null), kv(context, 'Delivered', t['deliveredAt'] != null ? when(t['deliveredAt']) : null),
         ],
         if ((r['files'] as List?)?.isNotEmpty == true) ...[
           const SectionTitle('Files'),
@@ -124,7 +124,7 @@ class _ShippingDetailScreenState extends State<ShippingDetailScreen> {
         Row(children: [Expanded(child: Text('${q['label']}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12))), Pill(fqStatus(q['status']), color: q['status'] == 'SENT' ? accent : brand)]),
         Text(inr(q['amount']), style: Theme.of(context).textTheme.titleLarge),
         Text([modes.firstWhere((m) => m.$1 == q['mode'], orElse: () => ('', '')).$2, q['incoterm'], if (q['transit'] != null) 'Transit ${q['transit']}', if (q['validUntil'] != null) 'Valid until ${day(q['validUntil'])}']
-            .whereType<String>().where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(color: Colors.black54)),
+            .whereType<String>().where((s) => s.isNotEmpty).join(' · '), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         if (q['note'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${q['note']}')),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [

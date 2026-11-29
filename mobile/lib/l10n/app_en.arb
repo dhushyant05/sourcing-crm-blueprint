@@ -562,6 +562,9 @@
       }
     }
   },
+  "homeTab": "Home",
+  "workTab": "Work",
+  "inboxTab": "Inbox",
   "quotesTab": "Quotes",
   "ordersTab": "Orders",
   "more": "More",

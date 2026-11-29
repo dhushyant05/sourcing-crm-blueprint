@@ -1892,6 +1892,24 @@ abstract class AppLocalizations {
   /// **'Added by {name}'**
   String lqBy(String name);
 
+  /// No description provided for @homeTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get homeTab;
+
+  /// No description provided for @workTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Work'**
+  String get workTab;
+
+  /// No description provided for @inboxTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox'**
+  String get inboxTab;
+
   /// No description provided for @quotesTab.
   ///
   /// In en, this message translates to:

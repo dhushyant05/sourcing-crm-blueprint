@@ -108,8 +108,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               title: const Text('Find a supplier · Premium', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('My sourcing requests — we find the right supplier for you'),
               trailing: const Icon(Icons.chevron_right), onTap: () => _open(PremiumListScreen(api: api)))),
           if (_err != null && items == null) ErrorRetry(_err!, _refresh)
-          else if (items == null) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
-          else if (items.isEmpty) Padding(padding: const EdgeInsets.all(32), child: Text(empty, textAlign: TextAlign.center))
+          else if (items == null) const SizedBox(height: 240, child: SeSkeletonList(rows: 4))
+          else if (items.isEmpty) SeEmpty(icon: Icons.inbox_outlined, message: empty)
           else ...items.map(tile),
         ]),
       );
@@ -134,17 +134,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         MarketplaceTab(api: api, signedIn: true),
         _list(_reqs, (r) => RequestTile(r, onTap: () => _open(RequestDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No requests yet. Tap “New request” to tell us what you need.'),
         _list(_ships, (r) => ShippingTile(r, onTap: () => _open(ShippingDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No shipping requests yet.'),
-        AlertsScreen(api: api, push: widget.session.push),
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: Card(child: ListTile(
+            key: const Key('fab-chat'),
+            leading: const CircleAvatar(backgroundColor: brandContainer, foregroundColor: brandDark, child: Icon(Icons.chat_bubble_outline)),
+            title: const Text('Chat with support', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('Ask a question — we usually reply quickly'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(SupportChatScreen(api: api, signedIn: true, source: 'app')),
+          ))),
+          Expanded(child: AlertsScreen(api: api, push: widget.session.push)),
+        ]),
       ]),
-      floatingActionButton: _tab == 3 ? null : _tab == 0
-          ? FloatingActionButton(key: const Key('fab-chat'), tooltip: 'Chat with support', onPressed: () => _open(SupportChatScreen(api: api, signedIn: true, source: 'app')), child: const Icon(Icons.chat_bubble_outline))
-          : FloatingActionButton.extended(key: const Key('fab-new'), icon: const Icon(Icons.add), label: Text(_tab == 1 ? 'New request' : 'Ship goods'),
-          onPressed: () => _open(_tab == 1 ? NewRequestScreen(api: api) : NewShippingScreen(api: api))),
+      floatingActionButton: (_tab == 1 || _tab == 2)
+          ? FloatingActionButton.extended(key: const Key('fab-new'), icon: const Icon(Icons.add), label: Text(_tab == 1 ? 'New request' : 'Ship goods'),
+          onPressed: () => _open(_tab == 1 ? NewRequestScreen(api: api) : NewShippingScreen(api: api)))
+          : null,
       bottomNavigationBar: NavigationBar(selectedIndex: _tab, onDestinationSelected: (i) => setState(() => _tab = i), destinations: [
-        const NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Catalog'),
-        NavigationDestination(icon: Badge(isLabelVisible: waiting > 0, label: Text('$waiting'), child: const Icon(Icons.inventory_2_outlined)), label: 'Requests'),
-        const NavigationDestination(icon: Icon(Icons.local_shipping_outlined), label: 'Shipping'),
-        const NavigationDestination(icon: Icon(Icons.notifications_none), label: 'Alerts'),
+        const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+        NavigationDestination(icon: Badge(isLabelVisible: waiting > 0, label: Text('$waiting'), child: const Icon(Icons.inventory_2_outlined)), selectedIcon: const Icon(Icons.inventory_2), label: 'Requests'),
+        const NavigationDestination(icon: Icon(Icons.local_shipping_outlined), selectedIcon: Icon(Icons.local_shipping), label: 'Shipping'),
+        const NavigationDestination(icon: Icon(Icons.inbox_outlined), selectedIcon: Icon(Icons.inbox), label: 'Inbox'),
       ]),
     );
   }
@@ -193,7 +203,7 @@ class _GreetingBannerState extends State<GreetingBanner> {
     }
   }
 
-  static const themes = {'BRAND': [Color(0xFF0E7490), Color(0xFF16A34A)], 'GOLD': [Color(0xFFF59E0B), Color(0xFFEA580C)], 'NIGHT': [Color(0xFF111827), Color(0xFF312E81)], 'ROSE': [Color(0xFFF43F5E), Color(0xFFC026D3)]};
+  static const themes = {'BRAND': [Color(0xFF1B7AAB), Color(0xFF6CC04A)], 'GOLD': [Color(0xFFF59E0B), Color(0xFFEA580C)], 'NIGHT': [Color(0xFF111827), Color(0xFF312E81)], 'ROSE': [Color(0xFFF43F5E), Color(0xFFC026D3)]};
   @override
   Widget build(BuildContext context) {
     final g = _g;

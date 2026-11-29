@@ -11,7 +11,7 @@ import '../widgets.dart';
 typedef UrlOpener = Future<bool> Function(Uri url);
 Future<bool> openExternal(Uri url) => launchUrl(url, mode: LaunchMode.externalApplication);
 
-const premiumStatusColor = {'AWAITING_PAYMENT': accent, 'SUPPLIER_SHARED': Color(0xFF16A34A), 'CLOSED': Colors.black54, 'REFUNDED': Colors.black54, 'CANCELLED': Colors.black45};
+const premiumStatusColor = {'AWAITING_PAYMENT': accent, 'SUPPLIER_SHARED': Color(0xFF16A34A), 'CLOSED': Colors.grey, 'REFUNDED': Colors.grey, 'CANCELLED': Colors.grey};
 
 /// Starts a payment: the server creates the Cashfree order (amount fixed server-side); we open the hosted checkout and
 /// confirm with the server when the customer returns to the app (the webhook confirms it too).
@@ -170,12 +170,12 @@ class _PremiumNewScreenState extends State<PremiumNewScreen> {
           _row('GST ${p['gstPct']}%', inr(p['gst'])),
           const Divider(),
           _row('Pay now', inr(p['total']), bold: true),
-          if (((p['topUpIfNewSourcing'] as Map?)?['total'] ?? 0) > 0) Padding(padding: const EdgeInsets.only(top: 6), child: Text('If we need to source a new supplier, a top-up of ${inr((p['topUpIfNewSourcing'] as Map)['total'])} (incl. GST) is asked before we share the details.', style: const TextStyle(fontSize: 12, color: Colors.black54))),
+          if (((p['topUpIfNewSourcing'] as Map?)?['total'] ?? 0) > 0) Padding(padding: const EdgeInsets.only(top: 6), child: Text('If we need to source a new supplier, a top-up of ${inr((p['topUpIfNewSourcing'] as Map)['total'])} (incl. GST) is asked before we share the details.', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
         ]))),
         if (_err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_err!, key: const Key('ps-error'), style: const TextStyle(color: Colors.red))),
         const SizedBox(height: 12),
         FilledButton.icon(key: const Key('ps-pay'), onPressed: _busy || p == null ? null : _submit, icon: const Icon(Icons.lock_outline), label: Text(_busy ? 'Sending…' : p == null ? 'Pay' : 'Pay ${inr(p['total'])} securely'), style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52))),
-        const Padding(padding: EdgeInsets.only(top: 8), child: Text('Payment opens Cashfree’s secure page in your browser. Come back to the app when done.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54))),
+        Padding(padding: const EdgeInsets.only(top: 8), child: Text('Payment opens Cashfree’s secure page in your browser. Come back to the app when done.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
       ]),
     );
   }
@@ -246,9 +246,9 @@ class _PremiumDetailScreenState extends State<PremiumDetailScreen> {
           for (final k in [('Company', 'name'), ('Contact', 'contact'), ('Phone', 'phone'), ('Email', 'email'), ('WeChat', 'wechat'), ('Website', 'website'), ('City', 'city'), ('Address', 'address'), ('Products', 'products')])
             if ((r['result'] as Map)[k.$2] != null) Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: SelectableText('${k.$1}: ${(r['result'] as Map)[k.$2]}')),
           if ((r['result'] as Map)['notes'] != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${(r['result'] as Map)['notes']}')),
-          Text('Shared ${when(r['sharedAt'])}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          Text('Shared ${when(r['sharedAt'])}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ])))
-        else if (r['paid'] == true) const Text('Supplier details will appear here once our team shares them. We also email you.', style: TextStyle(color: Colors.black54)),
+        else if (r['paid'] == true) Text('Supplier details will appear here once our team shares them. We also email you.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         if ((r['timeline'] as List?)?.isNotEmpty == true) ...[const SizedBox(height: 16), const Text('Timeline', style: TextStyle(fontWeight: FontWeight.w700)), Timeline(r['timeline'] as List)],
       ])),
     );

@@ -31,7 +31,7 @@ class SourceEasyApp extends StatelessWidget {
     final scheme = ColorScheme.fromSeed(
       seedColor: brand,
       brightness: b,
-      primary: dark ? const Color(0xFF818CF8) : brand,
+      primary: dark ? const Color(0xFF7DD3F0) : brand,
       surface: dark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
     );
     final card = dark ? const Color(0xFF111827) : Colors.white;

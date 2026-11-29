@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../api.dart';
 import '../reels.dart';
+import '../widgets.dart';
 import 'support_chat.dart';
 
 class MarketplaceTab extends StatefulWidget {
@@ -144,12 +145,17 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
           decoration: InputDecoration(
             hintText: _ai && _examples.isNotEmpty ? _examples[_exampleIx % _examples.length] : 'Search products',
             hintMaxLines: 1,
-            prefixIcon: Icon(_ai ? Icons.auto_awesome : Icons.search, color: _ai ? const Color(0xFFF97316) : null),
-            suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => _search(_q.text))),
+            prefixIcon: Icon(_ai ? Icons.auto_awesome : Icons.search, color: _ai ? accent : Theme.of(context).colorScheme.onSurfaceVariant),
+            suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => _search(_q.text)),
+            filled: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.6)),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
           onSubmitted: _search),
         if (_ai && _sugg.isNotEmpty) Card(margin: const EdgeInsets.only(top: 4), child: Column(children: [
           for (final sg in _sugg) ListTile(dense: true, visualDensity: VisualDensity.compact, leading: const Icon(Icons.search, size: 16), title: Text('${sg['label']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: Text(sg['type'] == 'category' ? 'Category' : 'Product', style: const TextStyle(fontSize: 10, color: Colors.black45)),
+            trailing: Text(sg['type'] == 'category' ? 'Category' : 'Product', style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurfaceVariant)),
             onTap: () {
               setState(() => _sugg = []);
               if (sg['type'] == 'product') { Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ProductDetailScreen(api: widget.api, slug: '${sg['slug']}', signedIn: widget.signedIn, onSignIn: widget.onSignIn))); }
@@ -157,7 +163,7 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
             }),
         ])),
         if (_aiRes != null) _aiCard(),
-        if (_aiNote != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_aiNote!, style: const TextStyle(fontSize: 12, color: Colors.black54))),
+        if (_aiNote != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_aiNote!, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
         ReelsStrip(api: widget.api, openProduct: (ctx, slug) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ProductDetailScreen(api: widget.api, slug: slug, signedIn: widget.signedIn, onSignIn: widget.onSignIn)))),
         CatalogGreetingBanner(api: widget.api),
         if (_banners.isNotEmpty) ...[
@@ -168,14 +174,16 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
           ])),
         ],
         const SizedBox(height: 16),
-        Text('Catalog', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-        if (_loading) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+        Text('For you', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        if (_loading) GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, childAspectRatio: 0.72, crossAxisSpacing: 12, mainAxisSpacing: 12, children: [
+            for (var i = 0; i < 4; i++) const Card(child: Padding(padding: EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: SeSkeleton(radius: 12)), SizedBox(height: 10), SeSkeleton(height: 14), SizedBox(height: 8), SeSkeleton(width: 80, height: 12)]))),
+          ]),
         if (_err != null) Padding(padding: const EdgeInsets.all(16), child: Text(_err!, style: const TextStyle(color: Colors.red))),
         if (!_loading)
           GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, childAspectRatio: 0.72, crossAxisSpacing: 12, mainAxisSpacing: 12, children: [
             for (final p in _products) _card(p),
           ]),
-        if (!_loading && _products.isEmpty && _err == null) const Padding(padding: EdgeInsets.all(32), child: Text('No products published yet.', textAlign: TextAlign.center)),
+        if (!_loading && _products.isEmpty && _err == null) const SeEmpty(icon: Icons.storefront_outlined, message: 'No products published yet.'),
       ]),
     );
   }
@@ -183,7 +191,7 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
   Widget _banner(Json b) {
     final url = '${b['imageUrl'] ?? b['mobileUrl'] ?? ''}';
     if (url.isEmpty) {
-      return ColoredBox(color: const Color(0xFF1a6d98), child: Center(child: Padding(padding: const EdgeInsets.all(16), child: Text('${b['altText'] ?? ''}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600), textAlign: TextAlign.center))));
+      return ColoredBox(color: brandDark, child: Center(child: Padding(padding: const EdgeInsets.all(16), child: Text('${b['altText'] ?? ''}', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600), textAlign: TextAlign.center))));
     }
     return Stack(fit: StackFit.expand, children: [
       Image.network(url.startsWith('http') ? url : widget.api.base.replace(path: url).toString(), fit: BoxFit.cover),
@@ -205,16 +213,16 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
     final price = _price(p);
     return InkWell(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProductDetailScreen(api: widget.api, slug: '${p['slug']}', signedIn: widget.signedIn, onSignIn: widget.onSignIn))),
-      child: Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x140F172A), blurRadius: 12, offset: Offset(0, 4))]),
+      child: Container(decoration: BoxDecoration(color: Theme.of(context).cardTheme.color ?? Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: Theme.of(context).dividerColor), boxShadow: [BoxShadow(color: Theme.of(context).colorScheme.shadow.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, 4))]),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Stack(children: [
             Positioned.fill(child: ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(16)), child: url.isEmpty ? const ColoredBox(color: Color(0xFFF1F5F9)) : Image.network(url.startsWith('http') ? url : widget.api.base.replace(path: url).toString(), fit: BoxFit.cover))),
-            if (sample) Positioned(left: 8, top: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)), child: const Text('SAMPLE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF1a6d98))))),
+            if (sample) Positioned(left: 8, top: 8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)), child: const Text('SAMPLE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: brandDark)))),
           ])),
           Padding(padding: const EdgeInsets.all(10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${p['title'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 4),
-            Text(price, style: const TextStyle(color: Color(0xFF1a6d98), fontWeight: FontWeight.w600)),
+            Text(price, style: const TextStyle(color: brandDark, fontWeight: FontWeight.w600)),
           ])),
         ])),
     );
@@ -289,7 +297,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       if (images.length > 1) Padding(padding: const EdgeInsets.only(top: 8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         for (var i = 0; i < images.length; i++)
           Container(width: i == _img ? 16 : 6, height: 6, margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(color: i == _img ? const Color(0xFF1a6d98) : const Color(0xFFCBD5E1), borderRadius: BorderRadius.circular(99))),
+            decoration: BoxDecoration(color: i == _img ? brandDark : const Color(0xFFCBD5E1), borderRadius: BorderRadius.circular(99))),
       ])),
       Padding(padding: const EdgeInsets.only(top: 4), child: Text('${_img + 1} / ${images.length}', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)))),
     ]);
@@ -343,7 +351,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           : ListView(padding: const EdgeInsets.all(16), children: [
               _gallery(p),
               const SizedBox(height: 16),
-              if (p['isSample'] == true) const Text('SAMPLE', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF1a6d98))),
+              if (p['isSample'] == true) const Text('SAMPLE', style: TextStyle(fontWeight: FontWeight.w700, color: brandDark)),
               Text('${p['title']}', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
               if (p['summary'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${p['summary']}')),
               if (((p['tiers'] as List?) ?? []).isNotEmpty) ...[

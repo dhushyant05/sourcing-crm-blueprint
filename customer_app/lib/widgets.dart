@@ -7,8 +7,8 @@ import 'package:share_plus/share_plus.dart';
 
 import 'api.dart';
 import 'format.dart';
-
-const brand = Color(0xFF0E7490), accent = Color(0xFFEA580C);
+import 'theme.dart';
+export 'theme.dart' show brand, brandDark, brandContainer, accent, success, SeSkeleton, SeSkeletonList, SeEmpty, customerTheme;
 
 void toast(BuildContext c, String msg) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(msg)));
 
@@ -111,7 +111,7 @@ class Timeline extends StatelessWidget {
         for (final t in items.reversed)
           Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Padding(padding: EdgeInsets.only(top: 5, right: 8), child: Icon(Icons.circle, size: 8, color: brand)),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${t['text']}'), Text(when(t['at']), style: const TextStyle(fontSize: 12, color: Colors.black54))])),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${t['text']}'), Text(when(t['at']), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))])),
           ])),
       ]);
 }

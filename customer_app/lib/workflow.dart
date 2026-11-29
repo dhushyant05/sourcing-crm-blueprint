@@ -47,7 +47,7 @@ class WorkflowTracker extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: Padding(padding: const EdgeInsets.only(top: 2, bottom: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${steps[i]['label']}', style: TextStyle(fontWeight: FontWeight.w600, color: steps[i]['state'] == 'upcoming' ? Colors.black38 : Colors.black87)),
-            if (steps[i]['at'] != null && steps[i]['state'] == 'done') Text(day(steps[i]['at']), style: const TextStyle(fontSize: 12, color: Colors.black54)),
+            if (steps[i]['at'] != null && steps[i]['state'] == 'done') Text(day(steps[i]['at']), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
             if (steps[i]['state'] == 'current' && label == null) const Text('Current', style: TextStyle(fontSize: 12, color: brand)),
           ]))),
         ]),

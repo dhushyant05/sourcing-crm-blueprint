@@ -81,11 +81,11 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
               const SizedBox(height: 8),
               Progress(r),
               const SizedBox(height: 12),
-              _kv('Quantity', r['quantity'] != null ? '${r['quantity']} ${r['unit'] ?? ''}' : null),
-              _kv('Target price', r['targetPrice'] is Map ? money(r['targetPrice']['amount'], r['targetPrice']['currency']) : null),
-              _kv('Delivery city', r['deliveryCity']),
-              _kv('Notes', r['message']),
-              _kv('Sent', when(r['createdAt'])),
+              _kv(context, 'Quantity', r['quantity'] != null ? '${r['quantity']} ${r['unit'] ?? ''}' : null),
+              _kv(context, 'Target price', r['targetPrice'] is Map ? money(r['targetPrice']['amount'], r['targetPrice']['currency']) : null),
+              _kv(context, 'Delivery city', r['deliveryCity']),
+              _kv(context, 'Notes', r['message']),
+              _kv(context, 'Sent', when(r['createdAt'])),
               if ((r['files'] as List?)?.isNotEmpty == true) ...[
                 const _H('Your photos and videos'),
                 for (final f in r['files'] as List) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.attach_file), title: Text('${f['name']}'),
@@ -112,10 +112,10 @@ class _H extends StatelessWidget {
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: 20, bottom: 8), child: Text(t, style: Theme.of(context).textTheme.titleMedium));
 }
 
-Widget _kv(String k, Object? v) => v == null || '$v'.isEmpty ? const SizedBox.shrink()
+Widget _kv(BuildContext context, String k, Object? v) => v == null || '$v'.isEmpty ? const SizedBox.shrink()
     : Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 120, child: Text(k, style: const TextStyle(color: Colors.black54))), Expanded(child: Text('$v'))]));
-Widget kv(String k, Object? v) => _kv(k, v);
+        SizedBox(width: 120, child: Text(k, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))), Expanded(child: Text('$v'))]));
+Widget kv(BuildContext context, String k, Object? v) => _kv(context, k, v);
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.t, {super.key});
   final String t;
@@ -170,7 +170,7 @@ class _QuoteCardState extends State<QuoteCard> {
       const SizedBox(height: 4),
       Text(money(q['total'], q['currency']), style: Theme.of(context).textTheme.titleLarge),
       Text([if (q['qty'] != null) '${q['qty']} × ${money(q['unitPrice'], q['currency'])}', if (q['moq'] != null) 'MOQ ${q['moq']}', if (q['leadTime'] != null) 'Lead time ${q['leadTime']}', if (q['validity'] != null) 'Valid ${q['validity']}'].join(' · '),
-          style: const TextStyle(color: Colors.black54)),
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(onPressed: () => openPdf(context, widget.api, '${q['pdfUrl']}', '${q['label']}'), icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Quote PDF')),

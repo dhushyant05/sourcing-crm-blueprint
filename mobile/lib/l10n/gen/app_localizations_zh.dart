@@ -971,6 +971,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get homeTab => '首页';
+
+  @override
+  String get workTab => '工作';
+
+  @override
+  String get inboxTab => '收件箱';
+
+  @override
   String get quotesTab => '报价';
 
   @override

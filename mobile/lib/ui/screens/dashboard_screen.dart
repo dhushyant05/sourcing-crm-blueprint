@@ -89,35 +89,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     onTap: () => _showList(codeLabel(context, 'COMPLETED'), done)),
                 _Kpi(context.l10n.kpiPendingSync, '${s.pendingOps}', Icons.sync),
               ]),
-              if (leads.any((l) => l.unassignedIndia)) Padding(padding: const EdgeInsets.only(top: 12), child: Card(key: const Key('dash-unassigned'), color: Colors.amber.shade50,
-                  child: ListTile(leading: Text('${leads.where((l) => l.unassignedIndia).length}', style: t.textTheme.headlineSmall?.copyWith(color: Colors.amber.shade900)),
-                      title: Text(context.l10n.ownerDash, style: TextStyle(color: Colors.amber.shade900)), trailing: const Icon(Icons.chevron_right),
+              if (leads.any((l) => l.unassignedIndia)) Padding(padding: const EdgeInsets.only(top: 12), child: Card(key: const Key('dash-unassigned'), color: t.colorScheme.tertiaryContainer,
+                  child: ListTile(leading: Text('${leads.where((l) => l.unassignedIndia).length}', style: t.textTheme.headlineSmall?.copyWith(color: t.colorScheme.onTertiaryContainer)),
+                      title: Text(context.l10n.ownerDash, style: TextStyle(color: t.colorScheme.onTertiaryContainer)), trailing: const Icon(Icons.chevron_right),
                       onTap: () => _showList(context.l10n.ownerUnassigned, leads.where((l) => l.unassignedIndia).toList())))),
               Builder(builder: (_) {
                 final sa = s.role.code == 'SUPER_ADMIN', side = s.role.code.startsWith('CHINA') ? 'CHINA' : 'INDIA';
                 final back = leads.where((l) => l.sendBack != null && (sa || l.sendBack!['side'] == side)).toList();
                 if (back.isEmpty) return const SizedBox.shrink();
-                return Padding(padding: const EdgeInsets.only(top: 12), child: Card(key: const Key('dash-returned'), color: Colors.amber.shade50,
-                  child: ListTile(leading: Text('${back.length}', style: t.textTheme.headlineSmall?.copyWith(color: Colors.amber.shade900)),
-                      title: Text(tw(context, 'sb.dash'), style: TextStyle(color: Colors.amber.shade900)), trailing: const Icon(Icons.chevron_right),
+                return Padding(padding: const EdgeInsets.only(top: 12), child: Card(key: const Key('dash-returned'), color: t.colorScheme.tertiaryContainer,
+                  child: ListTile(leading: Text('${back.length}', style: t.textTheme.headlineSmall?.copyWith(color: t.colorScheme.onTertiaryContainer)),
+                      title: Text(tw(context, 'sb.dash'), style: TextStyle(color: t.colorScheme.onTertiaryContainer)), trailing: const Icon(Icons.chevron_right),
                       onTap: () => _showList(tw(context, 'sb.dashLabel'), back))));
               }),
               const SizedBox(height: 24),
               Text(context.l10n.pipeline, style: t.textTheme.titleMedium),
-              const SizedBox(height: 8),
-              ...pipelineStages.where((st) => !closedStatuses.contains(st)).map((st) {
-                final n = counts[st]!;
-                final frac = leads.isEmpty ? 0.0 : n / leads.length;
-                return InkWell(key: Key('stage-$st'), onTap: () => _showList(codeLabel(context, st), leads.where((l) => l.status == st).toList()), child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(children: [
-                    SizedBox(width: 90, child: Text(codeLabel(context, st))),
-                    Expanded(child: LinearProgressIndicator(value: frac, minHeight: 10,
-                        borderRadius: BorderRadius.circular(5), color: statusColor(context, st))),
-                    SizedBox(width: 36, child: Text('$n', textAlign: TextAlign.end)),
-                  ]),
-                ));
-              }),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final st in pipelineStages.where((st) => !closedStatuses.contains(st)))
+                  _StageTile(label: codeLabel(context, st), count: counts[st]!, color: statusColor(context, st),
+                      onTap: () => _showList(codeLabel(context, st), leads.where((l) => l.status == st).toList()), stageKey: 'stage-$st'),
+              ]),
             ]);
           },
         ),
@@ -132,17 +124,53 @@ class _Kpi extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Expanded(
-        child: Card(clipBehavior: Clip.antiAlias,
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Expanded(
+        child: Card(clipBehavior: Clip.antiAlias, color: t.colorScheme.primaryContainer,
           child: InkWell(onTap: onTap, child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              Icon(icon, color: t.colorScheme.onPrimaryContainer),
               const SizedBox(height: 8),
-              Text(value, style: Theme.of(context).textTheme.headlineSmall),
-              Text(label, style: Theme.of(context).textTheme.bodySmall),
+              Text(value, style: t.textTheme.headlineSmall?.copyWith(color: t.colorScheme.onPrimaryContainer, fontWeight: FontWeight.w700)),
+              Text(label, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onPrimaryContainer)),
             ]),
           )),
         ),
       );
+  }
+}
+
+class _StageTile extends StatelessWidget {
+  const _StageTile({required this.label, required this.count, required this.color, required this.onTap, required this.stageKey});
+  final String label, stageKey;
+  final int count;
+  final Color color;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final w = (MediaQuery.sizeOf(context).width - 48) / 2;
+    return SizedBox(
+      width: w,
+      child: Material(
+        color: count > 0 ? color.withValues(alpha: 0.12) : t.cardTheme.color,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: t.dividerColor)),
+        child: InkWell(
+          key: Key(stageKey),
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('$count', style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: count > 0 ? color : t.colorScheme.onSurface)),
+              const SizedBox(height: 2),
+              Text(label, style: t.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }

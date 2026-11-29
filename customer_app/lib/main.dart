@@ -55,7 +55,9 @@ class CustomerApp extends StatelessWidget {
           key: ValueKey('nav-${session.signedIn}-${session.mustChangePassword}'),
           title: 'Source Easy Customer',
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: brand), useMaterial3: true),
+          theme: customerTheme(Brightness.light),
+          darkTheme: customerTheme(Brightness.dark),
+          themeMode: ThemeMode.system,
           home: session.restoring
               ? const Scaffold(body: Center(child: CircularProgressIndicator()))
               : !session.signedIn
