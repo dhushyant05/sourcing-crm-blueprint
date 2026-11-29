@@ -283,6 +283,8 @@ export interface AiSearchResult {
 }
 
 class HttpFail extends Error {}
+export interface AiSettingsOverride { enabled: boolean; apiKey?: string; baseUrl?: string; model?: string; embedModel?: string; embedBaseUrl?: string; embedApiKey?: string; ratePerMin?: number; llmPerHour?: number; dailyCap?: number }
+const aiErr = (e: unknown) => (e instanceof HttpFail ? e.message : (e as any)?.name === 'AbortError' ? 'timed out' : 'could not reach the endpoint');
 
 export class AiSearch {
   readonly store: CatalogStore;
@@ -297,14 +299,45 @@ export class AiSearch {
 
   constructor(private deps: AiSearchDeps) { this.store = new CatalogStore(deps.db); this.cfgOverride = deps.config ?? {}; }
 
+  /** Super-admin settings (Integrations): saved values override env, field by field, with no restart. null = none saved. */
+  private dbSettings: (() => AiSettingsOverride | null) | null = null;
+  setSettingsSource(fn: (() => AiSettingsOverride | null) | null) { this.dbSettings = fn; }
+
   get cfg(): AiSearchConfig {
     const base = loadAiConfig(this.deps.env ?? process.env);
+    const db = this.dbSettings?.() ?? null;
+    if (db) {
+      base.apiKey = db.apiKey || base.apiKey;
+      base.baseUrl = db.baseUrl || base.baseUrl;
+      base.model = db.model || base.model;
+      base.embedModel = db.embedModel || base.embedModel;
+      base.embedBaseUrl = db.embedBaseUrl || db.baseUrl || base.embedBaseUrl;
+      base.embedApiKey = db.embedApiKey || db.apiKey || base.embedApiKey;
+      base.ratePerMin = db.ratePerMin ?? base.ratePerMin;
+      base.llmPerHour = db.llmPerHour ?? base.llmPerHour;
+      base.dailyCap = db.dailyCap ?? base.dailyCap;
+      base.enabled = db.enabled && !!base.apiKey;
+    }
     const c = { ...base, ...this.cfgOverride };
     // an override may force-enable but never without a key
     if (this.cfgOverride.enabled !== undefined) c.enabled = !!this.cfgOverride.enabled && !!c.apiKey;
     return c;
   }
   get enabled() { return this.cfg.enabled; }
+
+  /** Admin "Test connection": one tiny chat call and one tiny embeddings call with the saved settings. Messages never contain keys. */
+  async testConnection(): Promise<{ ok: boolean; message: string; details: { chat: { ok: boolean; model: string; message: string }; embeddings: { ok: boolean; model: string; message: string; dims?: number } } }> {
+    const c = this.cfg;
+    const chat = { ok: false, model: c.model, message: 'No API key saved' }, emb = { ok: false, model: c.embedModel, message: 'No API key saved', dims: undefined as number | undefined };
+    if (c.apiKey) {
+      try { await this.chat('Reply with a JSON object {"ok":true}.', 'ping', 16); chat.ok = true; chat.message = 'OK'; } catch (e) { chat.message = aiErr(e); }
+      try { const v = await this.embed(['ping']); emb.ok = true; emb.message = 'OK'; emb.dims = v[0]?.length; } catch (e) { emb.message = aiErr(e); }
+    }
+    const ok = chat.ok && emb.ok;
+    return { ok, message: ok ? `Connected: chat model ${c.model} and embeddings ${c.embedModel} both answered.` : `Not working. Chat: ${chat.message}. Embeddings: ${emb.message}.`, details: { chat, embeddings: emb } };
+  }
+  /** Settings were saved: forget cached vectors and re-index soon (new embedding model / endpoint). */
+  settingsChanged() { this.vecCache = null; if (this.cfg.enabled) this.schedule(1500); }
   private doFetch: FetchLike = (url, init) => (this.deps.fetch ?? (globalThis.fetch as unknown as FetchLike))(url, init);
 
   private async post(url: string, key: string, body: unknown, signalMs: number): Promise<any> {

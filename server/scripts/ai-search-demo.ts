@@ -12,6 +12,7 @@ const fetchMock = async (url: string, init: { body: string }) => {
   const body = JSON.parse(init.body);
   if (url.endsWith('/embeddings')) return { ok: true, status: 200, text: async () => JSON.stringify({ data: (Array.isArray(body.input) ? body.input : [body.input]).map((t: string, index: number) => ({ index, embedding: embed(t) })) }) };
   const sys = body.messages[0].content as string, user = body.messages[1].content as string;
+  if (user === 'ping') return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }) }; // admin "Test connection"
   if (sys.includes('convert a shopper')) {
     const q = (user.split('Shopper query (data): ')[1] ?? '').replace(/^"|"$/g, '');
     const hindi = /[\u0900-\u097f]/.test(q);
@@ -25,15 +26,22 @@ const fetchMock = async (url: string, init: { body: string }) => {
   return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: JSON.stringify({ ranked: ctx.products.map((p: any) => p.id), summary: `${ctx.englishQuery}, ranked by how closely each product matches`, refinements: ['silicone spatula set', 'cast iron skillet', 'glass storage jars'] }) } }] }) };
 };
 
+// Integrations demo (INTEG=1): nothing is pre-configured; AI/email/SMS/support settings are entered through the admin UI.
+// Outgoing mail and SMS are mocked (nothing leaves this process); the fake SMTP server just records messages.
+const INTEG = process.env.INTEG === '1';
+const okFetch = async () => ({ ok: true, status: 200, text: async () => '{}', json: async () => ({}) });
+const fakeSmtp = () => ({ sendMail: async () => ({}) });
+
 const env = await testEnv(false);
 await env.users.create('super@sourceeasy.in', 'Super Admin', 'SUPER_ADMIN', 'demo-password-1');
 const uploadsDir = mkdtempSync(join(tmpdir(), 'se-ai-demo-'));
 const app = await buildApp({ db: env.db, bus: env.bus, users: env.users, uploadsDir, jwtSecret: 'd'.repeat(40), webDir: new URL('../../web/dist', import.meta.url).pathname,
-  aiSearch: { config: { enabled: process.env.AI_ON !== '0', apiKey: 'demo', indexIntervalSec: 0, ratePerMin: 200 }, fetch: fetchMock as any } });
+  ...(INTEG ? { aiSearch: { env: {}, config: { indexIntervalSec: 0, ratePerMin: 200 }, fetch: fetchMock as any }, integrations: { fetch: okFetch as any, smtp: fakeSmtp as any } }
+    : { aiSearch: { config: { enabled: process.env.AI_ON !== '0', apiKey: 'demo', indexIntervalSec: 0, ratePerMin: 200 }, fetch: fetchMock as any } }) });
 const tok = (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'super@sourceeasy.in', password: 'demo-password-1' } })).json().token;
 const h = { authorization: `Bearer ${tok}` };
 await app.inject({ method: 'POST', url: '/api/catalog/samples/seed', headers: h });
 await app.inject({ method: 'PATCH', url: '/api/catalog/settings', headers: h, payload: { homepageEnabled: true } });
-if (process.env.AI_ON !== '0') { await app.inject({ method: 'POST', url: '/api/ai-search/rebuild', headers: h }); await new Promise((r) => setTimeout(r, 1500)); }
+if (process.env.AI_ON !== '0' && !INTEG) { await app.inject({ method: 'POST', url: '/api/ai-search/rebuild', headers: h }); await new Promise((r) => setTimeout(r, 1500)); }
 await app.listen({ port: Number(process.env.PORT ?? 8098), host: '127.0.0.1' });
 console.log('ai demo ready');

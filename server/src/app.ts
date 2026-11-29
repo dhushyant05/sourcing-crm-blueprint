@@ -40,7 +40,7 @@ import { AssignStore, type Assignment, type Office, type NotifKind } from './ass
 import { WorkflowStore, warnAt, type LeadEvent, type EventKind, type Vis } from './workflow.js';
 import { PortalStore, PortalError, loginView, tempPassword, customerStage, sourcingFlow, freightFlow, PORTAL_MIN_PASSWORD, type CustomerUser } from './portal.js';
 import { phoneKey } from './customers.js';
-import { AiSearch, registerAiSearch, registerAiSearchAdmin, type AiSearchDeps } from './ai-search.js';
+import { AiSearch, loadAiConfig, registerAiSearch, registerAiSearchAdmin, type AiSearchDeps } from './ai-search.js';
 import { registerPublicCatalog, registerStaffCatalog, registerPortalCatalog, marketplaceTeamAllowed, supplierAllowed, CatalogStore, isActiveMember } from './catalog.js';
 import { SupplierAccountStore } from './supplier-accounts.js';
 import { registerPublicSupplier, registerStaffSupplier } from './supplier-routes.js';
@@ -50,6 +50,7 @@ import { OtpService, otpConfigFromEnv, emailOtpFromEnv, smsOtpFromEnv } from './
 import { registerCustomerSignup, signupEnabled } from './customer-register.js';
 import { Cashfree, cashfreeConfigFromEnv } from './cashfree.js';
 import { PaymentSettings, registerGatewayAdmin } from './payment-settings.js';
+import { IntegrationSettings, registerIntegrationsAdmin, buildMailer, otpSenderFromMailer, emailAdapterFromMailer, smsSenderFrom, supportConfigFrom, aiOverrideFrom, type IntegrationDeps } from './integrations.js';
 import { registerPublicPremium, registerPortalPremium, registerStaffPremium, paymentsFor, type PremiumDeps } from './premium-sourcing.js';
 import { syncSourcingDrafts, backfillSourcingDrafts, repairSourcingDrafts, linkSourcingDraftSuppliers } from './catalog-from-sourcing.js';
 import { recordEnquiryEvent } from './catalog-engagement.js';
@@ -87,6 +88,8 @@ export interface AppOptions {
   aiSearch?: Pick<AiSearchDeps, 'config' | 'env' | 'fetch'>;
   /** Registration one-time codes (tests inject a service with mock senders). Default: from env, disabled unless configured. */
   otp?: OtpService;
+  /** Super-admin Integrations (email/SMS/support email/AI). Tests inject a mocked fetch and a fake SMTP transport. */
+  integrations?: Pick<IntegrationDeps, 'fetch' | 'smtp'>;
   /** Cashfree payment gateway (tests inject a mocked fetch). Default: from env, disabled without keys. */
   cashfree?: Cashfree;
 }
@@ -441,6 +444,20 @@ export async function buildApp(o: AppOptions) {
 
   // ---- New-customer self-registration (email OTP; mobile OTP later behind MOBILE_OTP_ENABLED) ----
   const otp = o.otp ?? new OtpService(o.bus, createHmac('sha256', o.jwtSecret).update('source-easy-otp-v1').digest('base64url'), otpConfigFromEnv(), emailOtpFromEnv(), smsOtpFromEnv());
+  // ---- Super-admin Integrations: saved settings (encrypted) override env with no restart; env stays the fallback ----
+  const integrations = new IntegrationSettings(o.db, o.jwtSecret, { ...(o.integrations ?? {}), appUrl: process.env.APP_URL, log: app.log });
+  const baseOtpEmail = otp.email, baseOtpSms = otp.sms, baseMobileEnabled = otp.cfg.mobileEnabled, baseNotifyEmail = notifier.email;
+  integrations.onApply((p, e) => {
+    if (p === 'email') {
+      const m = e && e.active ? buildMailer(e, { fetch: integrations.fetch, smtp: o.integrations?.smtp }) : null;
+      otp.email = m ? otpSenderFromMailer(m) : baseOtpEmail;
+      notifier.email = m ? emailAdapterFromMailer(m) : baseNotifyEmail;
+    } else if (p === 'sms') {
+      const on = !!e && e.active;
+      otp.sms = on ? smsSenderFrom(e!, integrations.fetch) : baseOtpSms;
+      otp.cfg.mobileEnabled = on ? true : baseMobileEnabled;
+    }
+  });
   registerCustomerSignup(app, { db: o.db, bus: o.bus, otp, portal, customers, onRegistered: async (cid, name) => {
     const ids = o.users.list().filter((u) => u.active && (u.role === 'SUPER_ADMIN' || u.role === 'INDIA_ADMIN')).map((u) => u.id);
     app.log.info({ customerId: cid, notified: ids.length }, `customer self-registered: ${name.slice(0, 40)}`);
@@ -764,6 +781,11 @@ export async function buildApp(o: AppOptions) {
   registerPublicCatalog(app, catalogDeps);
   const aiSearch = new AiSearch({ db: o.db, bus: o.bus, ...(o.aiSearch ?? {}), log: (m) => app.log.warn(m) });
   registerAiSearch(app, aiSearch);
+  aiSearch.setSettingsSource(() => aiOverrideFrom(integrations.get('ai_search')));
+  integrations.onApply((p) => { if (p === 'ai_search') aiSearch.settingsChanged(); });
+  integrations.hooks.aiTest = () => aiSearch.testConnection();
+  integrations.hooks.envConfigured = (p) => p === 'ai_search' ? !!loadAiConfig(o.aiSearch?.env ?? process.env).apiKey
+    : p === 'email' ? baseOtpEmail.enabled : p === 'sms' ? baseOtpSms.enabled : !!baseEmailConfig.enabled;
   aiSearch.start();
   const trendingDeps = { db: o.db, uploads, perms, mediaSync, readMultipart, secret: o.jwtSecret };
   registerPublicTrendingVideos(app, trendingDeps);
@@ -772,6 +794,14 @@ export async function buildApp(o: AppOptions) {
   // Keys saved by the super admin (encrypted; key derived from JWT_SECRET) take priority over CASHFREE_* env vars.
   const paymentSettings = new PaymentSettings(o.db, o.jwtSecret, cashfree, cashfree.cfg, app.log);
   await paymentSettings.load();
+  const baseEmailConfig = o.emailConfig ?? emailConfigFromEnv();
+  let emailChannel: EmailChannel | null = null; let baseEmailSender: MailSender | null = null;
+  integrations.onApply((p, e) => {
+    if (p !== 'support_email' || !emailChannel) return;
+    if (e && e.enabled) emailChannel.setConfig(supportConfigFrom(e, baseEmailConfig), senderFromConfig(supportConfigFrom(e, baseEmailConfig), integrations.fetch));
+    else if (baseEmailSender) emailChannel.setConfig(baseEmailConfig, baseEmailSender);
+  });
+  await integrations.loadAll();
   const premiumDeps: PremiumDeps = { db: o.db, uploads, perms, secret: o.jwtSecret, cashfree, readMultipart, mediaSync, log: app.log,
     notify: (cid, t, vars, dedupe) => notifyCustomer(cid, t, vars, dedupe),
     live: async (id) => { await liveData({ type: 'premium', id, leadId: null, at: Date.now() } as any); } };
@@ -796,6 +826,7 @@ export async function buildApp(o: AppOptions) {
     registerStaffTrendingVideos(api, trendingDeps);
     registerStaffPremium(api, premiumDeps, premiumPay, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     registerGatewayAdmin(api, paymentSettings, (id) => (id ? o.users.byId(id)?.name ?? null : null));
+    registerIntegrationsAdmin(api, integrations, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     api.post<{ Body: { dryRun?: boolean | string; confirm?: unknown } }>('/api/catalog/sourcing-drafts/backfill', async (req, reply) => {
       if (req.user!.role !== 'SUPER_ADMIN') throw new Forbidden('Super admin only');
       const dryRun = req.body?.dryRun === true || req.body?.dryRun === 'true';
@@ -922,9 +953,10 @@ export async function buildApp(o: AppOptions) {
       return true;
     };
     // ---- Email channel (team inboxes). Disabled unless EMAIL_CHANNEL_ENABLED + provider are configured. ----
-    const emailConfig = o.emailConfig ?? emailConfigFromEnv();
+    const emailConfig = baseEmailConfig;
+    baseEmailSender = o.emailSender ?? senderFromConfig(emailConfig);
     const email = new EmailChannel({
-      db: o.db, uploads, config: emailConfig, sender: o.emailSender ?? senderFromConfig(emailConfig),
+      db: o.db, uploads, config: emailConfig, sender: baseEmailSender,
       live: liveData, userById: (id) => o.users.byId(id) ?? undefined, staffUsers: () => o.users.list(), now: o.now,
       notify: async (side, conversationId, recipients, byName, preview) => {
         if (!recipients.length) return;
@@ -951,8 +983,9 @@ export async function buildApp(o: AppOptions) {
       },
     });
     app.decorate('emailChannel', email);
+    emailChannel = email; integrations.reapply('support_email'); // saved Integrations settings, if any, take over from env
     const emailTick = o.emailTickMs ?? 300_000;
-    if (emailTick > 0 && email.status.outboundReady) {
+    if (emailTick > 0) { // always on: a no-op while the channel is off, so saving settings later needs no restart
       const t = setInterval(() => { email.unreadDigest().catch((e) => app.log.warn(e, 'chat email digest failed')); }, emailTick);
       t.unref?.(); app.addHook('onClose', async () => clearInterval(t));
     }

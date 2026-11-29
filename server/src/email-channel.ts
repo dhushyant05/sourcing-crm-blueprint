@@ -238,6 +238,8 @@ export const MAX_INBOUND_ATTACHMENTS = 5;
 export class EmailChannel {
   constructor(private d: EmailChannelDeps) {}
   get config() { return this.d.config; }
+  /** Super-admin settings changed: swap the live config and sender (no restart). */
+  setConfig(config: EmailConfig, sender: MailSender) { this.d = { ...this.d, config, sender }; }
   get status() { return emailStatus(this.d.config); }
 
   private now() { return this.d.now ? this.d.now() : Date.now(); }
