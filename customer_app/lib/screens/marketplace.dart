@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -20,11 +22,85 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
   String? _err;
   bool _loading = true;
   final _q = TextEditingController();
+  final _focus = FocusNode();
+  // AI search (shown only when the server reports it enabled; otherwise the search bar is exactly the plain one).
+  bool _ai = false;
+  List<String> _examples = [];
+  int _exampleIx = 0;
+  Json? _aiRes;
+  String? _aiNote;
+  List<Json> _sugg = [];
+  Timer? _rotate, _debounce;
+  int _suggSeq = 0; // bumped on every submit so a late typeahead reply never reopens the list
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    _load();
+    _focus.addListener(() { if (mounted) setState(() { if (!_focus.hasFocus) _sugg = []; }); });
+    widget.api.aiSearchStatus().then((s) {
+      if (!mounted || s['enabled'] != true) return;
+      setState(() { _ai = true; _examples = ((s['examples'] as List?) ?? []).map((e) => '$e').toList(); });
+      if (_examples.length > 1) _rotate = Timer.periodic(const Duration(milliseconds: 3600), (_) { if (mounted && !_focus.hasFocus && _q.text.isEmpty) setState(() => _exampleIx = (_exampleIx + 1) % _examples.length); });
+    });
+  }
   @override
-  void dispose() { _q.dispose(); super.dispose(); }
+  void dispose() { _rotate?.cancel(); _debounce?.cancel(); _focus.dispose(); _q.dispose(); super.dispose(); }
+
+  void _onType(String v) {
+    _debounce?.cancel();
+    if (!_ai || v.trim().length < 2) { if (_sugg.isNotEmpty) setState(() => _sugg = []); return; }
+    final seq = ++_suggSeq;
+    _debounce = Timer(const Duration(milliseconds: 200), () async {
+      final r = await widget.api.aiSuggest(v.trim());
+      if (mounted && seq == _suggSeq && _q.text.trim() == v.trim()) setState(() => _sugg = r.take(6).toList());
+    });
+  }
+
+  /// AI search with a plain-search fallback on any error, rate limit or when the server answered without AI.
+  Future<void> _search(String raw) async {
+    final q = raw.trim();
+    _debounce?.cancel(); _suggSeq++;
+    setState(() { _sugg = []; });
+    if (!_ai || q.length < 2) { setState(() { _aiRes = null; _aiNote = null; }); return _load(q); }
+    setState(() { _loading = true; _err = null; _aiNote = null; });
+    try {
+      final r = await widget.api.aiSearch(q);
+      if (!mounted) return;
+      final data = ((r['data'] as List?) ?? []).cast<Json>();
+      setState(() {
+        _products = data; _loading = false;
+        _aiRes = r['aiUsed'] == true ? r : null;
+        _aiNote = r['aiUsed'] == true ? null : 'Showing standard search results.';
+      });
+    } catch (_) {
+      await _load(q);
+      if (mounted) setState(() { _aiRes = null; _aiNote = 'AI search is unavailable, showing standard results.'; });
+    }
+  }
+
+  Widget _aiCard() {
+    final r = _aiRes!;
+    final chips = ((r['chips'] as List?) ?? []).cast<Json>();
+    final refs = ((r['refinements'] as List?) ?? []).map((e) => '$e').toList();
+    return Container(
+      key: const Key('ai-understood'),
+      margin: const EdgeInsets.only(top: 12), padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: const Color(0xFFFFF7ED), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFFED7AA))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.auto_awesome, size: 16, color: Color(0xFFF97316)), const SizedBox(width: 6),
+          Expanded(child: Text.rich(TextSpan(children: [const TextSpan(text: 'AI understood: ', style: TextStyle(fontWeight: FontWeight.w700)), TextSpan(text: '${r['understood'] ?? ''}')]), style: const TextStyle(fontSize: 13))),
+        ]),
+        if (chips.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final c in chips) Chip(label: Text('${c['label']}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, backgroundColor: Colors.white, padding: EdgeInsets.zero),
+        ])),
+        if (refs.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final t in refs) ActionChip(avatar: const Icon(Icons.auto_awesome, size: 12), label: Text(t, style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, onPressed: () { _q.text = t; _search(t); }),
+        ])),
+      ]),
+    );
+  }
 
   Future<void> _load([String? q]) async {
     setState(() { _loading = true; _err = null; });
@@ -47,7 +123,7 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      onRefresh: () => _load(_q.text.trim()),
+      onRefresh: () => _search(_q.text),
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
         Row(children: [
           const Spacer(),
@@ -64,8 +140,24 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
           ),
           if (widget.onSignIn != null) TextButton(onPressed: widget.onSignIn, child: const Text('Sign in')),
         ]),
-        TextField(controller: _q, decoration: InputDecoration(hintText: 'Search products', prefixIcon: const Icon(Icons.search), suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => _load(_q.text.trim()))),
-          onSubmitted: _load),
+        TextField(controller: _q, focusNode: _focus, textInputAction: TextInputAction.search, onChanged: _onType,
+          decoration: InputDecoration(
+            hintText: _ai && _examples.isNotEmpty ? _examples[_exampleIx % _examples.length] : 'Search products',
+            hintMaxLines: 1,
+            prefixIcon: Icon(_ai ? Icons.auto_awesome : Icons.search, color: _ai ? const Color(0xFFF97316) : null),
+            suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => _search(_q.text))),
+          onSubmitted: _search),
+        if (_ai && _sugg.isNotEmpty) Card(margin: const EdgeInsets.only(top: 4), child: Column(children: [
+          for (final sg in _sugg) ListTile(dense: true, visualDensity: VisualDensity.compact, leading: const Icon(Icons.search, size: 16), title: Text('${sg['label']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: Text(sg['type'] == 'category' ? 'Category' : 'Product', style: const TextStyle(fontSize: 10, color: Colors.black45)),
+            onTap: () {
+              setState(() => _sugg = []);
+              if (sg['type'] == 'product') { Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ProductDetailScreen(api: widget.api, slug: '${sg['slug']}', signedIn: widget.signedIn, onSignIn: widget.onSignIn))); }
+              else { _q.text = '${sg['label']}'; _search('${sg['label']}'); }
+            }),
+        ])),
+        if (_aiRes != null) _aiCard(),
+        if (_aiNote != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_aiNote!, style: const TextStyle(fontSize: 12, color: Colors.black54))),
         ReelsStrip(api: widget.api, openProduct: (ctx, slug) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ProductDetailScreen(api: widget.api, slug: slug, signedIn: widget.signedIn, onSignIn: widget.onSignIn)))),
         CatalogGreetingBanner(api: widget.api),
         if (_banners.isNotEmpty) ...[
