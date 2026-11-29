@@ -3,7 +3,7 @@ import { setup, PW } from './portal-helpers.js';
 import { MemoryBus } from '../src/bus.js';
 import { OtpService, otpConfigFromEnv, otpEmail, emailOtpFromEnv, smsOtpFromEnv, type OtpSender } from '../src/otp.js';
 import { Cashfree, cashfreeConfigFromEnv, signCashfree, verifyCashfreeSignature } from '../src/cashfree.js';
-import { priceFor, topUpFor, cleanFeeInput, type FeeVersion } from '../src/premium-sourcing.js';
+import { priceFor, topUpFor, cleanFeeInput, billingState, type FeeVersion } from '../src/premium-sourcing.js';
 
 const SECRET = 'cf_test_secret_key_123';
 /** Captures codes instead of sending them. */
@@ -161,27 +161,73 @@ async function premiumEnv() {
   return { ...e, cf, mt, cust, webhook };
 }
 
+describe('billing mode', () => {
+  it('keeps customers on Free unless Paid is selected and both keys and an enabled fee exist', () => {
+    expect(billingState('free', { cashfreeEnabled: false, feeEnabled: false })).toMatchObject({ effective: 'free', warning: null });
+    expect(billingState('paid', { cashfreeEnabled: false, feeEnabled: true }).effective).toBe('free');
+    expect(billingState('paid', { cashfreeEnabled: true, feeEnabled: false }).effective).toBe('free');
+    expect(billingState('paid', { cashfreeEnabled: true, feeEnabled: true })).toMatchObject({ requested: 'paid', effective: 'paid', warning: null });
+  });
+});
+
 describe('premium sourcing requests', () => {
-  it('stays "coming soon" until fees are switched on AND Cashfree keys exist', async () => {
+  it('defaults to Free (open, no Cashfree) and only goes Paid when the super admin switches it on with keys and a fee', async () => {
     const e = await setup();
-    expect((await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data).toMatchObject({ enabled: false, comingSoon: true, fee: null });
+    const pub = (await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data;
+    expect(pub).toMatchObject({ enabled: true, comingSoon: false, billingMode: 'free', promo: 'Free for a limited time', fee: null });
+    // Marketplace Team may manage fees, not the Free/Paid switch.
+    await e.call('sa', 'POST', '/api/users', { email: 'mt@x.in', name: 'Market', role: 'MARKETPLACE_TEAM', password: PW });
+    const mtTok = (await e.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'mt@x.in', password: PW } })).json().token;
+    expect((await e.as(mtTok, 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' })).statusCode).toBe(403);
+    expect((await e.call('is', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' })).statusCode).toBe(403);
+    const paid = await e.call('sa', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' });
+    expect(paid.statusCode).toBe(200);
+    expect(paid.json().data).toMatchObject({ requested: 'paid', effective: 'free' });
+    expect(paid.json().data.warning).toMatch(/Cashfree keys/);
+    expect((await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data).toMatchObject({ enabled: true, billingMode: 'free', fee: null });
     await e.call('sa', 'PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 0, gstPct: 18 });
-    expect((await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.enabled).toBe(false); // no keys
+    // Still Free: fees are on, but there are no Cashfree keys.
+    expect((await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.billingMode).toBe('free');
+    const settings = (await e.call('sa', 'GET', '/api/premium-sourcing/settings')).json();
+    expect(settings.billing).toMatchObject({ requested: 'paid', effective: 'free' });
+    expect(settings.billing.warning).toMatch(/Cashfree keys/);
+  });
+
+  it('Free mode: logged-in customers submit with no payment or top-up, and staff fulfil from the library or by sourcing', async () => {
+    const e = await setup();
+    await e.call('sa', 'POST', '/api/users', { email: 'mt@x.in', name: 'Market', role: 'MARKETPLACE_TEAM', password: PW });
+    const cust = await e.customer('Asha Buyer', '9811122233', 'AshaCo');
+    const quote = (await e.as(cust.token, 'POST', '/api/portal/premium/quote', { urgency: 'STANDARD' })).json().data;
+    expect(quote).toMatchObject({ total: 0, libraryFee: 0, topUpIfNewSourcing: { total: 0 } });
+    const r = (await e.as(cust.token, 'POST', '/api/portal/premium/requests', { product: 'Steel bottles 750ml', specs: '304 steel', quantity: '5000', destination: 'Chennai', email: 'asha@co.in' })).json().data;
+    expect(r).toMatchObject({ status: 'IN_REVIEW', billingMode: 'free', paid: true, canPay: false, canPayTopup: false, canCancel: true, price: { total: 0 } });
+    expect((await e.as(cust.token, 'POST', `/api/portal/premium/requests/${r.id}/pay`, {})).json().code).toBe('free');
+    await e.db.run("INSERT INTO suppliers (id, name, contact, phone, wechat, city) VALUES ('s-lib', 'Shenzhen LED Co', 'Ms Chen', '+86 135', 'chen_led', 'Shenzhen')");
+    // New sourcing: no top-up in Free mode; India can share immediately.
+    expect((await e.call('cs', 'POST', `/api/premium-sourcing/requests/${r.id}/status`, { status: 'SOURCING' })).json().data.topup).toBeNull();
+    await e.call('cs', 'PUT', `/api/premium-sourcing/requests/${r.id}/result`, { supplierId: 's-lib' });
+    expect((await e.call('ia', 'POST', `/api/premium-sourcing/requests/${r.id}/share`)).json().data.status).toBe('SUPPLIER_SHARED');
+    const mine = (await e.as(cust.token, 'GET', `/api/portal/premium/requests/${r.id}`)).json().data;
+    expect(mine.result).toMatchObject({ source: 'LIBRARY', name: 'Shenzhen LED Co' });
+    // A later switch to Paid does not start charging this free request.
+    await e.call('sa', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' });
+    expect((await e.as(cust.token, 'GET', `/api/portal/premium/requests/${r.id}`)).json().data.billingMode).toBe('free');
   });
 
   it('versioned fees, server-side order, webhook + re-check, top-up, masking and share gating', async () => {
     const e = await premiumEnv();
     // Fee settings: Marketplace Team may manage; India staff may not; every save is a new version.
     expect((await e.call('is', 'PUT', '/api/premium-sourcing/settings', { libraryFee: 1, sourcingFee: 1, expressSurcharge: 0, gstPct: 18 })).statusCode).toBe(403);
+    expect((await e.call('sa', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' })).statusCode).toBe(200);
     expect((await e.mt('PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 500, gstPct: 18 })).statusCode).toBe(200);
     const pub = (await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data;
-    expect(pub).toMatchObject({ enabled: true, fee: { from: 999 } });
+    expect(pub).toMatchObject({ enabled: true, billingMode: 'paid', promo: null, fee: { from: 999 } });
     const quote = (await e.as(e.cust.token, 'POST', '/api/portal/premium/quote', { urgency: 'STANDARD' })).json().data;
     expect(quote.total).toBe(1178.82);
     // Create: the client-sent total must match; amounts are never taken from the client.
     expect((await e.as(e.cust.token, 'POST', '/api/portal/premium/requests', { product: 'Steel bottles', email: 'asha@co.in', expectedTotal: '1' })).json().code).toBe('fee_changed');
     const r = (await e.as(e.cust.token, 'POST', '/api/portal/premium/requests', { product: 'Steel bottles 750ml', specs: '304 steel', quantity: '5000', destination: 'Chennai', email: 'asha@co.in', expectedTotal: '1178.82', amount: '1' })).json().data;
-    expect(r).toMatchObject({ status: 'AWAITING_PAYMENT', price: { total: 1178.82, versionId: 1 }, canPay: true });
+    expect(r).toMatchObject({ status: 'AWAITING_PAYMENT', billingMode: 'paid', price: { total: 1178.82, versionId: 1 }, canPay: true });
     // A later fee change does not touch the stored price.
     await e.mt('PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 1500, sourcingFee: 2999, expressSurcharge: 500, gstPct: 18 });
     expect((await e.mt('GET', '/api/premium-sourcing/settings')).json().history.length).toBe(2);
@@ -248,6 +294,7 @@ describe('premium sourcing requests', () => {
 
   it('library match: no top-up, share straight away; China sees supplier library, India does not', async () => {
     const e = await premiumEnv();
+    await e.call('sa', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' });
     await e.call('sa', 'PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 500, sourcingFee: 1500, expressSurcharge: 0, gstPct: 0 });
     const r = (await e.as(e.cust.token, 'POST', '/api/portal/premium/requests', { product: 'LED panels', email: 'asha@co.in' })).json().data;
     const p = (await e.as(e.cust.token, 'POST', `/api/portal/premium/requests/${r.id}/pay`, {})).json().data;

@@ -1,16 +1,17 @@
 /** Premium "Find a supplier" + new-customer registration clients (public + portal realm). */
+import { useEffect, useState } from 'react';
 import { portalToken } from '../portal/api';
 
 export interface PremiumBanner { id: string; title: string; link: string | null; imageUrl: string; mobileUrl: string | null }
 export interface PremiumInfo {
-  enabled: boolean; comingSoon: boolean; paymentMode: 'sandbox' | 'production' | null; pitch: string | null; registration: boolean; banners: PremiumBanner[];
+  enabled: boolean; comingSoon: boolean; billingMode: 'free' | 'paid'; promo: string | null; paymentMode: 'sandbox' | 'production' | null; pitch: string | null; registration: boolean; banners: PremiumBanner[];
   fee: { currency: 'INR'; from: number; sourcingFee: number; expressSurcharge: number; gstPct: number; categories: string[] } | null;
 }
 export interface PremiumPrice { versionId: number; currency: 'INR'; libraryFee: number; sourcingFee: number; express: number; amount: number; gstPct: number; gst: number; total: number; category: string | null; urgency: 'STANDARD' | 'EXPRESS' }
 export interface SupplierResult { source: 'LIBRARY' | 'NEW'; supplierId?: string | null; name: string; contact: string | null; phone: string | null; email: string | null; wechat: string | null; website: string | null; city: string | null; address: string | null; products: string | null; notes: string | null }
 export interface PremiumRequest {
   id: string; reference: string; product: string; category: string | null; urgency: string; status: string; statusLabel: string; price: PremiumPrice;
-  topup: { amount: number; gst: number; total: number; status: 'DUE' | 'PAID' | 'WAIVED' } | null; createdAt: string; updatedAt: string; paid: boolean;
+  topup: { amount: number; gst: number; total: number; status: 'DUE' | 'PAID' | 'WAIVED' } | null; createdAt: string; updatedAt: string; billingMode: 'free' | 'paid'; paid: boolean;
   canPay: boolean; canPayTopup: boolean; canCancel: boolean; result: SupplierResult | null; sharedAt: string | null;
   description?: string | null; specs?: string | null; targetPrice?: { amount: number; currency: string } | null; quantity?: string | null; destination?: string | null; deadline?: string | null;
   contactEmail?: string | null; contactPhone?: string | null; files?: { id: string; name: string; mime: string; size: number }[];
@@ -55,3 +56,10 @@ export async function cashfreeCheckout(paymentSessionId: string, mode: 'sandbox'
   return cf.checkout({ paymentSessionId, redirectTarget: '_self' });
 }
 export const inr = (n: number | null | undefined) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
+
+/** Shared public facts for the homepage, nav and Find a supplier page. */
+export function usePremiumInfo() {
+  const [info, setInfo] = useState<PremiumInfo | null>(null);
+  useEffect(() => { premiumPublic.info().then(setInfo).catch(() => setInfo(null)); }, []);
+  return info;
+}

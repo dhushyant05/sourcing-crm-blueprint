@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BadgeCheck, Library, Search, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
 import { cashfreeCheckout, premiumPortal, premiumPublic, inr, type PremiumInfo } from './api';
+import { FreePromo, PremiumBanners } from './Banners';
 import { portalToken } from '../portal/api';
-import { PremiumBanners } from './Banners';
-
-const WA = 'https://wa.me/917299541489?text=' + encodeURIComponent('Hi Source Easy, I would like help finding a supplier.');
 
 /** Public section page for the premium "Find a supplier / Source a product" service. Raising a request needs a portal login. */
 export function FindSupplierPage() {
@@ -32,21 +30,19 @@ export function FindSupplierPage() {
       <section className="relative overflow-hidden bg-gradient-to-br from-brand-700 via-brand-600 to-accent-600 text-white">
         <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 md:grid-cols-[1.2fr_1fr] md:py-16">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide"><Sparkles size={14} />Premium service</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide"><Sparkles size={14} />{info?.billingMode === 'paid' ? 'Premium service' : (info?.promo || 'Find a supplier')}</span>
             <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Find a supplier or source a product</h1>
             <p className="mt-4 max-w-xl text-brand-50">{info?.pitch || 'Tell us what you want to buy. If we already have a trusted supplier in our library we share them right away; if not, our team in China sources one for you.'}</p>
             <div className="mt-6 flex flex-wrap gap-3">
-              {info?.enabled
-                ? <a href={start} data-testid="premium-start" className="inline-flex min-h-[48px] items-center rounded-xl bg-warm-500 px-6 font-semibold text-white shadow hover:bg-warm-600">{signedIn ? 'Raise a request' : 'Log in to raise a request'}</a>
-                : <a href={WA} target="_blank" rel="noreferrer" data-testid="premium-contact" className="inline-flex min-h-[48px] items-center rounded-xl bg-white px-6 font-semibold text-brand-700 shadow hover:bg-brand-50">Coming soon — contact us</a>}
+              <a href={start} data-testid="premium-start" className="inline-flex min-h-[48px] items-center rounded-xl bg-warm-500 px-6 font-semibold text-white shadow hover:bg-warm-600">{signedIn ? 'Raise a request' : 'Log in to raise a request'}</a>
               {!signedIn && info?.registration && <a href="/portal?register=1&next=premium" className="inline-flex min-h-[48px] items-center rounded-xl border border-white/60 px-6 font-semibold text-white hover:bg-white/10">Create an account</a>}
             </div>
             {!signedIn && <p className="mt-3 text-sm text-brand-100">You need a Source Easy customer login to use this service.</p>}
           </div>
           <div className="rounded-2xl bg-white/10 p-6 backdrop-blur" data-testid="premium-fee-box">
-            <p className="text-sm font-medium text-brand-100">Service fee</p>
-            {info?.fee ? (
+            {info?.billingMode === 'paid' && info.fee ? (
               <>
+                <p className="text-sm font-medium text-brand-100">Service fee</p>
                 <p className="mt-1 text-4xl font-semibold">{inr(info.fee.from)}<span className="ml-1 text-base font-normal text-brand-100">+ {info.fee.gstPct}% GST</span></p>
                 <ul className="mt-4 space-y-2 text-sm text-brand-50">
                   <li className="flex gap-2"><Library size={16} className="mt-0.5 shrink-0" />From our supplier library: {inr(info.fee.from)}</li>
@@ -55,11 +51,17 @@ export function FindSupplierPage() {
                 </ul>
                 <p className="mt-4 text-xs text-brand-100">Secure online payment by Cashfree. The exact fee is shown before you pay.</p>
               </>
-            ) : <p className="mt-2 text-lg">{err ? 'Details are not available right now.' : info ? 'Online requests open soon. Message us on WhatsApp and we will help you today.' : 'Loading…'}</p>}
+            ) : (
+              <>
+                <p className="text-sm font-medium text-brand-100">Service fee</p>
+                <p className="mt-1 text-4xl font-semibold" data-testid="premium-free-price">Free</p>
+                <p className="mt-2 text-brand-50">{err ? 'Details are not available right now.' : info ? (info.promo || 'Free for a limited time') + '. Raise a request and our team will find a supplier for you — no payment today.' : 'Loading…'}</p>
+              </>
+            )}
           </div>
         </div>
       </section>
-      {info && info.banners.length > 0 && <div className="mx-auto max-w-6xl px-4 pt-8"><PremiumBanners banners={info.banners} /></div>}
+      {info && (info.promo || info.banners.length > 0) && <div className="mx-auto max-w-6xl space-y-4 px-4 pt-8"><FreePromo promo={info.promo} /><PremiumBanners banners={info.banners} /></div>}
       <section className="mx-auto max-w-6xl px-4 py-12">
         <h2 className="text-2xl font-semibold tracking-tight text-ink-800">How it works</h2>
         <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

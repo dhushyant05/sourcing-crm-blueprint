@@ -1,10 +1,13 @@
-import { ClipboardList, Factory, FileText, Mail, MapPin, MessageCircle, Phone, Ship } from 'lucide-react';
+import { ClipboardList, Factory, FileText, Mail, MapPin, MessageCircle, Phone, Search, Ship, Sparkles } from 'lucide-react';
 import { EnquireForm } from './EnquireForm';
+import { usePremiumInfo } from '../premium/api';
 
 const PHONE = '+91 72995 41489', TEL = '+917299541489', EMAIL = 'fortuneengineering05@gmail.com';
 const WA = 'https://wa.me/917299541489';
 
 export function CompanySections() {
+  const info = usePremiumInfo();
+  const free = info?.billingMode !== 'paid';
   return (
     <div className="bg-white">
       <section id="how" className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
@@ -23,6 +26,19 @@ export function CompanySections() {
             </li>
           ))}
         </ol>
+        <aside data-testid="homepage-find-supplier" className="mt-10 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-700 via-brand-600 to-accent-600 p-6 text-white shadow-lift sm:p-8">
+          <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+            <div className="max-w-xl">
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide"><Search size={14} />Find a supplier</p>
+              {free && info?.promo && <p className="mt-3"><span data-testid="homepage-free-promo" className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-emerald-800">{info.promo}</span></p>}
+              <h3 className="mt-3 text-2xl font-semibold tracking-tight">Source Easy is find a supplier</h3>
+              <p className="mt-2 text-brand-50">Tell us what you need. We check our supplier library first, and if there is no match our China team sources a new one. {free ? 'No payment today.' : 'A service fee is shown before you pay.'}</p>
+            </div>
+            <a href="/find-supplier" data-testid="homepage-find-supplier-cta" className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-warm-500 px-6 font-semibold text-white shadow hover:bg-warm-600">
+              <Sparkles size={18} />{free ? 'Raise a free request' : 'Find a supplier'}
+            </a>
+          </div>
+        </aside>
       </section>
       <section id="services" className="border-y border-ink-100 bg-ink-50/60">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6">

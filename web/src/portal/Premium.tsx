@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, BadgeCheck, CheckCircle2, CreditCard, FileText, ImagePlus, Library, Mail, Plus, Sparkles, X } from 'lucide-react';
 import { ApiError, cashfreeCheckout, inr, premiumPortal, signup, type PremiumInfo, type PremiumPrice, type PremiumRequest, type SignupStatus } from '../premium/api';
-import { PremiumBanners } from '../premium/Banners';
+import { FreePromo, PremiumBanners } from '../premium/Banners';
 
 const field = 'min-h-[48px] w-full rounded-xl border border-ink-200 bg-white px-4 text-[16px] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10';
 const area = 'w-full rounded-xl border border-ink-200 bg-white px-4 py-3 text-[16px] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10';
@@ -25,17 +25,17 @@ export function PremiumList({ go }: { go: (h: string) => void }) {
     <div className="space-y-4" data-testid="premium-list">
       <button onClick={() => go('#/')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My requests</button>
       <div className="flex items-center justify-between gap-3">
-        <div><h1 className="text-xl font-semibold text-ink-900">My sourcing requests</h1><p className="text-sm text-ink-500">Premium “Find a supplier” requests and their results.</p></div>
+        <div><h1 className="text-xl font-semibold text-ink-900">My sourcing requests</h1><p className="text-sm text-ink-500">“Find a supplier” requests and their results.</p></div>
         {d?.info.enabled && <button onClick={() => go('#/premium/new')} className={primary} data-testid="premium-new"><Plus size={18} />New</button>}
       </div>
+      {d && <FreePromo promo={d.info.promo} />}
       {d && d.info.banners.length > 0 && <PremiumBanners banners={d.info.banners} />}
-      {d && !d.info.enabled && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">The paid supplier-finding service opens soon. Message us on <a className="underline" href="https://wa.me/917299541489">WhatsApp</a> in the meantime.</div>}
       {err && <p role="alert" className="text-sm text-rose-600">{err}</p>}
-      {d && !d.requests.length && <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">No premium requests yet.</div>}
+      {d && !d.requests.length && <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">No sourcing requests yet.</div>}
       <ul className="space-y-3">{d?.requests.map((r) => (
         <li key={r.id}><button onClick={() => go(`#/premium/${r.id}`)} className="w-full rounded-2xl border border-ink-100 bg-white p-4 text-left shadow-sm hover:border-brand-200">
           <div className="flex items-start justify-between gap-3"><div><p className="text-xs text-ink-400">{r.reference} · {when(r.createdAt)}</p><p className="font-medium text-ink-900">{r.product}</p></div><Pill r={r} /></div>
-          <p className="mt-2 text-sm text-ink-500">{inr(r.price.total)} incl. GST{r.topup ? ` · top-up ${inr(r.topup.total)} (${r.topup.status.toLowerCase()})` : ''}</p>
+          <p className="mt-2 text-sm text-ink-500">{r.billingMode === 'free' || r.price.total === 0 ? (r.status === 'IN_REVIEW' ? 'Free — in review' : 'Free') : `${inr(r.price.total)} incl. GST`}{r.topup ? ` · top-up ${inr(r.topup.total)} (${r.topup.status.toLowerCase()})` : ''}</p>
         </button></li>))}</ul>
     </div>
   );
@@ -49,19 +49,21 @@ export function PremiumNew({ go }: { go: (h: string) => void }) {
   useEffect(() => { premiumPortal.home().then((d) => { setInfo(d.info); setContact(d.contact); }).catch((e) => setErr((e as Error).message)); }, []);
   useEffect(() => { if (!info?.enabled) return; const t = setTimeout(() => { premiumPortal.quote(cat, urg).then(setPrice).catch(() => setPrice(null)); }, 250); return () => clearTimeout(t); }, [info, cat, urg]);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault(); if (!price) return;
-    const fd = new FormData(e.currentTarget); fd.set('category', cat); fd.set('urgency', urg); fd.set('expectedTotal', String(price.total));
+    e.preventDefault(); if (!isFree && !price) return;
+    const fd = new FormData(e.currentTarget); fd.set('category', cat); fd.set('urgency', urg); fd.set('expectedTotal', String(isFree ? 0 : price!.total));
     fd.delete('files'); for (const f of files) fd.append('files', f);
     setBusy(true); setErr(null);
-    try { const r = await premiumPortal.create(fd); await payNow(r.id, 'INITIAL'); go(`#/premium/${r.id}`); }
+    try { const r = await premiumPortal.create(fd); if (r.canPay) await payNow(r.id, 'INITIAL'); go(`#/premium/${r.id}`); }
     catch (x) { setErr(x instanceof ApiError && x.code === 'fee_changed' ? 'The fee was just updated. Please check the new amount and try again.' : (x as Error).message); if (x instanceof ApiError && x.code === 'fee_changed') void premiumPortal.quote(cat, urg).then(setPrice); }
     finally { setBusy(false); }
   };
+  const isFree = info?.billingMode !== 'paid';
   if (info && !info.enabled) return <div className="space-y-4"><button onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button><p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">This service opens soon.</p></div>;
   return (
     <form onSubmit={submit} className="space-y-5" data-testid="premium-form">
       <button type="button" onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My sourcing requests</button>
-      <div><h1 className="text-xl font-semibold text-ink-900">Find a supplier / Source a product</h1><p className="text-sm text-ink-500">Premium request — we find the right supplier and share their details with you.</p></div>
+      <div><h1 className="text-xl font-semibold text-ink-900">Find a supplier / Source a product</h1><p className="text-sm text-ink-500">We find the right supplier and share their details with you.</p></div>
+      {info && <FreePromo promo={info.promo} />}
       {info && info.banners.length > 0 && <PremiumBanners banners={info.banners} />}
       <div className="space-y-4 rounded-2xl border border-ink-100 bg-white p-4 sm:p-5">
         <div><Lbl htmlFor="ps-product">Product name *</Lbl><input id="ps-product" name="product" required maxLength={300} placeholder="e.g. 750 ml stainless steel bottle" className={field} /></div>
@@ -96,20 +98,30 @@ export function PremiumNew({ go }: { go: (h: string) => void }) {
         </div>
       </div>
       <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4 sm:p-5" data-testid="premium-fee">
-        <p className="text-sm font-medium text-ink-800">Fee</p>
-        {price ? <>
-          <dl className="mt-2 space-y-1 text-sm text-ink-700">
-            <div className="flex justify-between"><dt className="flex items-center gap-1.5"><Library size={14} />Supplier search (from our library)</dt><dd>{inr(price.libraryFee)}</dd></div>
-            {price.express > 0 && <div className="flex justify-between"><dt>Express handling</dt><dd>{inr(price.express)}</dd></div>}
-            <div className="flex justify-between"><dt>GST {price.gstPct}%</dt><dd>{inr(price.gst)}</dd></div>
-            <div className="flex justify-between border-t border-brand-100 pt-1 text-base font-semibold text-ink-900"><dt>Pay now</dt><dd>{inr(price.total)}</dd></div>
-          </dl>
-          {price.topUpIfNewSourcing.total > 0 && <p className="mt-2 flex gap-1.5 text-xs text-ink-500"><Sparkles size={14} className="shrink-0" />If no library supplier fits and we source a new one, a top-up of {inr(price.topUpIfNewSourcing.total)} (incl. GST) is asked before we share the details.</p>}
-        </> : <p className="mt-1 text-sm text-ink-500">Calculating…</p>}
+        {isFree ? (
+          <>
+            <p className="text-sm font-medium text-ink-800">Fee</p>
+            <p className="mt-1 text-2xl font-semibold text-ink-900">Free</p>
+            <p className="mt-1 text-sm text-ink-600">{info?.promo || 'Free for a limited time'}. No payment is needed today.</p>
+          </>
+        ) : <>
+          <p className="text-sm font-medium text-ink-800">Fee</p>
+          {price ? <>
+            <dl className="mt-2 space-y-1 text-sm text-ink-700">
+              <div className="flex justify-between"><dt className="flex items-center gap-1.5"><Library size={14} />Supplier search (from our library)</dt><dd>{inr(price.libraryFee)}</dd></div>
+              {price.express > 0 && <div className="flex justify-between"><dt>Express handling</dt><dd>{inr(price.express)}</dd></div>}
+              <div className="flex justify-between"><dt>GST {price.gstPct}%</dt><dd>{inr(price.gst)}</dd></div>
+              <div className="flex justify-between border-t border-brand-100 pt-1 text-base font-semibold text-ink-900"><dt>Pay now</dt><dd>{inr(price.total)}</dd></div>
+            </dl>
+            {price.topUpIfNewSourcing.total > 0 && <p className="mt-2 flex gap-1.5 text-xs text-ink-500"><Sparkles size={14} className="shrink-0" />If no library supplier fits and we source a new one, a top-up of {inr(price.topUpIfNewSourcing.total)} (incl. GST) is asked before we share the details.</p>}
+          </> : <p className="mt-1 text-sm text-ink-500">Calculating…</p>}
+        </>}
       </div>
       {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
-      <button disabled={busy || !price} className={`${primary} w-full`} data-testid="premium-pay"><CreditCard size={18} />{busy ? 'Opening secure payment…' : price ? `Pay ${inr(price.total)} securely` : 'Pay'}</button>
-      <p className="text-center text-xs text-ink-400">Payments are processed by Cashfree. Source Easy never sees your card or UPI details.</p>
+      <button disabled={busy || (!isFree && !price)} className={`${primary} w-full`} data-testid="premium-pay">{isFree
+        ? <><Sparkles size={18} />{busy ? 'Sending request…' : 'Submit request'}</>
+        : <><CreditCard size={18} />{busy ? 'Opening secure payment…' : price ? `Pay ${inr(price.total)} securely` : 'Pay'}</>}</button>
+      {!isFree && <p className="text-center text-xs text-ink-400">Payments are processed by Cashfree. Source Easy never sees your card or UPI details.</p>}
     </form>
   );
 }
@@ -129,7 +141,7 @@ export function PremiumDetail({ id, go }: { id: string; go: (h: string) => void 
       <div className="rounded-2xl border border-ink-100 bg-white p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3"><div><p className="text-xs text-ink-400">{r.reference} · {when(r.createdAt)}</p><h1 className="text-lg font-semibold text-ink-900">{r.product}</h1></div><Pill r={r} /></div>
         <dl className="mt-3 divide-y divide-ink-50">{row('Category', r.category)}{row('Quantity', r.quantity)}{row('Destination', r.destination)}{row('Timeline', r.deadline)}{row('Urgency', r.urgency === 'EXPRESS' ? 'Express' : 'Standard')}
-          {row('Target price', r.targetPrice ? `${r.targetPrice.currency} ${r.targetPrice.amount}` : null)}{row('Paid', `${inr(r.price.total)} incl. GST${r.paid ? '' : ' (not paid yet)'}`)}
+          {row('Target price', r.targetPrice ? `${r.targetPrice.currency} ${r.targetPrice.amount}` : null)}{row(r.billingMode === 'free' || r.price.total === 0 ? 'Fee' : 'Paid', r.billingMode === 'free' || r.price.total === 0 ? 'Free for a limited time' : `${inr(r.price.total)} incl. GST${r.paid ? '' : ' (not paid yet)'}`)}
           {r.topup && row('New-sourcing top-up', `${inr(r.topup.total)} · ${r.topup.status === 'DUE' ? 'due' : r.topup.status.toLowerCase()}`)}</dl>
         {r.specs && <p className="mt-3 whitespace-pre-wrap rounded-xl bg-ink-50 p-3 text-sm text-ink-700">{r.specs}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
@@ -145,7 +157,7 @@ export function PremiumDetail({ id, go }: { id: string; go: (h: string) => void 
           {r.result.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-ink-700">{r.result.notes}</p>}
           <p className="mt-3 text-xs text-ink-500">Shared {when(r.sharedAt)}.</p>
         </div>
-      ) : r.paid && <div className="rounded-2xl border border-dashed border-ink-200 p-4 text-sm text-ink-500">Supplier details will appear here once our team shares them. We also email you.</div>}
+      ) : (r.paid || r.billingMode === 'free') && <div className="rounded-2xl border border-dashed border-ink-200 p-4 text-sm text-ink-500">Supplier details will appear here once our team shares them. We also email you.</div>}
       {!!r.timeline?.length && <div className="rounded-2xl border border-ink-100 bg-white p-4"><p className="mb-2 text-sm font-medium text-ink-800">Timeline</p><ol className="space-y-2">{r.timeline.map((t, i) => <li key={i} className="flex gap-3 text-sm"><span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-400" /><span><span className="block text-ink-800">{t.text}</span><span className="text-xs text-ink-400">{when(t.at)}</span></span></li>)}</ol></div>}
       {err && <p role="alert" className="text-sm text-rose-600">{err}</p>}
     </div>
