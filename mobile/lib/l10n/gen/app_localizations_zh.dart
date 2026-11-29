@@ -859,6 +859,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get newLeadNotif => 'Source Easy 线索';
 
   @override
+  String get newChatNotif => 'Source Easy 聊天';
+
+  @override
+  String get chatAlertsListening => '正在接收客户聊天';
+
+  @override
   String get lqTitle => '供应商报价';
 
   @override

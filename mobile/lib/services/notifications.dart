@@ -8,7 +8,9 @@ import '../data/repository.dart';
 
 /// Real-time notifications while the app is in the foreground: an SSE stream from the server, with a
 /// 15 s poll as the fallback. New items update the badge and raise a system notification with the bell sound.
-/// Keeps running while the app is backgrounded (until the OS kills the process); no separate background worker.
+/// Keeps running while the app is backgrounded. Without FCM, support-desk staff also run a small Android foreground
+/// service ([startKeepAlive]) so the process, and this stream, survive after the app leaves the screen.
+/// Tapping a system notification opens its chat / lead via [onOpen].
 class NotificationCenter extends ChangeNotifier {
   NotificationCenter(this._repo, {this.interval = const Duration(seconds: 15), this.live = true, MethodChannel? channel})
       : _ch = channel ?? const MethodChannel('sourceeasy/notify');
@@ -26,10 +28,52 @@ class NotificationCenter extends ChangeNotifier {
   /// Builds the system-notification text (localised by the caller).
   String Function(AppNotification)? describe;
   String title = 'Source Easy';
+  /// Title for chat-message alerts (e.g. "New chat message").
+  String? chatTitle;
   /// Live data changes from the stream (e.g. {type:'perms', id}).
   void Function(Map<String, dynamic>)? onChange;
+  /// A system notification was tapped: {conversationId?, leadId?, kind?, notificationId?}.
+  void Function(Map<String, String?> target)? onOpen;
+  bool _handler = false;
+  bool keepAlive = false;
+
+  void _listenTaps() {
+    if (_handler) return;
+    _handler = true;
+    _ch.setMethodCallHandler((call) async {
+      if (call.method == 'openTarget' && call.arguments is Map) _open(Map<String, dynamic>.from(call.arguments as Map));
+      return null;
+    });
+  }
+
+  void _open(Map<String, dynamic> m) {
+    final t = m.map((k, v) => MapEntry(k, v?.toString()));
+    final nid = t['notificationId'];
+    if (nid != null && nid.isNotEmpty) unawaited(markRead(nid));
+    onOpen?.call(t);
+  }
+
+  /// The notification that cold-started the app, if any (opened once).
+  Future<void> openLaunchTarget() async {
+    _listenTaps();
+    try {
+      final r = await _ch.invokeMethod('takeLaunchTarget');
+      if (r is Map) _open(Map<String, dynamic>.from(r));
+    } catch (_) {}
+  }
+
+  /// Android foreground "listening" service: keeps alerts coming while the app is in the background (no FCM).
+  Future<void> startKeepAlive({required String title, required String body}) async {
+    try { keepAlive = (await _ch.invokeMethod('startKeepAlive', {'title': title, 'body': body})) == true; } catch (_) { keepAlive = false; }
+  }
+
+  Future<void> stopKeepAlive() async {
+    keepAlive = false;
+    try { await _ch.invokeMethod('stopKeepAlive'); } catch (_) {}
+  }
 
   void start() {
+    _listenTaps();
     if (_running && _sub != null) { poll(); return; } // already live (e.g. resumed from background)
     _t?.cancel();
     _t = Timer.periodic(interval, (_) => poll());
@@ -65,7 +109,12 @@ class NotificationCenter extends ChangeNotifier {
 
   Future<void> _alert(AppNotification n) async {
     try {
-      await _ch.invokeMethod('show', {'id': n.id.hashCode & 0x7fffffff, 'title': title, 'body': describe?.call(n) ?? (n.leadRef ?? ''), 'channel': title});
+      await _ch.invokeMethod('show', {
+        'id': n.id.hashCode & 0x7fffffff, 'title': n.isChat ? (chatTitle ?? title) : title, 'body': describe?.call(n) ?? (n.leadRef ?? ''), 'channel': title,
+        'notificationId': n.id, 'kind': n.kind,
+        if (n.conversationId != null) 'conversationId': n.conversationId,
+        if (n.leadId != null) 'leadId': n.leadId,
+      });
     } catch (_) {}
   }
 

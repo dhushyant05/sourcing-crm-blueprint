@@ -239,6 +239,17 @@ class ServerClient {
   Future<Map<String, dynamic>> openDm(List<String> userIds) =>
       _data('POST', '/api/chat/dms', {'userIds': userIds});
 
+  Future<Map<String, dynamic>> sendSupportReply(String id, String content, {bool internal = false}) =>
+      _data('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/messages', {'content': content, if (internal) 'internal': true});
+
+  Future<void> markConversationRead(String id) async {
+    await send('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/read');
+  }
+
+  Future<void> typingPing(String id) async {
+    await send('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/typing');
+  }
+
   Future<void> leaveConversation(String id) async {
     await send('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/leave');
   }

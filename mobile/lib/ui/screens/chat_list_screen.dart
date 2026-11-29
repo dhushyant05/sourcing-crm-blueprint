@@ -8,6 +8,7 @@ import '../widgets/language_switch.dart';
 import '../widgets/common.dart';
 import '../widgets/presence_toggle.dart';
 import 'chat_screen.dart';
+import 'conversation_screen.dart';
 import 'internal_chat_screen.dart';
 
 /// Channels, direct messages, then personal and team inboxes.
@@ -38,7 +39,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
           (i) => i?['kind'] == 'PERSONAL',
           orElse: () => inboxes.isNotEmpty ? inboxes.first : null,
         );
-    final id = _inboxId ?? (personal?['id'] as String?);
+    // Open the Customer support inbox first when it has unread website / portal chats and the personal inbox has none.
+    final support = inboxes.cast<Map<String, dynamic>?>().firstWhere((i) => i?['id'] == 'inbox-customer-support', orElse: () => null);
+    final supportFirst = support != null && ((support['unread'] as num?) ?? 0) > 0 && ((personal?['unread'] as num?) ?? 0) == 0;
+    final id = _inboxId ?? (supportFirst ? support['id'] as String? : personal?['id'] as String?);
     _inboxId = id;
     final threads = id == null ? <Map<String, dynamic>>[] : await repo.inboxConversations(id);
     var channels = <Map<String, dynamic>>[];
@@ -189,7 +193,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   final kind = th['kind'] as String?;
                   final title = kind == 'CHANNEL' || kind == 'DM'
                       ? (th['title'] as String? ?? th['leadRef'] as String? ?? '')
-                      : [th['leadRef'], th['product']].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
+                      : [if (kind == 'CUSTOMER_SUPPORT') siteLabel(th['sourceSite'] as String?), th['leadRef'], th['product']]
+                          .whereType<String>().where((s) => s.isNotEmpty).join(' · ');
                   return ListTile(
                     leading: const Icon(Icons.forum_outlined),
                     title: Text(title),
@@ -202,8 +207,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         await _openInternal(c, th);
                         return;
                       }
-                      if (th['leadId'] is! String) {
-                        ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(l.chatOpenOnWeb)));
+                      if (kind == 'CUSTOMER_SUPPORT' || kind == 'SUPPLIER_EMAIL' || th['leadId'] is! String) {
+                        if (th['id'] is! String) {
+                          ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(l.chatOpenOnWeb)));
+                          return;
+                        }
+                        await Navigator.push(c, MaterialPageRoute(builder: (_) => ConversationScreen(conversationId: th['id'] as String)));
+                        _reload();
                         return;
                       }
                       await Navigator.push(

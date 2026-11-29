@@ -871,6 +871,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newLeadNotif => 'Source Easy lead';
 
   @override
+  String get newChatNotif => 'Source Easy chat';
+
+  @override
+  String get chatAlertsListening => 'Listening for customer chats';
+
+  @override
   String get lqTitle => 'Supplier quotes';
 
   @override

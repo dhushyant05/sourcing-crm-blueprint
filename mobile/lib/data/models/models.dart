@@ -360,15 +360,20 @@ class StaffLite {
 
 /// Server notification. Carries only the SE reference + product summary (never customer details).
 class AppNotification {
-  AppNotification({required this.id, required this.leadId, this.leadRef, this.product, required this.kind, this.office, this.byName, this.detail, this.createdAt, this.read = false});
-  final String id, leadId, kind;
+  AppNotification({required this.id, this.leadId, this.leadRef, this.product, required this.kind, this.office, this.byName, this.detail, this.createdAt, this.read = false, this.conversationId});
+  final String id, kind;
+  /// Null for chat notifications that are not tied to a lead (website support chats, channels, direct messages).
+  final String? leadId;
   final String? leadRef, product, office, byName, detail;
+  /// Set for CHAT_MESSAGE notifications: the conversation to open on tap.
+  final String? conversationId;
   final DateTime? createdAt;
   final bool read;
+  bool get isChat => kind == 'CHAT_MESSAGE' && (conversationId ?? '').isNotEmpty;
   factory AppNotification.fromJson(Map<String, dynamic> j) => AppNotification(
-        id: '${j['id']}', leadId: j['leadId'] as String, leadRef: j['leadRef'] as String?, product: j['product'] as String?,
+        id: '${j['id']}', leadId: j['leadId'] as String?, leadRef: j['leadRef'] as String?, product: j['product'] as String?,
         kind: (j['kind'] as String?) ?? 'ASSIGNED', office: j['office'] as String?, byName: j['byName'] as String?, detail: j['detail'] as String?,
-        createdAt: _date(j['createdAt']), read: j['read'] == true || j['readAt'] != null);
+        createdAt: _date(j['createdAt']), read: j['read'] == true || j['readAt'] != null, conversationId: j['conversationId'] as String?);
 }
 
 /// China-side supplier for lead quotes (never sent to India by the server).

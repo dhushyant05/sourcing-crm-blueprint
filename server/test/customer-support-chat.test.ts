@@ -274,4 +274,26 @@ describe('customer support chat', () => {
     const guest = await app.inject({ method: 'GET', url: '/api/support/conversation', headers: cookieHeader(started) });
     expect(JSON.stringify(guest.json().data.messages)).toContain('India staff here.');
   });
+  it('alerts every support-desk user (even before they open chat) on a new website chat and each visitor message; never China', async () => {
+    const { app, call } = await setup();
+    const started = await app.inject({
+      method: 'POST', url: '/api/support/start', remoteAddress: '10.20.9.10',
+      payload: { challenge: challenge(), name: 'Alert Guest', email: 'alert@test.example', consent: true, message: 'Need help with an order' },
+    });
+    expect(started.statusCode).toBeLessThan(300);
+    const cid = started.json().data.id as string;
+    const chatNotifs = async (who: 'sa' | 'is' | 'cs' | 'ca') =>
+      ((await call(who, 'GET', '/api/notifications')).json().data as any[]).filter((n) => n.kind === 'CHAT_MESSAGE' && n.conversationId === cid);
+    for (const who of ['sa', 'is'] as const) {
+      const ns = await chatNotifs(who);
+      expect(ns.length).toBeGreaterThanOrEqual(1);
+      expect(ns[0].leadId).toBeNull();
+    }
+    for (const who of ['cs', 'ca'] as const) expect(await chatNotifs(who)).toHaveLength(0);
+    const before = (await chatNotifs('is')).length;
+    const more = await app.inject({ method: 'POST', url: '/api/support/messages', headers: cookieHeader(started), payload: { content: 'Are you there?' } });
+    expect(more.statusCode).toBeLessThan(300);
+    expect((await chatNotifs('is')).length).toBe(before + 1);
+    for (const who of ['cs', 'ca'] as const) expect(await chatNotifs(who)).toHaveLength(0);
+  });
 });

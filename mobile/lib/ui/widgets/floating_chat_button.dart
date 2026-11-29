@@ -36,6 +36,10 @@ class _FloatingChatButtonState extends State<FloatingChatButton> {
             orElse: () => boxes.isNotEmpty ? boxes.first : null,
           );
       var n = (personal?['unread'] as num?)?.toInt() ?? 0;
+      // Team inboxes too (Customer support: website, portal and Fortune Engineering chats waiting for a reply).
+      for (final b in boxes.where((b) => b['kind'] == 'TEAM')) {
+        n += (b['unread'] as num?)?.toInt() ?? 0;
+      }
       try {
         final internal = await s.repo.internalChat();
         for (final key in const ['channels', 'dms']) {

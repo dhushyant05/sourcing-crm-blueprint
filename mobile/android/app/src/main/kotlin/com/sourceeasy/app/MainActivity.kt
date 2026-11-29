@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import android.Manifest
@@ -57,6 +58,34 @@ class MainActivity : FlutterFragmentActivity() {
         else registerReceiver(statusReceiver, filter)
     }
 
+    private var notify: MethodChannel? = null
+
+    /** Extras of a tapped chat / lead notification, for Dart to open the thread. */
+    private fun targetOf(i: Intent?): Map<String, String?>? {
+        val conv = i?.getStringExtra("se_conversation_id")
+        val lead = i?.getStringExtra("se_lead_id")
+        if (conv == null && lead == null) return null
+        return mapOf("conversationId" to conv, "leadId" to lead, "kind" to i?.getStringExtra("se_kind"), "notificationId" to i?.getStringExtra("se_notification_id"))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val t = targetOf(intent) ?: return
+        setIntent(intent)
+        notify?.invokeMethod("openTarget", t)
+    }
+
+    /**
+     * One long-lived engine: when the activity is closed (e.g. swiped away) while ChatAlertService runs, the Dart side
+     * (live notification stream) keeps running instead of being torn down with the activity.
+     */
+    override fun provideFlutterEngine(context: android.content.Context): FlutterEngine? {
+        val cache = FlutterEngineCache.getInstance()
+        return cache.get(ENGINE_ID) ?: FlutterEngine(context.applicationContext).also { cache.put(ENGINE_ID, it) }
+    }
+
+    companion object { const val ENGINE_ID = "sourceeasy_main" }
+
     override fun onDestroy() { try { unregisterReceiver(statusReceiver) } catch (_: Exception) {}; super.onDestroy() }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -73,8 +102,19 @@ class MainActivity : FlutterFragmentActivity() {
                 })
             }
         } catch (_: Exception) {}
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sourceeasy/notify").setMethodCallHandler { call, result ->
+        notify = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sourceeasy/notify")
+        notify!!.setMethodCallHandler { call, result ->
             when (call.method) {
+                "takeLaunchTarget" -> {
+                    val t = targetOf(intent)
+                    if (t != null) { intent?.removeExtra("se_conversation_id"); intent?.removeExtra("se_lead_id") }
+                    result.success(t)
+                }
+                "startKeepAlive" -> {
+                    try { ChatAlertService.start(applicationContext, call.argument<String>("title"), call.argument<String>("body")); result.success(true) }
+                    catch (e: Exception) { result.success(false) }
+                }
+                "stopKeepAlive" -> { try { ChatAlertService.stop(applicationContext) } catch (_: Exception) {}; result.success(null) }
                 "requestPermission" -> {
                     if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7101)
@@ -93,13 +133,19 @@ class MainActivity : FlutterFragmentActivity() {
                         })
                         nm.deleteNotificationChannel("leads")
                     }
-                    val open = PendingIntent.getActivity(this, 0,
-                        packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    // Tapping opens the chat / lead it is about (extras read in onNewIntent / takeLaunchTarget).
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    call.argument<String>("conversationId")?.let { launch.putExtra("se_conversation_id", it) }
+                    call.argument<String>("leadId")?.let { launch.putExtra("se_lead_id", it) }
+                    call.argument<String>("kind")?.let { launch.putExtra("se_kind", it) }
+                    call.argument<String>("notificationId")?.let { launch.putExtra("se_notification_id", it) }
+                    val open = PendingIntent.getActivity(this, call.argument<Int>("id") ?: 0, launch,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                     val n = NotificationCompat.Builder(this, "alerts_bell")
                         .setSmallIcon(R.drawable.ic_stat_notify).setColor(0xFF2A9FD6.toInt())
                         .setContentTitle(call.argument<String>("title"))
                         .setContentText(call.argument<String>("body"))
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(call.argument<String>("body")))
                         .setPriority(NotificationCompat.PRIORITY_HIGH).setSound(bell)
                         .setAutoCancel(true).setContentIntent(open).build()
                     if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
