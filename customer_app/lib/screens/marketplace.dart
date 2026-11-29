@@ -66,6 +66,7 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
         ]),
         TextField(controller: _q, decoration: InputDecoration(hintText: 'Search products', prefixIcon: const Icon(Icons.search), suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: () => _load(_q.text.trim()))),
           onSubmitted: _load),
+        ReelsStrip(api: widget.api, openProduct: (ctx, slug) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ProductDetailScreen(api: widget.api, slug: slug, signedIn: widget.signedIn, onSignIn: widget.onSignIn)))),
         CatalogGreetingBanner(api: widget.api),
         if (_banners.isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -74,7 +75,6 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
               Padding(padding: const EdgeInsets.only(right: 8), child: ClipRRect(borderRadius: BorderRadius.circular(16), child: _banner(b))),
           ])),
         ],
-        ReelsStrip(api: widget.api, openProduct: (ctx, slug) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ProductDetailScreen(api: widget.api, slug: slug, signedIn: widget.signedIn, onSignIn: widget.onSignIn)))),
         const SizedBox(height: 16),
         Text('Catalog', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
         if (_loading) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),

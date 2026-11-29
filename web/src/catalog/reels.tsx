@@ -167,7 +167,7 @@ export function ReelsStrip({ reels: given }: { reels?: Reel[] | null }) {
   if (reels && reels.length === 0) return null;
   const fade = edges.l && edges.r ? 'reel-fade-lr' : edges.l ? 'reel-fade-l' : edges.r ? 'reel-fade-r' : '';
   return (
-    <section id="reels" className="mx-auto max-w-7xl scroll-mt-56 px-4 py-6 sm:px-6" data-testid="reels-section" aria-label="Trending videos">
+    <section id="reels" className="mx-auto max-w-7xl scroll-mt-56 px-4 pb-6 pt-4 sm:px-6" data-testid="reels-section" aria-label="Trending videos">
       <ReelsHeader onSeeAll={reels && reels.length ? () => go('/videos') : undefined} />
       <div className="group/strip relative mt-4">
         <div ref={row} className={`no-scrollbar -mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1 ${reduced ? '' : 'scroll-smooth'} ${fade}`}
