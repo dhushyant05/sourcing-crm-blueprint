@@ -16,6 +16,13 @@ class FakeServer {
   /// Freight accept bodies received; when [fqStale] the quote is "edited" first and the accept is refused like the server does.
   final fqAccepts = <Map>[];
   bool fqStale = false;
+  // Registration (email code) and premium sourcing.
+  bool signupEnabled = false;
+  final signupBodies = <Map>[];
+  final premium = <Map<String, dynamic>>[];
+  final premiumPays = <String>[];
+  bool premiumPaid = false;
+  int renewals = 0;
   Map<String, dynamic> prefs = {'email': true, 'push': true, 'emailAvailable': false, 'pushAvailable': false};
 
   http.Response _j(Object b, [int s = 200]) => http.Response(jsonEncode(b), s, headers: {'content-type': 'application/json'});
@@ -30,7 +37,20 @@ class FakeServer {
     if (p == '/api/public/catalog/status') return _j({'homepageEnabled': true, 'hasPublished': true, 'showMarketplace': true});
     if (p.endsWith('/related') && p.startsWith('/api/public/catalog/products/')) return _j({'data': []});
     if (p.startsWith('/api/public/catalog/products/')) return _j({'data': {'id': 'p1', 'slug': 'demo', 'title': 'Demo', 'images': [], 'price': {}}});
+    if (p == '/api/public/premium') return _j({'data': premiumInfo});
     if (!p.startsWith('/api/portal/')) return _j({'error': 'staff endpoint called'}, 500);
+    if (p == '/api/portal/auth/register/status') return _j({'data': {'enabled': signupEnabled, 'email': signupEnabled, 'mobile': false, 'codeLength': 6, 'validityMinutes': 5, 'resendSeconds': 30}});
+    if (p == '/api/portal/auth/register/otp/generate') { if (!signupEnabled) return _j({'error': 'off'}, 503); return _j({'message': 'OTP is generated and sent to your email', 'resendInSec': 30, 'expiresInSec': 300}); }
+    if (p == '/api/portal/auth/register/otp/verify') {
+      final b = jsonDecode(req.body) as Map;
+      return b['otp'] == '123456' ? _j({'message': 'OTP is verified', 'ticket': 'tkt'}) : _j({'error': 'Invalid OTP'}, 400);
+    }
+    if (p == '/api/portal/auth/register') {
+      final b = jsonDecode(req.body) as Map; signupBodies.add(b);
+      if (b['emailTicket'] != 'tkt') return _j({'error': 'Verify your email first'}, 400);
+      mustChange = false; validToken = 'tok${++tokenN}';
+      return _j({'token': validToken, 'customer': {'name': b['name'], 'mustChangePassword': false}}, 201);
+    }
     if (p == '/api/portal/auth/login') {
       final b = jsonDecode(req.body) as Map;
       if (b['phone'] != '9876543210' || b['password'] != password) return _j({'error': 'Invalid mobile number or password'}, 401);
@@ -39,6 +59,7 @@ class FakeServer {
     }
     if (req.headers['authorization'] != 'Bearer $validToken') return _j({'error': 'Please sign in again'}, 401);
     if (p == '/api/portal/me') return _j({'data': me});
+    if (p == '/api/portal/me/renew') { renewals++; validToken = 'tok${++tokenN}'; return _j({'token': validToken}); }
     if (p == '/api/portal/me/password') {
       final b = jsonDecode(req.body) as Map;
       if (b['currentPassword'] != password) return _j({'error': 'Current password is wrong'}, 400);
@@ -52,6 +73,21 @@ class FakeServer {
       if (req.method == 'PUT') return _j({'ok': true}, 201);
       return _j({'data': []});
     }
+    if (p == '/api/portal/premium') return _j({'data': {'info': premiumInfo, 'requests': premium, 'contact': {'email': 'asha@example.test', 'phone': '9876543210'}}});
+    if (p == '/api/portal/premium/quote') return _j({'data': premiumPrice});
+    if (p == '/api/portal/premium/requests' && req.method == 'POST') {
+      final r = {'id': 'PR1', 'reference': 'PS-2026-0001', 'product': 'Steel bottle', 'category': null, 'urgency': 'STANDARD', 'status': 'AWAITING_PAYMENT', 'statusLabel': 'Awaiting payment',
+        'price': premiumPrice, 'topup': null, 'createdAt': '2026-11-29T05:30:00Z', 'paid': false, 'canPay': true, 'canPayTopup': false, 'canCancel': true, 'result': null, 'sharedAt': null, 'timeline': []};
+      premium.add(r); return _j({'data': r}, 201);
+    }
+    final pp = RegExp(r'^/api/portal/premium/requests/(\w+)/pay$').firstMatch(p);
+    if (pp != null) { premiumPays.add(pp.group(1)!); return _j({'data': {'orderId': 'PS-2026-0001-P1-abc123', 'paymentSessionId': 'session_test_123456', 'mode': 'sandbox', 'total': 590}}); }
+    if (p.startsWith('/api/portal/premium/payments/') && p.endsWith('/verify')) {
+      final r = premium.first;
+      if (premiumPaid) { r..['status'] = 'PAID'..['statusLabel'] = 'Paid'..['paid'] = true..['canPay'] = false..['canCancel'] = false; }
+      return _j({'data': {'paymentStatus': premiumPaid ? 'PAID' : 'ACTIVE', 'request': r}});
+    }
+    if (p.startsWith('/api/portal/premium/requests/')) return _j({'data': premium.firstWhere((r) => p.endsWith('/${r['id']}'))});
     if (p == '/api/portal/requests') return _j({'data': requests});
     if (p.startsWith('/api/portal/requests/')) return _j({'data': requests.firstWhere((r) => p.endsWith('/${r['id']}'))});
     if (p == '/api/portal/shipping-requests') return _j({'data': ships});
@@ -96,3 +132,8 @@ Map<String, dynamic> freightShip() => {
       'freightQuotes': [{'id': 'F1', 'label': 'SH-2611-0001-F1', 'version': 1, 'amount': 41500, 'currency': 'INR', 'mode': 'SEA', 'incoterm': null, 'transit': '25 days', 'validUntil': null,
         'note': null, 'status': 'SENT', 'createdAt': '2026-11-03T05:30:00Z', 'decidedAt': null, 'canDecide': true}],
     };
+
+const premiumInfo = {'enabled': true, 'comingSoon': false, 'paymentMode': 'sandbox', 'pitch': null, 'registration': false, 'banners': [],
+  'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}};
+const premiumPrice = {'versionId': 1, 'currency': 'INR', 'libraryFee': 500, 'sourcingFee': 1500, 'express': 0, 'amount': 500, 'gstPct': 18, 'gst': 90, 'total': 590, 'category': null, 'urgency': 'STANDARD',
+  'topUpIfNewSourcing': {'amount': 1000, 'gst': 180, 'total': 1180}};

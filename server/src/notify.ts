@@ -15,6 +15,9 @@ export const TEMPLATES = {
   ORDER_CONFIRMED: { subject: (v: V) => `Order confirmed for ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nYour order for request ${v.reference} is confirmed. You can follow it in the customer portal.\n\n${v.link}` },
   SHIPPED: { subject: (v: V) => `${v.reference} has shipped`, body: (v: V) => `Hello ${v.name},\n\n${v.reference} is on its way. Tracking details are in the customer portal.\n\n${v.link}` },
   DELIVERED: { subject: (v: V) => `${v.reference} was delivered`, body: (v: V) => `Hello ${v.name},\n\n${v.reference} has been delivered. Thank you for choosing Source Easy.\n\n${v.link}` },
+  PREMIUM_PAID: { subject: (v: V) => `Payment received for ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nWe received your payment for premium sourcing request ${v.reference}. Our team is now finding the right supplier for you. You can follow it in the customer portal.\n\n${v.link}` },
+  PREMIUM_TOPUP_DUE: { subject: (v: V) => `Top-up needed for ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nWe could not find a ready supplier in our library for ${v.reference}, so we are sourcing a new one for you. Please pay the new-sourcing top-up in the customer portal so we can share the supplier.\n\n${v.link}` },
+  PREMIUM_SUPPLIER_SHARED: { subject: (v: V) => `Your supplier details for ${v.reference} are ready`, body: (v: V) => `Hello ${v.name},\n\nThe supplier details for your premium sourcing request ${v.reference} are ready. Open the customer portal to see them.\n\n${v.link}` },
 } as const;
 export type TemplateKey = keyof typeof TEMPLATES;
 type V = { name: string; reference: string; label: string; link: string };

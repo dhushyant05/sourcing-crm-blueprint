@@ -12,6 +12,7 @@ import 'auth.dart';
 import 'requests.dart';
 import 'shipping.dart';
 import 'marketplace.dart';
+import 'premium.dart';
 import 'support_chat.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -103,6 +104,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onRefresh: _refresh,
         child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
           if (_tab == 1) GreetingBanner(api: api, store: widget.session.store),
+          if (_tab == 1) Card(key: const Key('premium-entry'), color: accent.withValues(alpha: .08), elevation: 0, child: ListTile(leading: const Icon(Icons.manage_search, color: accent),
+              title: const Text('Find a supplier · Premium', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('My sourcing requests — we find the right supplier for you'),
+              trailing: const Icon(Icons.chevron_right), onTap: () => _open(PremiumListScreen(api: api)))),
           if (_err != null && items == null) ErrorRetry(_err!, _refresh)
           else if (items == null) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
           else if (items.isEmpty) Padding(padding: const EdgeInsets.all(32), child: Text(empty, textAlign: TextAlign.center))

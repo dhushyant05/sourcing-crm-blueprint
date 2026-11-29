@@ -51,6 +51,7 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
               <MenuBtn label="Company" open={menu === 'co'} onToggle={() => setMenu(menu === 'co' ? null : 'co')}>
                 <div className="min-w-[14rem] p-2">
                   <button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-ink-700 hover:bg-ink-50" onClick={() => go('/#how')}>How Source Easy works</button>
+                  <a href="/find-supplier" className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-brand-700 hover:bg-ink-50">Find a supplier</a>
                   <button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-ink-700 hover:bg-ink-50" onClick={() => go('/#services')}>Services</button>
                   <button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-ink-700 hover:bg-ink-50" onClick={() => go('/#contact')}>Contact</button>
                 </div>
@@ -85,6 +86,7 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
               <CategoryMegaMenu categories={categories} products={products} onGo={go} />
             </MenuBtn>
             <button type="button" onClick={() => go('/#how')} className="shrink-0 rounded-full px-3 py-1.5 hover:bg-white hover:text-brand-700">How Source Easy works</button>
+            <a href="/find-supplier" data-testid="nav-find-supplier" className="shrink-0 rounded-full bg-warm-50 px-3 py-1.5 font-semibold text-warm-600 ring-1 ring-warm-200 hover:bg-white">Find a supplier</a>
           </nav>
           <form onSubmit={submit} className={`relative flex items-center gap-2 rounded-full border bg-white p-1.5 shadow-soft transition ${ai.enabled ? (focus ? 'border-warm-500 ring-4 ring-warm-100' : 'border-warm-200') : 'border-ink-200'}`} data-testid={ai.enabled ? 'ai-search-bar' : 'search-bar'}>
             {ai.enabled
@@ -116,6 +118,7 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
               <button className="block w-full rounded-lg px-2 py-2 text-left hover:bg-ink-50" data-testid="nav-clearance-mobile" onClick={() => go('/clearance')}>Clearance</button>
               <button className="block w-full rounded-lg px-2 py-2 text-left hover:bg-ink-50" onClick={() => go('/#categories')}>Categories</button>
               <button className="block w-full rounded-lg px-2 py-2 text-left hover:bg-ink-50" onClick={() => go('/#how')}>How Source Easy works</button>
+              <a href="/find-supplier" data-testid="nav-find-supplier-mobile" className="block w-full rounded-lg px-2 py-2 text-left font-semibold text-warm-600 hover:bg-ink-50">Find a supplier</a>
               {categories.map((c) => <button key={c.id} className="block w-full rounded-lg px-2 py-2 text-left text-ink-600 hover:bg-ink-50" onClick={() => go(`/c/${c.slug}`)}>{c.name}</button>)}
               <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-ink-400">Company</p>
               <button className="block w-full rounded-lg px-2 py-2 text-left hover:bg-ink-50" onClick={() => go('/#services')}>Services</button>

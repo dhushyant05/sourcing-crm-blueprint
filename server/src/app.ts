@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { randomBytes, createHash, randomUUID } from 'node:crypto';
+import { randomBytes, createHash, createHmac, randomUUID } from 'node:crypto';
 import multipart from '@fastify/multipart';
 import { RefCounter } from './refs.js';
 import { diskOf, FILE_RE, inventory, KEY_RE, type StoredFile } from './storage.js';
@@ -46,6 +46,10 @@ import { SupplierAccountStore } from './supplier-accounts.js';
 import { registerPublicSupplier, registerStaffSupplier } from './supplier-routes.js';
 import { registerCatalogSeo } from './catalog-seo.js';
 import { registerPublicTrendingVideos, registerStaffTrendingVideos } from './trending-videos.js';
+import { OtpService, otpConfigFromEnv, emailOtpFromEnv, smsOtpFromEnv } from './otp.js';
+import { registerCustomerSignup, signupEnabled } from './customer-register.js';
+import { Cashfree, cashfreeConfigFromEnv } from './cashfree.js';
+import { registerPublicPremium, registerPortalPremium, registerStaffPremium, paymentsFor, type PremiumDeps } from './premium-sourcing.js';
 import { syncSourcingDrafts, backfillSourcingDrafts, repairSourcingDrafts, linkSourcingDraftSuppliers } from './catalog-from-sourcing.js';
 import { recordEnquiryEvent } from './catalog-engagement.js';
 
@@ -80,6 +84,10 @@ export interface AppOptions {
   supportEmbedOrigins?: string;
   /** AI search (RAG). Default: env-configured (AI_SEARCH_ENABLED, OPENROUTER_*), disabled without a key. Tests inject config + a mocked fetch. */
   aiSearch?: Pick<AiSearchDeps, 'config' | 'env' | 'fetch'>;
+  /** Registration one-time codes (tests inject a service with mock senders). Default: from env, disabled unless configured. */
+  otp?: OtpService;
+  /** Cashfree payment gateway (tests inject a mocked fetch). Default: from env, disabled without keys. */
+  cashfree?: Cashfree;
 }
 
 declare module 'fastify' { interface FastifyRequest { user?: User; customer?: CustomerUser } interface FastifyInstance { slaTick: () => Promise<{ warn: number; breach: number }>; emailChannel?: EmailChannel } }
@@ -418,16 +426,24 @@ export async function buildApp(o: AppOptions) {
   });
 
   // ---- Customer portal sign-in (phone + password). Separate counters from staff; 5 failures per phone+IP → 10 min lock, 30 per IP per 10 min. ----
-  app.post<{ Body: { phone?: string; password?: string } }>('/api/portal/auth/login', async (req, reply) => {
-    const phone = String(req.body?.phone ?? '').slice(0, 40), password = String(req.body?.password ?? '').slice(0, 200);
-    const pk = phoneKey(phone) ?? 'none', k1 = `se:pfail:${req.ip}|${pk}`, k2 = `se:pip:${req.ip}`;
+  app.post<{ Body: { phone?: string; password?: string; app?: boolean } }>('/api/portal/auth/login', async (req, reply) => {
+    const phone = String(req.body?.phone ?? '').trim().slice(0, 160), password = String(req.body?.password ?? '').slice(0, 200);
+    const pk = phone.includes('@') ? phone.toLowerCase() : phoneKey(phone) ?? 'none', k1 = `se:pfail:${req.ip}|${pk}`, k2 = `se:pip:${req.ip}`;
     if (Number((await o.bus.get(k1)) ?? 0) >= 5 || Number((await o.bus.get(k2)) ?? 0) >= 30) return reply.code(429).send({ error: 'Too many attempts, try again in a few minutes' });
     const c = phone && password ? await portal.verify(phone, password) : null;
     if (!c) { await o.bus.incr(k1, 600); await o.bus.incr(k2, 600); return reply.code(401).send({ error: 'Invalid mobile number or password' }); }
     await o.bus.del(k1);
     await portal.audit({ id: c.id, kind: 'CUSTOMER' }, 'LOGIN', c.customerId, { ip: req.ip });
-    return { token: portal.sign(c), customer: { name: c.name, phone: c.phone, mustChangePassword: c.mustChangePassword } };
+    // The customer app asks for an "app" session (long-lived, renewed silently) so customers stay signed in.
+    return { token: portal.sign(c, req.body?.app === true ? 'app' : 'web'), customer: { name: c.name, phone: c.phone, mustChangePassword: c.mustChangePassword } };
   });
+
+  // ---- New-customer self-registration (email OTP; mobile OTP later behind MOBILE_OTP_ENABLED) ----
+  const otp = o.otp ?? new OtpService(o.bus, createHmac('sha256', o.jwtSecret).update('source-easy-otp-v1').digest('base64url'), otpConfigFromEnv(), emailOtpFromEnv(), smsOtpFromEnv());
+  registerCustomerSignup(app, { db: o.db, bus: o.bus, otp, portal, customers, onRegistered: async (cid, name) => {
+    const ids = o.users.list().filter((u) => u.active && (u.role === 'SUPER_ADMIN' || u.role === 'INDIA_ADMIN')).map((u) => u.id);
+    app.log.info({ customerId: cid, notified: ids.length }, `customer self-registered: ${name.slice(0, 40)}`);
+  } });
 
   // Long-lived rotating refresh tokens (mobile). Format "<id>.<secret>"; only a SHA-256 of the secret is stored.
   // Revoked by sign-out, password reset/role change (token_version), disabling or removing the user.
@@ -750,6 +766,13 @@ export async function buildApp(o: AppOptions) {
   aiSearch.start();
   const trendingDeps = { db: o.db, uploads, perms, mediaSync, readMultipart, secret: o.jwtSecret };
   registerPublicTrendingVideos(app, trendingDeps);
+  // ---- Premium "Find a supplier / Source a product" (Cashfree; off until keys + admin switch) ----
+  const cashfree = o.cashfree ?? new Cashfree(cashfreeConfigFromEnv());
+  const premiumDeps: PremiumDeps = { db: o.db, uploads, perms, secret: o.jwtSecret, cashfree, readMultipart, mediaSync, log: app.log,
+    notify: (cid, t, vars, dedupe) => notifyCustomer(cid, t, vars, dedupe),
+    live: async (id) => { await liveData({ type: 'premium', id, leadId: null, at: Date.now() } as any); } };
+  const premiumPay = paymentsFor(premiumDeps);
+  registerPublicPremium(app, premiumDeps, { registration: () => signupEnabled(otp), markPaid: premiumPay.markPaid });
   registerPublicSupplier(app, supplierAccounts);
 
   app.register(async (api) => {
@@ -767,6 +790,7 @@ export async function buildApp(o: AppOptions) {
     registerStaffCatalog(api, catalogDeps);
     registerAiSearchAdmin(api, aiSearch, (req) => req.user?.role === 'SUPER_ADMIN');
     registerStaffTrendingVideos(api, trendingDeps);
+    registerStaffPremium(api, premiumDeps, premiumPay, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     api.post<{ Body: { dryRun?: boolean | string; confirm?: unknown } }>('/api/catalog/sourcing-drafts/backfill', async (req, reply) => {
       if (req.user!.role !== 'SUPER_ADMIN') throw new Forbidden('Super admin only');
       const dryRun = req.body?.dryRun === true || req.body?.dryRun === 'true';
@@ -2280,7 +2304,7 @@ export async function buildApp(o: AppOptions) {
       await o.bus.del(pwKey);
       const nc = (await portal.setPassword(c.id, nw, false))!;
       await portal.audit({ id: c.id, kind: 'CUSTOMER' }, 'PASSWORD_CHANGED', c.customerId, {});
-      return { token: portal.sign(nc), data: await me2(nc) };
+      return { token: portal.sign(nc, c.session ?? 'web'), data: await me2(nc) };
     });
     const notFound = () => Object.assign(new Error('Not found'), { status: 404 });
     // Ownership: explicitly granted to this customer (portal submission or verified staff share) AND still linked to them. Never from contact matches.
@@ -2410,6 +2434,9 @@ export async function buildApp(o: AppOptions) {
     };
     registerPortalCatalog(api, catalogDeps);
     registerPortalSupport(api, supportDeps);
+    registerPortalPremium(api, premiumDeps, premiumPay, { registration: () => signupEnabled(otp) });
+    /** Customer app: silent renewal of a long-lived app session (same kind; revoked sessions fail in portalAuth). */
+    api.post('/api/portal/me/renew', async (req) => ({ token: portal.sign(req.customer!, req.customer!.session ?? 'web') }));
 
     api.post<{ Params: { qid: string } }>('/api/portal/quotes/:qid/accept', async (req) => {
       const c = req.customer!, q = await ownQuote(c, req.params.qid);

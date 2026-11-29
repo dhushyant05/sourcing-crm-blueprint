@@ -32,6 +32,7 @@ class Session extends ChangeNotifier {
       if (t != null) {
         api.token = t;
         me = await api.me();
+        unawaited(_renew()); // keep the long-lived app session fresh; no re-login while it is valid
       }
     } on PortalError catch (e) {
       if (e.status == 401 || e.status == 403) await _clear();
@@ -42,6 +43,20 @@ class Session extends ChangeNotifier {
       restoring = false;
       notifyListeners();
     }
+  }
+
+  Future<void> _renew() async {
+    try { final before = api.token; await api.renew(); if (api.token != null && api.token != before) await store.write(tokenKey, api.token!); } catch (_) {}
+  }
+
+  /// New customer: email verified by a one-time code, then signed in straight away (persistent app session).
+  Future<void> register(Json body) async {
+    final j = await api.register(body);
+    await store.write(tokenKey, api.token!);
+    me = {...?(j['customer'] as Json?)};
+    try { me = await api.me(); } catch (_) {}
+    notice = null;
+    notifyListeners();
   }
 
   Future<void> signIn(String phone, String password) async {

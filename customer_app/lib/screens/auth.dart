@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../session.dart';
+import 'register.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.session});
@@ -14,8 +15,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _phone = TextEditingController(), _pw = TextEditingController();
   bool _busy = false, _hide = true;
   String? _err;
+  Json? _signup;
+  @override
+  void initState() { super.initState(); widget.session.api.signupStatus().then((s) { if (mounted) setState(() => _signup = s); }).catchError((Object _) {}); }
   Future<void> _go() async {
-    if (_phone.text.trim().isEmpty || _pw.text.isEmpty) return setState(() => _err = 'Enter your mobile number and password');
+    if (_phone.text.trim().isEmpty || _pw.text.isEmpty) return setState(() => _err = 'Enter your mobile number (or email) and password');
     setState(() { _busy = true; _err = null; });
     try {
       await widget.session.signIn(_phone.text, _pw.text);
@@ -37,7 +41,7 @@ class _LoginScreenState extends State<LoginScreen> {
           const Text('Customer app', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: Colors.black54)),
           const SizedBox(height: 24),
           if (widget.session.notice != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(widget.session.notice!, key: const Key('session-notice'), style: const TextStyle(color: Colors.black87))),
-          TextField(key: const Key('login-phone'), controller: _phone, keyboardType: TextInputType.phone, autofillHints: const [AutofillHints.telephoneNumber], decoration: const InputDecoration(labelText: 'Mobile number', border: OutlineInputBorder())),
+          TextField(key: const Key('login-phone'), controller: _phone, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Mobile number or email', border: OutlineInputBorder())),
           const SizedBox(height: 12),
           TextField(key: const Key('login-password'), controller: _pw, obscureText: _hide, autofillHints: const [AutofillHints.password], onSubmitted: (_) => _go(),
               decoration: InputDecoration(labelText: 'Password', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: _hide ? 'Show password' : 'Hide password', icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined), onPressed: () => setState(() => _hide = !_hide)))),
@@ -45,7 +49,10 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 16),
           FilledButton(key: const Key('login-submit'), onPressed: _busy ? null : _go, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), child: Text(_busy ? 'Signing in…' : 'Sign in')),
           const SizedBox(height: 16),
-          const Text('No login yet? Ask for one on the enquiry form at sourceeasy.in, or contact your Source Easy manager.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Colors.black54)),
+          if (_signup?['enabled'] == true) OutlinedButton(key: const Key('login-register'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(session: widget.session, status: _signup!))), child: const Text('New customer? Create an account')),
+          if (_signup?['enabled'] == true) const SizedBox(height: 12),
+          Text(_signup?['enabled'] == true ? 'Existing customer without a login? Contact your Source Easy manager.' : 'No login yet? Ask for one on the enquiry form at sourceeasy.in, or contact your Source Easy manager.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: Colors.black54)),
         ])))))),
       );
 }

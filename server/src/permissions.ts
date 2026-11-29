@@ -40,6 +40,9 @@ export const PERMISSIONS: PermDef[] = [
   { key: 'catalog.banners', group: 'catalog', side: 'ANY' },
   // Trending videos (reels) on the marketplace homepage and customer app.
   { key: 'catalog.videos', group: 'catalog', side: 'ANY' },
+  // Premium "Find a supplier" requests: work the board / set fees, banners and refunds.
+  { key: 'sourcing.premium.work', group: 'sourcing', side: 'ANY' },
+  { key: 'sourcing.premium.manage', group: 'sourcing', side: 'ANY' },
   { key: 'chat.view_own', group: 'chat', side: 'ANY' },
   { key: 'chat.view_team', group: 'chat', side: 'ANY' },
   { key: 'chat.view_all', group: 'chat', side: 'ANY' },
@@ -63,14 +66,14 @@ const CHAT_TEAM = [...CHAT_OWN, 'chat.view_team', 'chat.manage_canned'];
 const INDIA_STAFF = ['quotes.view', 'quotes.customer', 'prices.inr', 'orders.create', 'orders.production', 'orders.payment', 'leads.all', ...CHAT_OWN, 'chat.see_customer_fields'];
 const CHINA_STAFF = ['suppliers.view', 'suppliers.edit', 'quotes.view', 'quotes.create', 'orders.production', 'leads.all', ...CHAT_OWN, 'chat.see_supplier_fields'];
 const ADMIN_EXTRA = ['reports.view', 'staff.manage', 'data.export', 'chat.view_team', 'chat.manage_canned', 'chat.manage_channels'];
-const MARKETPLACE_TEAM = ['catalog.edit', 'catalog.delete', 'catalog.publish', 'catalog.price', 'catalog.videos', 'chat.view_own', 'chat.view_team', 'chat.reference_quotes', 'chat.dm', 'chat.channels', 'chat.see_supplier_fields'];
+const MARKETPLACE_TEAM = ['catalog.edit', 'catalog.delete', 'catalog.publish', 'catalog.price', 'catalog.videos', 'sourcing.premium.work', 'sourcing.premium.manage', 'chat.view_own', 'chat.view_team', 'chat.reference_quotes', 'chat.dm', 'chat.channels', 'chat.see_supplier_fields'];
 const SUPPLIER = ['catalog.edit', 'catalog.delete'];
 const INDIA_CATALOG = ['catalog.edit', 'catalog.price', 'catalog.delete'];
 export const ROLE_DEFAULTS: Record<Role, string[]> = {
-  INDIA_STAFF: [...INDIA_STAFF, ...INDIA_CATALOG],
-  CHINA_STAFF: [...CHINA_STAFF, 'catalog.edit'],
-  INDIA_ADMIN: [...INDIA_STAFF, ...INDIA_CATALOG, 'catalog.publish', ...ADMIN_EXTRA, 'customers.view', 'customers.edit', 'portal.logins.manage', 'greetings.manage'],
-  CHINA_ADMIN: [...CHINA_STAFF, 'catalog.edit', ...ADMIN_EXTRA],
+  INDIA_STAFF: [...INDIA_STAFF, ...INDIA_CATALOG, 'sourcing.premium.work'],
+  CHINA_STAFF: [...CHINA_STAFF, 'catalog.edit', 'sourcing.premium.work'],
+  INDIA_ADMIN: [...INDIA_STAFF, ...INDIA_CATALOG, 'sourcing.premium.work', 'catalog.publish', ...ADMIN_EXTRA, 'customers.view', 'customers.edit', 'portal.logins.manage', 'greetings.manage'],
+  CHINA_ADMIN: [...CHINA_STAFF, 'catalog.edit', 'sourcing.premium.work', ...ADMIN_EXTRA],
   SUPER_ADMIN: [...PERM_KEYS],
   MARKETPLACE_TEAM,
   SUPPLIER,
@@ -86,6 +89,7 @@ export function allowedFor(role: Role, key: string): boolean {
   if (role === 'MARKETPLACE_TEAM') {
     if (d.group === 'catalog' && d.side !== 'CHINA') return true;
     if (d.key === 'chat.see_supplier_fields') return true;
+    if (d.group === 'sourcing') return true;
     return d.group === 'chat' && d.side === 'ANY' && d.key !== 'chat.view_all';
   }
   // Suppliers may only edit/delete their own catalog entries. Selling prices and publish stay with Source Easy.

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Camera, CheckCircle2, ChevronRight, FileText, ImagePlus, LogOut, Package, Plus, RefreshCw, Send, Truck, X } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, ChevronRight, FileText, ImagePlus, LogOut, Package, Plus, RefreshCw, Search, Send, Truck, X } from 'lucide-react';
 import { PortalApi, PortalHttpError, portalToken, type PortalMe, type PortalQuote, type PortalRequest } from './api';
 import { ACCEPT, EXT, MAX_FILES, fmtSize, tooBig } from '../components/EnquiryForm';
 import { NewShipping, ShippingDetail, ShippingList } from './Shipping';
@@ -7,6 +7,8 @@ import { WorkflowTracker } from './Workflow';
 import type { PortalShipping, PortalNotifyPrefs } from './api';
 import { PortalGreeting } from '../greetings/Portal';
 import { SupportWidget } from '../support/SupportWidget';
+import { PremiumDetail, PremiumList, PremiumNew, Register } from './Premium';
+import { signup, type SignupStatus } from '../premium/api';
 
 // Customer portal (English only, mobile-first). Separate login from the staff app; every call goes to /api/portal/*.
 const STAGES: [string, string][] = [['RECEIVED', 'Received'], ['SOURCING', 'Sourcing'], ['QUOTE_READY', 'Quote ready'], ['DECIDED', 'Decided'], ['ORDER', 'Order'], ['SHIPPED', 'Shipped'], ['DELIVERED', 'Delivered']];
@@ -22,9 +24,12 @@ const btn = 'inline-flex min-h-[48px] items-center justify-center gap-2 rounded-
 const primary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 const ghost = `${btn} border border-ink-200 text-ink-700 hover:bg-ink-50`;
 
-type View = { name: 'home' } | { name: 'new' } | { name: 'request'; id: string } | { name: 'newShipping' } | { name: 'shipping'; id: string } | { name: 'alerts' };
+type View = { name: 'premium' } | { name: 'premiumNew' } | { name: 'premiumDetail'; id: string } | { name: 'home' } | { name: 'new' } | { name: 'request'; id: string } | { name: 'newShipping' } | { name: 'shipping'; id: string } | { name: 'alerts' };
 const fromHash = (): View => {
-  const h = location.hash, m = /^#\/r\/([\w-]+)$/.exec(h), s = /^#\/s\/([\w-]+)$/.exec(h);
+  const h = location.hash, m = /^#\/r\/([\w-]+)$/.exec(h), s = /^#\/s\/([\w-]+)$/.exec(h), p = /^#\/premium\/([\w-]+)(\?.*)?$/.exec(h);
+  if (h === '#/premium') return { name: 'premium' };
+  if (h === '#/premium/new') return { name: 'premiumNew' };
+  if (p) return { name: 'premiumDetail', id: p[1] };
   return h === '#/alerts' ? { name: 'alerts' } : h === '#/s/new' ? { name: 'newShipping' } : s ? { name: 'shipping', id: s[1] } : m ? { name: 'request', id: m[1] } : h === '#/new' ? { name: 'new' } : { name: 'home' };
 };
 
@@ -32,10 +37,12 @@ function Brand() { return <a href="/" className="flex items-center gap-2"><img s
 
 function Login({ api, onIn }: { api: PortalApi; onIn: (mustChange: boolean) => void }) {
   const [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [reg, setReg] = useState<SignupStatus | null>(null), [regMode, setRegMode] = useState(() => new URLSearchParams(location.search).get('register') === '1');
+  useEffect(() => { signup.status().then(setReg).catch(() => undefined); }, []);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const fd = new FormData(e.currentTarget); setErr(null); setBusy(true);
     try { const r = await api.login(String(fd.get('phone') ?? ''), String(fd.get('password') ?? '')); onIn(r.customer.mustChangePassword); }
-    catch (x) { setErr(x instanceof PortalHttpError && x.status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : 'Wrong mobile number or password.'); }
+    catch (x) { setErr(x instanceof PortalHttpError && x.status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : 'Wrong mobile number, email or password.'); }
     finally { setBusy(false); }
   };
   // Split layout mirrors the staff /app login: left panel describes the portal; right holds phone/password + APK.
@@ -67,17 +74,20 @@ function Login({ api, onIn }: { api: PortalApi; onIn: (mustChange: boolean) => v
             <p className="text-sm font-semibold text-ink-900">Customer portal</p>
             <p className="mt-1 text-xs leading-relaxed text-ink-600">Raise sourcing and shipping requests, review quote PDFs, track the timeline, and see order value and payment status.</p>
           </div>
+{regMode && reg?.enabled ? <Register status={reg} onDone={() => onIn(false)} onCancel={() => setRegMode(false)} /> : <>
           <h1 className="text-2xl font-semibold text-ink-900">Sign in</h1>
-          <p className="mb-6 mt-1 text-sm text-ink-500">Use the mobile number and password Source Easy sent you.</p>
+          <p className="mb-6 mt-1 text-sm text-ink-500">Use your mobile number (or registered email) and password.</p>
           <form onSubmit={submit} className="space-y-4" data-testid="portal-login">
-            <div><label htmlFor="p-phone" className="mb-1 block text-xs font-medium text-ink-600">Mobile number</label>
-              <input id="p-phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" required placeholder="98765 43210" className={field} /></div>
+            <div><label htmlFor="p-phone" className="mb-1 block text-xs font-medium text-ink-600">Mobile number or email</label>
+              <input id="p-phone" name="phone" type="text" autoComplete="username" required placeholder="98765 43210" className={field} /></div>
             <div><label htmlFor="p-pw" className="mb-1 block text-xs font-medium text-ink-600">Password</label>
               <input id="p-pw" name="password" type="password" autoComplete="current-password" required className={field} /></div>
             {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
             <button disabled={busy} className={`${primary} w-full`}>{busy ? 'Signing in…' : 'Sign in'}</button>
           </form>
-          <p className="mt-6 text-sm text-ink-500">No login yet? Tick “Request a customer portal login” when you send an enquiry on <a className="text-brand-600 underline" href="/#contact">our website</a>. Forgot your password? Contact Source Easy and we will reset it.</p>
+          {reg?.enabled && <p className="mt-6 text-sm text-ink-500">New customer? <button type="button" className="font-medium text-brand-600 underline" onClick={() => setRegMode(true)} data-testid="portal-register-link">Create an account</button></p>}
+          <p className="mt-6 text-sm text-ink-500">{reg?.enabled ? 'Existing customer without a login?' : 'No login yet?'} Tick “Request a customer portal login” when you send an enquiry on <a className="text-brand-600 underline" href="/#contact">our website</a>. Forgot your password? Contact Source Easy and we will reset it.</p>
+</>}
           <div className="mt-6 rounded-xl border border-ink-100 p-4"><a href="/download/source-easy-customer.apk" download data-testid="portal-customer-apk" className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-brand-600 px-4 font-medium text-brand-700 hover:bg-brand-50">Customer Android App (APK)</a><p className="mt-2 text-xs text-ink-500">Direct download from sourceeasy.in (not on Google Play). Android may ask you to allow installs from your browser.</p></div>
         </div>
       </div>
@@ -127,7 +137,8 @@ function Home({ list, ships, go }: { list: PortalRequest[] | null; ships: Portal
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-ink-900">My requests</h1>
         <div className="flex flex-wrap gap-2"><button onClick={() => go('#/new')} className={primary} data-testid="portal-new"><Plus size={18} />Sourcing</button>
-          <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><Truck size={18} />Shipping</button></div>
+          <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><Truck size={18} />Shipping</button>
+          <button onClick={() => go('#/premium')} className={ghost} data-testid="portal-premium"><Search size={18} />Find a supplier</button></div>
       </div>
       {(fqWaiting > 0 || info > 0) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-shipping-waiting">{[fqWaiting && `${fqWaiting} freight quote${fqWaiting > 1 ? 's' : ''} waiting for your decision`, info && `${info} shipping request${info > 1 ? 's need' : ' needs'} more information`].filter(Boolean).join(' · ')}.</div>}
       {waiting.length > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-waiting">{waiting.length === 1 ? 'A quote is waiting for your decision.' : `${waiting.length} quotes are waiting for your decision.`}</div>}
@@ -292,7 +303,10 @@ export function Portal() {
     void loop(); return () => { stop = true; ctl.abort(); };
   }, [ready, api, refresh]);
   const go = (h: string) => { location.hash = h; };
-  if (!signedIn) return <Login api={api} onIn={() => { setSignedIn(true); }} />;
+  // ?next=premium (from the public "Find a supplier" page) lands on the request form after sign-in.
+  const afterLogin = () => { const q = new URLSearchParams(location.search); if (q.get('next') === 'premium') { history.replaceState(null, '', '/portal#/premium/new'); setView(fromHash()); } else if (q.has('register')) history.replaceState(null, '', '/portal' + location.hash); };
+  useEffect(() => { if (signedIn && new URLSearchParams(location.search).get('next') === 'premium') afterLogin(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!signedIn) return <Login api={api} onIn={() => { setSignedIn(true); afterLogin(); }} />;
   if (!me) return <p className="p-8 text-sm text-ink-400">Loading…</p>;
   if (me.mustChangePassword || pw) return <ChangePassword api={api} forced={me.mustChangePassword} onDone={() => { setPw(false); void api.me().then(setMe); setFlash('Password saved.'); }} onCancel={me.mustChangePassword ? undefined : () => setPw(false)} />;
   return (
@@ -312,6 +326,9 @@ export function Portal() {
         {view.name === 'newShipping' && <NewShipping api={api} cancel={() => go('#/')} done={(r) => { setFlash(`Shipping request ${r.reference} sent. Our team will review it.`); void refresh(); go(`#/s/${r.id}`); }} />}
         {view.name === 'shipping' && <ShippingDetail api={api} id={view.id} reasons={reasons} back={() => go('#/')} />}
         {view.name === 'new' && <NewRequest api={api} cancel={() => go('#/')} done={(r) => { setFlash(`Request ${r.reference} sent. Our team will get back to you.`); void refresh(); go(`#/r/${r.id}`); }} />}
+        {view.name === 'premium' && <PremiumList go={go} />}
+        {view.name === 'premiumNew' && <PremiumNew go={go} />}
+        {view.name === 'premiumDetail' && <PremiumDetail id={view.id} go={go} />}
         {view.name === 'request' && <Detail api={api} id={view.id} reasons={reasons} back={() => go('#/')} />}
       </main>
       <SupportWidget mode="portal" />

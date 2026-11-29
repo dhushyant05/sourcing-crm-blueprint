@@ -26,7 +26,8 @@
     "banners": "横幅",
     "applications": "供应商申请",
     "chat": "聊天",
-    "videos": "热门视频"
+    "videos": "热门视频",
+    "premium": "付费寻源"
   },
   "header": {
     "search": "按参考编号、线索、产品搜索…",
@@ -314,7 +315,8 @@
       "how": "Source Easy 如何运作",
       "services": "服务",
       "categories": "品类",
-      "contact": "联系我们"
+      "contact": "联系我们",
+      "findSupplier": "寻找供应商"
     },
     "hero": {
       "badge": "中国及全球采购服务",
@@ -955,7 +957,8 @@
       "admin": "管理",
       "customers": "客户",
       "catalog": "产品目录",
-      "chat": "聊天"
+      "chat": "聊天",
+      "sourcing": "付费寻源"
     },
     "k": {
       "suppliers.view": "查看供应商列表",
@@ -995,7 +998,9 @@
       "chat.manage_channels": "管理频道",
       "chat.see_customer_fields": "在聊天中查看客户字段",
       "chat.see_supplier_fields": "在聊天中查看供应商字段",
-      "catalog.videos": "管理热门视频（短视频）"
+      "catalog.videos": "管理热门视频（短视频）",
+      "sourcing.premium.work": "处理付费“寻找供应商”请求",
+      "sourcing.premium.manage": "管理付费寻源费用、横幅和退款"
     }
   },
   "del": {

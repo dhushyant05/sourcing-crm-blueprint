@@ -63,6 +63,37 @@ services:
       AI_SEARCH_CACHE_TTL_SEC: ${AI_SEARCH_CACHE_TTL_SEC:-}
       AI_SEARCH_INDEX_INTERVAL_SEC: ${AI_SEARCH_INDEX_INTERVAL_SEC:-}
       AI_SEARCH_MIN_SIMILARITY: ${AI_SEARCH_MIN_SIMILARITY:-}
+      # Premium "Find a supplier" payments (Cashfree). Feature stays "coming soon" until these are set in .env.
+      CASHFREE_ENV: ${CASHFREE_ENV:-sandbox}
+      CASHFREE_APP_ID: ${CASHFREE_APP_ID:-}
+      CASHFREE_SECRET_KEY: ${CASHFREE_SECRET_KEY:-}
+      CASHFREE_WEBHOOK_SECRET: ${CASHFREE_WEBHOOK_SECRET:-}
+      CASHFREE_API_VERSION: ${CASHFREE_API_VERSION:-2025-01-01}
+      # New-customer registration (email one-time code). OFF until an email provider is configured.
+      OTP_EMAIL_PROVIDER: ${OTP_EMAIL_PROVIDER:-}
+      OTP_ORGANIZATION: ${OTP_ORGANIZATION:-Source Easy}
+      OTP_SIZE: ${OTP_SIZE:-6}
+      OTP_VALIDITY_PERIOD_MINUTES: ${OTP_VALIDITY_PERIOD_MINUTES:-5}
+      OTP_RESEND_COOLDOWN_SECONDS: ${OTP_RESEND_COOLDOWN_SECONDS:-30}
+      OTP_PER_IP_PER_HOUR: ${OTP_PER_IP_PER_HOUR:-20}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      NOTIFY_EMAIL_API_URL: ${NOTIFY_EMAIL_API_URL:-}
+      NOTIFY_EMAIL_API_KEY: ${NOTIFY_EMAIL_API_KEY:-}
+      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-}
+      # Mobile OTP comes later: hidden while MOBILE_OTP_ENABLED=false.
+      MOBILE_OTP_ENABLED: ${MOBILE_OTP_ENABLED:-false}
+      OTP_SMS_PROVIDER: ${OTP_SMS_PROVIDER:-}
+      OTP_SMS_API_KEY: ${OTP_SMS_API_KEY:-}
+      OTP_SMS_TEMPLATE_ID: ${OTP_SMS_TEMPLATE_ID:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM: ${TWILIO_FROM:-}
+      # Customer app stays signed in (long-lived app session, renewed on every start).
+      PORTAL_APP_TTL: ${PORTAL_APP_TTL:-180d}
     volumes:
       - api-data:/data   # uploads (+ the retired users.db, kept read-only as an archive)
     mem_limit: 384m

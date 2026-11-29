@@ -1,0 +1,57 @@
+/** Premium "Find a supplier" + new-customer registration clients (public + portal realm). */
+import { portalToken } from '../portal/api';
+
+export interface PremiumBanner { id: string; title: string; link: string | null; imageUrl: string; mobileUrl: string | null }
+export interface PremiumInfo {
+  enabled: boolean; comingSoon: boolean; paymentMode: 'sandbox' | 'production' | null; pitch: string | null; registration: boolean; banners: PremiumBanner[];
+  fee: { currency: 'INR'; from: number; sourcingFee: number; expressSurcharge: number; gstPct: number; categories: string[] } | null;
+}
+export interface PremiumPrice { versionId: number; currency: 'INR'; libraryFee: number; sourcingFee: number; express: number; amount: number; gstPct: number; gst: number; total: number; category: string | null; urgency: 'STANDARD' | 'EXPRESS' }
+export interface SupplierResult { source: 'LIBRARY' | 'NEW'; supplierId?: string | null; name: string; contact: string | null; phone: string | null; email: string | null; wechat: string | null; website: string | null; city: string | null; address: string | null; products: string | null; notes: string | null }
+export interface PremiumRequest {
+  id: string; reference: string; product: string; category: string | null; urgency: string; status: string; statusLabel: string; price: PremiumPrice;
+  topup: { amount: number; gst: number; total: number; status: 'DUE' | 'PAID' | 'WAIVED' } | null; createdAt: string; updatedAt: string; paid: boolean;
+  canPay: boolean; canPayTopup: boolean; canCancel: boolean; result: SupplierResult | null; sharedAt: string | null;
+  description?: string | null; specs?: string | null; targetPrice?: { amount: number; currency: string } | null; quantity?: string | null; destination?: string | null; deadline?: string | null;
+  contactEmail?: string | null; contactPhone?: string | null; files?: { id: string; name: string; mime: string; size: number }[];
+  payments?: { purpose: string; status: string; total: number; paidAt: string | null; createdAt: string }[]; timeline?: { at: string; kind: string; text: string }[];
+}
+export interface SignupStatus { enabled: boolean; email: boolean; mobile: boolean; codeLength: number; validityMinutes: number; resendSeconds: number }
+export class ApiError extends Error { status: number; code?: string; constructor(m: string, s: number, c?: string) { super(m); this.status = s; this.code = c; } }
+
+async function req<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
+  const t = auth ? portalToken.get() : null, fd = body instanceof FormData;
+  const r = await fetch(path, { method, cache: 'no-store', headers: { ...(t ? { authorization: `Bearer ${t}` } : {}), ...(body !== undefined && !fd ? { 'content-type': 'application/json' } : {}) },
+    body: body === undefined ? undefined : fd ? (body as FormData) : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ApiError(j.error ?? `Something went wrong (${r.status})`, r.status, j.code);
+  return j as T;
+}
+
+export const premiumPublic = { info: () => req<{ data: PremiumInfo }>('GET', '/api/public/premium').then((r) => r.data) };
+export const signup = {
+  status: () => req<{ data: SignupStatus }>('GET', '/api/portal/auth/register/status').then((r) => r.data),
+  generate: (email: string) => req<{ message: string; resendInSec: number; expiresInSec: number }>('POST', '/api/portal/auth/register/otp/generate', { channel: 'email', email }),
+  verify: (email: string, otp: string) => req<{ message: string; ticket: string }>('POST', '/api/portal/auth/register/otp/verify', { channel: 'email', email, otp }),
+  register: async (b: { name: string; company: string; city: string; email: string; phone: string; password: string; emailTicket: string }) => {
+    const r = await req<{ token: string; customer: { name: string } }>('POST', '/api/portal/auth/register', b); portalToken.set(r.token); return r;
+  },
+};
+export const premiumPortal = {
+  home: () => req<{ data: { info: PremiumInfo; requests: PremiumRequest[]; contact: { email: string | null; phone: string } } }>('GET', '/api/portal/premium', undefined, true).then((r) => r.data),
+  quote: (category: string, urgency: string) => req<{ data: PremiumPrice & { topUpIfNewSourcing: { amount: number; gst: number; total: number } } }>('POST', '/api/portal/premium/quote', { category, urgency }, true).then((r) => r.data),
+  create: (fd: FormData) => req<{ data: PremiumRequest }>('POST', '/api/portal/premium/requests', fd, true).then((r) => r.data),
+  get: (id: string) => req<{ data: PremiumRequest }>('GET', `/api/portal/premium/requests/${encodeURIComponent(id)}`, undefined, true).then((r) => r.data),
+  pay: (id: string, purpose: 'INITIAL' | 'TOPUP') => req<{ data: { orderId: string; paymentSessionId: string; mode: 'sandbox' | 'production'; total: number } }>('POST', `/api/portal/premium/requests/${encodeURIComponent(id)}/pay`, { purpose }, true).then((r) => r.data),
+  verify: (orderId: string) => req<{ data: { paymentStatus: string; request: PremiumRequest } }>('POST', `/api/portal/premium/payments/${encodeURIComponent(orderId)}/verify`, undefined, true).then((r) => r.data),
+  cancel: (id: string) => req<{ data: PremiumRequest }>('POST', `/api/portal/premium/requests/${encodeURIComponent(id)}/cancel`, undefined, true).then((r) => r.data),
+};
+
+/** Cashfree JS checkout (v3). Loads the SDK on demand and redirects to the hosted payment page; we verify on return. */
+export async function cashfreeCheckout(paymentSessionId: string, mode: 'sandbox' | 'production') {
+  const w = window as any;
+  if (!w.Cashfree) await new Promise<void>((ok, bad) => { const s = document.createElement('script'); s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'; s.onload = () => ok(); s.onerror = () => bad(new Error('Could not load the payment page. Check your connection and try again.')); document.head.appendChild(s); });
+  const cf = w.Cashfree({ mode });
+  return cf.checkout({ paymentSessionId, redirectTarget: '_self' });
+}
+export const inr = (n: number | null | undefined) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
