@@ -58,7 +58,7 @@ class PortalApi {
   }
 
   Uri _pub(String path, [Map<String, String>? q]) {
-    if (!path.startsWith('/api/public/catalog/') && path != '/api/public/trending-videos' && !path.startsWith('/api/search/ai')) throw ArgumentError('Only public catalog paths are allowed');
+    if (!path.startsWith('/api/public/catalog/') && path != '/api/public/trending-videos' && !path.startsWith('/api/search/ai') && path != '/api/public/premium') throw ArgumentError('Only public catalog paths are allowed');
     return base.replace(path: path, queryParameters: q);
   }
 
@@ -159,8 +159,9 @@ class PortalApi {
     return r.bodyBytes;
   }
 
+  /// `app: true` asks for the long-lived app session (renewed silently on start), so customers stay signed in.
   Future<Json> login(String phone, String password) async {
-    final r = await _client.post(_u('/api/portal/auth/login'), headers: {'content-type': 'application/json'}, body: jsonEncode({'phone': phone, 'password': password})).timeout(const Duration(seconds: 30));
+    final r = await _client.post(_u('/api/portal/auth/login'), headers: {'content-type': 'application/json'}, body: jsonEncode({'phone': phone, 'password': password, 'app': true})).timeout(const Duration(seconds: 30));
     if (r.statusCode != 200) {
       String msg = 'Sign-in failed';
       try { msg = (jsonDecode(r.body) as Map)['error'] as String? ?? msg; } catch (_) {}
@@ -170,6 +171,34 @@ class PortalApi {
     token = j['token'] as String?;
     return j;
   }
+
+  /// Swaps the current token for a fresh one (same session kind). Revoked sessions get 401 and sign out.
+  Future<void> renew() async { final j = await call('POST', '/api/portal/me/renew'); token = j['token'] as String? ?? token; }
+
+  // ---- New-customer registration (email one-time code; mobile collected, verified later) ----
+  Future<Json> _anon(String path, Json body) async {
+    final r = await _client.post(_u(path), headers: {'content-type': 'application/json', 'accept': 'application/json'}, body: jsonEncode(body)).timeout(const Duration(seconds: 30));
+    return _handle(r);
+  }
+  Future<Json> signupStatus() async {
+    final r = await _client.get(_u('/api/portal/auth/register/status'), headers: {'accept': 'application/json'}).timeout(const Duration(seconds: 30));
+    return (await _handle(r))['data'] as Json;
+  }
+  Future<Json> signupSendCode(String email) => _anon('/api/portal/auth/register/otp/generate', {'channel': 'email', 'email': email});
+  Future<String> signupVerify(String email, String otp) async => (await _anon('/api/portal/auth/register/otp/verify', {'channel': 'email', 'email': email, 'otp': otp}))['ticket'] as String;
+  Future<Json> register(Json body) async { final j = await _anon('/api/portal/auth/register', {...body, 'app': true}); token = j['token'] as String?; return j; }
+
+  // ---- Premium "Find a supplier" ----
+  Future<Json> premiumPublic() async => (await _public('GET', '/api/public/premium'))['data'] as Json;
+  Future<Json> premiumHome() async => (await call('GET', '/api/portal/premium'))['data'] as Json;
+  Future<Json> premiumQuote(String category, String urgency) => _data('POST', '/api/portal/premium/quote', {'category': category, 'urgency': urgency});
+  Future<Json> premiumCreate(Map<String, String> fields, List<UploadFile> files) async => (await multipart('/api/portal/premium/requests', fields, files))['data'] as Json;
+  Future<Json> premiumGet(String id) => _data('GET', '/api/portal/premium/requests/${_e(id)}');
+  Future<Json> premiumPay(String id, String purpose) => _data('POST', '/api/portal/premium/requests/${_e(id)}/pay', {'purpose': purpose});
+  Future<Json> premiumVerify(String orderId) => _data('POST', '/api/portal/premium/payments/${_e(orderId)}/verify', {});
+  Future<Json> premiumCancel(String id) => _data('POST', '/api/portal/premium/requests/${_e(id)}/cancel', {});
+  /// Web checkout hand-off opened in the phone's browser (Cashfree hosted payment); amounts are fixed server-side.
+  Uri premiumCheckoutUrl(String paymentSessionId, String mode) => base.replace(path: '/pay/premium/checkout', queryParameters: {'s': paymentSessionId, 'm': mode == 'production' ? 'production' : 'sandbox'});
 
   Future<Json> me() async => (await call('GET', '/api/portal/me'))['data'] as Json;
   Future<Json> changePassword(String current, String next) async {

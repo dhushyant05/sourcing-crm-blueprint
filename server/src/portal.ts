@@ -14,7 +14,7 @@ import { phoneKey } from './customers.js';
 
 export interface CustomerUser {
   id: string; customerId: string; phone: string; phoneKey: string; name: string; email: string | null; active: boolean;
-  mustChangePassword: boolean; tokenVersion: number; lastLoginAt: string | null; issuedBy: string | null; createdAt: string; updatedAt: string;
+  mustChangePassword: boolean; tokenVersion: number; session?: 'web' | 'app'; lastLoginAt: string | null; issuedBy: string | null; createdAt: string; updatedAt: string;
 }
 export interface LoginRequest {
   id: string; leadId: string | null; name: string; phone: string; email: string | null; company: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -34,16 +34,21 @@ export const tempPassword = () => { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJK
 
 export class PortalStore {
   readonly key: string;
-  constructor(private db: Db, staffSecret: string, private ttl = '12h') {
+  constructor(private db: Db, staffSecret: string, private ttl = '12h', private appTtl = process.env.PORTAL_APP_TTL || '180d') {
     this.key = createHmac('sha256', staffSecret).update('source-easy-customer-portal-v1').digest('base64url');
   }
   // ---- tokens ----
-  sign(u: CustomerUser) { return jwt.sign({ sub: u.id, cid: u.customerId, v: u.tokenVersion }, this.key, { expiresIn: this.ttl as any, audience: 'portal', issuer: 'source-easy' }); }
-  async verifyToken(token: string): Promise<CustomerUser | null> {
+  /**
+   * `web` sessions last PORTAL_TTL (12h). `app` sessions (customer Android app) last PORTAL_APP_TTL (default 180 days) and
+   * are renewed silently by the app, so customers stay signed in after their first login. Both die immediately on
+   * sign-out, password change/reset or a disabled login (token_version).
+   */
+  sign(u: CustomerUser, kind: 'web' | 'app' = 'web') { return jwt.sign({ sub: u.id, cid: u.customerId, v: u.tokenVersion, ...(kind === 'app' ? { k: 'app' } : {}) }, this.key, { expiresIn: (kind === 'app' ? this.appTtl : this.ttl) as any, audience: 'portal', issuer: 'source-easy' }); }
+  async verifyToken(token: string): Promise<(CustomerUser & { session: 'web' | 'app' }) | null> {
     try {
-      const p = jwt.verify(token, this.key, { audience: 'portal', issuer: 'source-easy' }) as { sub: string; cid: string; v: number };
+      const p = jwt.verify(token, this.key, { audience: 'portal', issuer: 'source-easy' }) as { sub: string; cid: string; v: number; k?: string };
       const u = await this.byId(p.sub);
-      return u && u.active && u.tokenVersion === p.v && u.customerId === p.cid ? u : null;
+      return u && u.active && u.tokenVersion === p.v && u.customerId === p.cid ? { ...u, session: p.k === 'app' ? 'app' : 'web' } : null;
     } catch { return null; }
   }
   // ---- users ----
@@ -59,8 +64,10 @@ export class PortalStore {
       id, customerId, b.phone.trim().slice(0, 40), k, (b.name || b.phone).trim().slice(0, 120), b.email?.trim().slice(0, 160) || null, await bcrypt.hash(password, 12), by);
     return (await this.byId(id))!;
   }
+  /** Only a VERIFIED email (self-registered with an email OTP) can be used as a login ID; otherwise the mobile number. */
+  async byVerifiedEmail(email: string) { const r = await this.db.get('SELECT * FROM customer_users WHERE lower(email) = ? AND email_verified_at IS NOT NULL', email.trim().toLowerCase()); return r ? cu(r) : null; }
   async verify(phone: string, password: string): Promise<CustomerUser | null> {
-    const u = await this.byPhone(phone);
+    const u = phone.includes('@') ? await this.byVerifiedEmail(phone) : await this.byPhone(phone);
     const r = u ? await this.db.get('SELECT password_hash FROM customer_users WHERE id = ?', u.id) : null;
     const ok = await bcrypt.compare(password, r?.password_hash ?? DUMMY);
     if (!u || !ok || !u.active) return null;

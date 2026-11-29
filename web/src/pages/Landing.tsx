@@ -27,6 +27,7 @@ export function Landing() {
           </a>
           <nav className="ml-8 hidden gap-6 text-sm text-white/70 lg:flex">
             {(['how', 'services', 'categories', 'contact'] as const).map((k) => <a key={k} href={`#${k}`} className="transition hover:text-white">{l(`nav.${k}`)}</a>)}
+            <a href="/find-supplier" data-testid="landing-find-supplier" className="font-semibold text-warm-300 transition hover:text-white">{l('nav.findSupplier')}</a>
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
             <LanguageSwitch className="shrink-0" />
@@ -38,7 +39,7 @@ export function Landing() {
 
       <section className="relative overflow-hidden bg-ink-950 pb-24 pt-32 text-white sm:pb-32 sm:pt-40">
         <div className="pointer-events-none absolute -left-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-brand-600/40 blur-3xl animate-[pulse_8s_ease-in-out_infinite]" />
-        <div className="pointer-events-none absolute -right-32 top-20 h-[28rem] w-[28rem] rounded-full bg-accent-500/25 blur-3xl animate-[pulse_10s_ease-in-out_infinite]" />
+        <div className="pointer-events-none absolute -right-32 top-20 h-[28rem] w-[28rem] rounded-full bg-emerald-500/25 blur-3xl animate-[pulse_10s_ease-in-out_infinite]" />
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.04)_1px,transparent_1px)] bg-[size:48px_48px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
         <PublicGreeting />
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6 animate-fade-in">

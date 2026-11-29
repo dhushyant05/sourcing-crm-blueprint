@@ -1,0 +1,282 @@
+import { describe, expect, it } from 'vitest';
+import { setup, PW } from './portal-helpers.js';
+import { MemoryBus } from '../src/bus.js';
+import { OtpService, otpConfigFromEnv, otpEmail, emailOtpFromEnv, smsOtpFromEnv, type OtpSender } from '../src/otp.js';
+import { Cashfree, cashfreeConfigFromEnv, signCashfree, verifyCashfreeSignature } from '../src/cashfree.js';
+import { priceFor, topUpFor, cleanFeeInput, type FeeVersion } from '../src/premium-sourcing.js';
+
+const SECRET = 'cf_test_secret_key_123';
+/** Captures codes instead of sending them. */
+function captureSender(): OtpSender & { last: Map<string, string> } {
+  const last = new Map<string, string>();
+  return { enabled: true, name: 'test', last, async send(to, code) { last.set(to, code); } };
+}
+function otpWith(opts: { now?: () => number; mobile?: boolean } = {}) {
+  const email = captureSender(), sms = captureSender();
+  const cfg = { ...otpConfigFromEnv({}), mobileEnabled: !!opts.mobile };
+  return { svc: new OtpService(new MemoryBus(), 'otp-secret', cfg, email, opts.mobile ? sms : { ...sms, enabled: false }, opts.now), email, sms, bus: undefined };
+}
+
+/** In-memory Cashfree sandbox: POST /orders, GET /orders/:id, GET /orders/:id/payments, POST refunds. */
+function fakeCashfree() {
+  const orders = new Map<string, { order_id: string; order_amount: number; order_currency: string; order_status: string }>();
+  const calls: { method: string; url: string; headers: any; body: any }[] = [];
+  const http = (async (url: string, init: any = {}) => {
+    const body = init.body ? JSON.parse(init.body) : null; calls.push({ method: init.method ?? 'GET', url, headers: init.headers, body });
+    const m = /\/pg\/orders(?:\/([^/]+))?(\/payments|\/refunds)?$/.exec(url)!;
+    const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status, headers: { 'content-type': 'application/json' } });
+    if (init.method === 'POST' && !m[1]) { const o = { order_id: body.order_id, order_amount: body.order_amount, order_currency: 'INR', order_status: 'ACTIVE' }; orders.set(o.order_id, o); return json({ ...o, cf_order_id: 991, payment_session_id: `session_${o.order_id}` }); }
+    const o = orders.get(decodeURIComponent(m[1])); if (!o) return json({ code: 'order_not_found' }, 404);
+    if (m[2] === '/payments') return json(o.order_status === 'PAID' ? [{ cf_payment_id: 555, payment_status: 'SUCCESS', payment_amount: o.order_amount }] : []);
+    if (m[2] === '/refunds') return json({ refund_id: body.refund_id, cf_refund_id: 77, refund_status: 'PENDING', refund_amount: body.refund_amount });
+    return json({ ...o, cf_order_id: 991 });
+  }) as unknown as typeof fetch;
+  const cf = new Cashfree({ ...cashfreeConfigFromEnv({ CASHFREE_APP_ID: 'TEST_APP', CASHFREE_SECRET_KEY: SECRET, CASHFREE_ENV: 'sandbox' }) }, http);
+  return { cf, orders, calls, pay: (id: string, amount?: number) => { const o = orders.get(id)!; o.order_status = 'PAID'; if (amount != null) o.order_amount = amount; } };
+}
+
+const FEE: FeeVersion = { id: 1, enabled: true, currency: 'INR', libraryFee: 999, sourcingFee: 2999, expressSurcharge: 500, gstPct: 18, categoryRules: [{ category: 'Machinery', libraryFee: 1999, sourcingFee: null }], pitch: null, createdBy: null, createdAt: '' };
+
+describe('fee calculation', () => {
+  it('uses base fees, category rules, express surcharge and GST; top-up is the sourcing difference', () => {
+    const p = priceFor(FEE, 'Kitchen', 'STANDARD');
+    expect(p).toMatchObject({ libraryFee: 999, sourcingFee: 2999, express: 0, amount: 999, gst: 179.82, total: 1178.82 });
+    const m = priceFor(FEE, 'machinery', 'EXPRESS');
+    expect(m).toMatchObject({ libraryFee: 1999, sourcingFee: 2999, express: 500, amount: 2499, gst: 449.82, total: 2948.82, category: 'machinery' });
+    expect(topUpFor(p)).toEqual({ amount: 2000, gst: 360, total: 2360 });
+    expect(topUpFor(priceFor({ ...FEE, sourcingFee: 500 }, null, 'STANDARD')).total).toBe(0); // sourcing never cheaper than library
+  });
+  it('validates admin input', () => {
+    expect(() => cleanFeeInput({ libraryFee: -1, sourcingFee: 1, expressSurcharge: 0, gstPct: 18 })).toThrow();
+    expect(() => cleanFeeInput({ libraryFee: 0, sourcingFee: 0, expressSurcharge: 0, gstPct: 18, enabled: true })).toThrow(/above/);
+    expect(() => cleanFeeInput({ libraryFee: 1, sourcingFee: 1, expressSurcharge: 0, gstPct: 40 })).toThrow(/GST/);
+  });
+});
+
+describe('registration OTP (ported from sauravhathi/otp-service)', () => {
+  it('6-digit numeric codes, stored only as a hash, verify once, then the code is gone', async () => {
+    const { svc, email } = otpWith();
+    await svc.generate('register', 'email', 'New@Buyer.in', '1.1.1.1');
+    const code = email.last.get('new@buyer.in')!;
+    expect(code).toMatch(/^\d{6}$/);
+    const raw = await (svc as any).bus.get('se:otp:code:register:email:new@buyer.in');
+    expect(raw).not.toContain(code);
+    await expect(svc.verify('register', 'email', 'new@buyer.in', '000000' === code ? '111111' : '000000')).rejects.toThrow('Invalid OTP');
+    const ok = await svc.verify('register', 'email', 'new@buyer.in', code);
+    expect(svc.checkTicket('register', 'email', ok.ticket)).toBe('new@buyer.in');
+    expect(svc.checkTicket('register', 'sms', ok.ticket)).toBeNull();
+    expect(svc.checkTicket('login', 'email', ok.ticket)).toBeNull();
+    await expect(svc.verify('register', 'email', 'new@buyer.in', code)).rejects.toThrow('Invalid OTP'); // deleted after success
+  });
+  it('resend cooldown, max 3 generates per window, 5 wrong guesses burn the code, codes expire', async () => {
+    let t = 1_000_000; const { svc, email } = otpWith({ now: () => t });
+    (svc as any).cfg.cooldownSec = 0;
+    for (let i = 0; i < 3; i++) await svc.generate('register', 'email', 'a@b.in', '2.2.2.2');
+    await expect(svc.generate('register', 'email', 'a@b.in', '2.2.2.2')).rejects.toThrow('Maximum attempts reached');
+    const { svc: s2, email: e2 } = otpWith({ now: () => t });
+    await s2.generate('register', 'email', 'c@d.in', '3.3.3.3');
+    await expect(s2.generate('register', 'email', 'c@d.in', '3.3.3.3')).rejects.toThrow(/wait 30 seconds/);
+    for (let i = 0; i < 4; i++) await expect(s2.verify('register', 'email', 'c@d.in', '999999' === e2.last.get('c@d.in') ? '888888' : '999999')).rejects.toThrow('Invalid OTP');
+    await expect(s2.verify('register', 'email', 'c@d.in', '999999' === e2.last.get('c@d.in') ? '888888' : '999999')).rejects.toThrow(/Too many wrong/);
+    await expect(s2.verify('register', 'email', 'c@d.in', e2.last.get('c@d.in'))).rejects.toThrow('Invalid OTP');
+    const { svc: s3, email: e3 } = otpWith({ now: () => t });
+    await s3.generate('register', 'email', 'e@f.in', '4.4.4.4');
+    t += 6 * 60_000;
+    await expect(s3.verify('register', 'email', 'e@f.in', e3.last.get('e@f.in'))).rejects.toThrow('Invalid OTP');
+    void email;
+  });
+  it('email template keeps the otp-service layout; providers stay off unless configured; mobile OTP needs MOBILE_OTP_ENABLED', () => {
+    const m = otpEmail('123456', 'Source Easy', 5);
+    expect(m.html).toContain('Your One-Time Password (OTP) is:'); expect(m.html).toContain('123456'); expect(m.text).toContain('5 minutes');
+    expect(emailOtpFromEnv({}).enabled).toBe(false);
+    expect(emailOtpFromEnv({ OTP_EMAIL_PROVIDER: 'smtp', SMTP_HOST: 'smtp.gmail.com' }).enabled).toBe(false);
+    expect(emailOtpFromEnv({ OTP_EMAIL_PROVIDER: 'smtp', SMTP_HOST: 'smtp.gmail.com', SMTP_USER: 'u@gmail.com', SMTP_PASS: 'x' }).enabled).toBe(true);
+    expect(emailOtpFromEnv({ OTP_EMAIL_PROVIDER: 'console', NODE_ENV: 'production' }).enabled).toBe(false);
+    expect(smsOtpFromEnv({ OTP_SMS_PROVIDER: 'msg91', OTP_SMS_API_KEY: 'k', OTP_SMS_TEMPLATE_ID: 't' }).enabled).toBe(false);
+    expect(smsOtpFromEnv({ MOBILE_OTP_ENABLED: 'true', OTP_SMS_PROVIDER: 'msg91', OTP_SMS_API_KEY: 'k', OTP_SMS_TEMPLATE_ID: 't' }).enabled).toBe(true);
+  });
+});
+
+describe('new-customer self-registration', () => {
+  it('is hidden when no email provider is configured (existing login flow unchanged)', async () => {
+    const e = await setup();
+    expect((await e.app.inject({ method: 'GET', url: '/api/portal/auth/register/status' })).json().data.enabled).toBe(false);
+    expect((await e.app.inject({ method: 'POST', url: '/api/portal/auth/register/otp/generate', payload: { email: 'x@y.in' } })).statusCode).toBe(503);
+    expect((await e.app.inject({ method: 'POST', url: '/api/portal/auth/register', payload: { name: 'X', email: 'x@y.in', phone: '9876543210', password: 'longpassword' } })).statusCode).toBe(503);
+  });
+  it('email OTP → register → password login by mobile or verified email; duplicates refused; no OTP at login', async () => {
+    const o = otpWith();
+    const e = await setup({ otp: o.svc });
+    const inj = (url: string, payload: any, ip = '9.9.9.9') => e.app.inject({ method: 'POST', url, payload, remoteAddress: ip });
+    expect((await e.app.inject({ method: 'GET', url: '/api/portal/auth/register/status' })).json().data).toMatchObject({ enabled: true, email: true, mobile: false });
+    const g = await inj('/api/portal/auth/register/otp/generate', { email: 'Buyer@Shop.in' });
+    expect(g.statusCode).toBe(200); expect(g.json().message).toBe('OTP is generated and sent to your email');
+    // Without a ticket, or with a ticket for another email → refused.
+    expect((await inj('/api/portal/auth/register', { name: 'Buyer', email: 'buyer@shop.in', phone: '98400 11111', password: 'buyer-pass-1' })).json().code).toBe('email_unverified');
+    const v = await inj('/api/portal/auth/register/otp/verify', { email: 'buyer@shop.in', otp: o.email.last.get('buyer@shop.in') });
+    expect(v.statusCode).toBe(200); expect(v.json().message).toBe('OTP is verified');
+    expect((await inj('/api/portal/auth/register', { name: 'Buyer', email: 'other@shop.in', phone: '98400 11111', password: 'buyer-pass-1', emailTicket: v.json().ticket })).json().code).toBe('email_unverified');
+    const r = await inj('/api/portal/auth/register', { name: 'Buyer', company: 'Shop Pvt', email: 'buyer@shop.in', phone: '98400 11111', password: 'buyer-pass-1', emailTicket: v.json().ticket, app: true });
+    expect(r.statusCode).toBe(201);
+    const me = (await e.as(r.json().token, 'GET', '/api/portal/me')).json().data;
+    expect(me).toMatchObject({ name: 'Buyer', email: 'buyer@shop.in', mustChangePassword: false, company: 'Shop Pvt' });
+    // Normal password login, no OTP: by mobile, and by the verified email.
+    expect((await e.login('9840011111', 'buyer-pass-1')).statusCode).toBe(200);
+    expect((await e.login('BUYER@shop.in', 'buyer-pass-1')).statusCode).toBe(200);
+    expect((await e.login('buyer@shop.in', 'wrong-pass')).statusCode).toBe(401);
+    // Duplicates.
+    expect((await inj('/api/portal/auth/register/otp/generate', { email: 'buyer@shop.in' }, '9.9.9.8')).statusCode).toBe(409);
+    await inj('/api/portal/auth/register/otp/generate', { email: 'two@shop.in' }, '9.9.9.7');
+    const v2 = (await inj('/api/portal/auth/register/otp/verify', { email: 'two@shop.in', otp: o.email.last.get('two@shop.in') }, '9.9.9.7')).json().ticket;
+    expect((await inj('/api/portal/auth/register', { name: 'Two', email: 'two@shop.in', phone: '9840011111', password: 'buyer-pass-2', emailTicket: v2 }, '9.9.9.7')).statusCode).toBe(409);
+    // A new CRM customer was created and audited.
+    const audit = await e.db.all("SELECT action FROM portal_audit WHERE action LIKE 'SIGNUP%' OR action = 'SELF_REGISTERED'");
+    expect(audit.map((a: any) => a.action)).toEqual(expect.arrayContaining(['SIGNUP_OTP_SENT', 'SIGNUP_OTP_VERIFIED', 'SELF_REGISTERED']));
+    // App sessions renew silently.
+    const renewed = await e.as(r.json().token, 'POST', '/api/portal/me/renew');
+    expect(renewed.statusCode).toBe(200); expect(typeof renewed.json().token).toBe('string');
+  });
+});
+
+describe('Cashfree', () => {
+  it('verifies webhook signatures on the raw body and rejects stale/forged ones', () => {
+    const body = '{"data":{"order":{"order_id":"X"}}}', ts = String(Date.now());
+    expect(verifyCashfreeSignature(SECRET, body, ts, signCashfree(SECRET, body, ts))).toBe(true);
+    expect(verifyCashfreeSignature(SECRET, body + ' ', ts, signCashfree(SECRET, body, ts))).toBe(false);
+    expect(verifyCashfreeSignature(SECRET, body, ts, signCashfree('other', body, ts))).toBe(false);
+    const old = String(Date.now() - 3600_000); expect(verifyCashfreeSignature(SECRET, body, old, signCashfree(SECRET, body, old))).toBe(false);
+    expect(verifyCashfreeSignature(null, body, ts, 'x')).toBe(false);
+  });
+});
+
+async function premiumEnv() {
+  const cf = fakeCashfree();
+  const e = await setup({ cashfree: cf.cf });
+  await e.call('sa', 'POST', '/api/users', { email: 'mt@x.in', name: 'Market', role: 'MARKETPLACE_TEAM', password: PW });
+  const mtTok = (await e.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'mt@x.in', password: PW } })).json().token;
+  const mt = (method: any, url: string, payload?: any) => e.as(mtTok, method, url, payload);
+  const cust = await e.customer('Asha Buyer', '9811122233', 'AshaCo');
+  const webhook = (body: unknown, sign = true) => { const raw = JSON.stringify(body), ts = String(Date.now());
+    return e.app.inject({ method: 'POST', url: '/api/public/payments/cashfree/webhook', payload: raw, headers: { 'content-type': 'application/json', 'x-webhook-timestamp': ts, 'x-webhook-signature': sign ? signCashfree(SECRET, raw, ts) : 'forged' } }); };
+  return { ...e, cf, mt, cust, webhook };
+}
+
+describe('premium sourcing requests', () => {
+  it('stays "coming soon" until fees are switched on AND Cashfree keys exist', async () => {
+    const e = await setup();
+    expect((await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data).toMatchObject({ enabled: false, comingSoon: true, fee: null });
+    await e.call('sa', 'PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 0, gstPct: 18 });
+    expect((await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.enabled).toBe(false); // no keys
+  });
+
+  it('versioned fees, server-side order, webhook + re-check, top-up, masking and share gating', async () => {
+    const e = await premiumEnv();
+    // Fee settings: Marketplace Team may manage; India staff may not; every save is a new version.
+    expect((await e.call('is', 'PUT', '/api/premium-sourcing/settings', { libraryFee: 1, sourcingFee: 1, expressSurcharge: 0, gstPct: 18 })).statusCode).toBe(403);
+    expect((await e.mt('PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 500, gstPct: 18 })).statusCode).toBe(200);
+    const pub = (await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data;
+    expect(pub).toMatchObject({ enabled: true, fee: { from: 999 } });
+    const quote = (await e.as(e.cust.token, 'POST', '/api/portal/premium/quote', { urgency: 'STANDARD' })).json().data;
+    expect(quote.total).toBe(1178.82);
+    // Create: the client-sent total must match; amounts are never taken from the client.
+    expect((await e.as(e.cust.token, 'POST', '/api/portal/premium/requests', { product: 'Steel bottles', email: 'asha@co.in', expectedTotal: '1' })).json().code).toBe('fee_changed');
+    const r = (await e.as(e.cust.token, 'POST', '/api/portal/premium/requests', { product: 'Steel bottles 750ml', specs: '304 steel', quantity: '5000', destination: 'Chennai', email: 'asha@co.in', expectedTotal: '1178.82', amount: '1' })).json().data;
+    expect(r).toMatchObject({ status: 'AWAITING_PAYMENT', price: { total: 1178.82, versionId: 1 }, canPay: true });
+    // A later fee change does not touch the stored price.
+    await e.mt('PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 1500, sourcingFee: 2999, expressSurcharge: 500, gstPct: 18 });
+    expect((await e.mt('GET', '/api/premium-sourcing/settings')).json().history.length).toBe(2);
+    const pay = (await e.as(e.cust.token, 'POST', `/api/portal/premium/requests/${r.id}/pay`, {})).json().data;
+    expect(pay).toMatchObject({ total: 1178.82, mode: 'sandbox' });
+    expect(pay.paymentSessionId).toBe(`session_${pay.orderId}`);
+    const createCall = e.cf.calls.find((c) => c.method === 'POST')!;
+    expect(createCall.headers['x-client-id']).toBe('TEST_APP'); expect(createCall.headers['x-api-version']).toBeTruthy();
+    expect(createCall.body).toMatchObject({ order_amount: 1178.82, order_currency: 'INR', customer_details: { customer_phone: '9811122233' } });
+    // Another customer cannot see or pay it.
+    const other = await e.customer('Other', '9800000001', 'OtherCo');
+    expect((await e.as(other.token, 'GET', `/api/portal/premium/requests/${r.id}`)).statusCode).toBe(404);
+    expect((await e.as(other.token, 'POST', `/api/portal/premium/payments/${pay.orderId}/verify`)).statusCode).toBe(404);
+    // Forged webhook → 401; signed webhook while Cashfree still says ACTIVE → not paid.
+    expect((await e.webhook({ data: { order: { order_id: pay.orderId } } }, false)).statusCode).toBe(401);
+    expect((await e.webhook({ data: { order: { order_id: pay.orderId }, payment: { payment_status: 'SUCCESS' } } })).statusCode).toBe(200);
+    expect((await e.as(e.cust.token, 'GET', `/api/portal/premium/requests/${r.id}`)).json().data.status).toBe('AWAITING_PAYMENT');
+    // Amount mismatch at Cashfree → not paid.
+    e.cf.pay(pay.orderId, 1);
+    await e.webhook({ data: { order: { order_id: pay.orderId } } });
+    expect((await e.as(e.cust.token, 'GET', `/api/portal/premium/requests/${r.id}`)).json().data.status).toBe('AWAITING_PAYMENT');
+    // Real payment → webhook marks paid; repeat webhook / return verify are idempotent.
+    e.cf.pay(pay.orderId, 1178.82);
+    await e.webhook({ data: { order: { order_id: pay.orderId } } });
+    await e.webhook({ data: { order: { order_id: pay.orderId } } });
+    const ver = (await e.as(e.cust.token, 'POST', `/api/portal/premium/payments/${pay.orderId}/verify`)).json().data;
+    expect(ver).toMatchObject({ paymentStatus: 'PAID', request: { status: 'PAID', paid: true } });
+    expect((await e.db.all("SELECT kind FROM premium_events WHERE request_id = ? AND kind = 'PAID'", r.id)).length).toBe(1);
+
+    // Staff board privacy.
+    const ch = (await e.call('cs', 'GET', `/api/premium-sourcing/requests/${r.id}`)).json().data;
+    expect(ch.customer).toMatchObject({ masked: true, name: 'Customer (hidden)' });
+    expect(JSON.stringify(ch)).not.toContain('asha@co.in'); expect(JSON.stringify(ch)).not.toContain('9811122233'); expect(JSON.stringify(ch)).not.toContain('AshaCo');
+    expect(ch.payments[0]).not.toHaveProperty('orderId');
+    // China staff source a NEW supplier → top-up due; India staff cannot see the supplier; share blocked until top-up.
+    expect((await e.call('cs', 'POST', `/api/premium-sourcing/requests/${r.id}/status`, { status: 'SOURCING' })).json().data.topup).toMatchObject({ total: 2360, status: 'DUE' });
+    expect((await e.call('cs', 'PUT', `/api/premium-sourcing/requests/${r.id}/result`, { name: 'Yongkang Steelworks', contact: 'Mr Li', phone: '+86 139 0000', wechat: 'li_steel', city: 'Yongkang' })).statusCode).toBe(200);
+    const ind = (await e.call('is', 'GET', `/api/premium-sourcing/requests/${r.id}`)).json().data;
+    expect(ind.customer.email).toBe('asha@co.in'); expect(ind.result).toEqual({ source: 'NEW', hidden: true });
+    expect(JSON.stringify(ind)).not.toContain('Yongkang');
+    expect((await e.call('is', 'GET', '/api/premium-sourcing/suppliers')).statusCode).toBe(403);
+    expect((await e.call('is', 'PUT', `/api/premium-sourcing/requests/${r.id}/result`, { name: 'X' })).statusCode).toBe(403);
+    expect((await e.call('cs', 'POST', `/api/premium-sourcing/requests/${r.id}/share`)).statusCode).toBe(403); // China cannot reach customers
+    expect((await e.call('is', 'POST', `/api/premium-sourcing/requests/${r.id}/share`)).json().code).toBe('topup_due');
+    expect((await e.as(e.cust.token, 'GET', `/api/portal/premium/requests/${r.id}`)).json().data).toMatchObject({ result: null, canPayTopup: true });
+    // Customer pays the top-up.
+    const tp = (await e.as(e.cust.token, 'POST', `/api/portal/premium/requests/${r.id}/pay`, { purpose: 'TOPUP' })).json().data;
+    expect(tp.total).toBe(2360);
+    e.cf.pay(tp.orderId);
+    await e.as(e.cust.token, 'POST', `/api/portal/premium/payments/${tp.orderId}/verify`);
+    expect((await e.call('is', 'POST', `/api/premium-sourcing/requests/${r.id}/share`)).json().data.status).toBe('SUPPLIER_SHARED');
+    const mine = (await e.as(e.cust.token, 'GET', `/api/portal/premium/requests/${r.id}`)).json().data;
+    expect(mine.result).toMatchObject({ name: 'Yongkang Steelworks', wechat: 'li_steel' });
+    expect(mine.timeline.map((t: any) => t.kind)).toEqual(expect.arrayContaining(['CREATED', 'PAID', 'SOURCING', 'TOPUP_DUE', 'TOPUP_PAID', 'SUPPLIER_SHARED']));
+    expect(JSON.stringify(mine)).not.toContain('RESULT_SAVED');
+    // Marketplace sees everything; refunds need manage + confirm.
+    const m = (await e.mt('GET', `/api/premium-sourcing/requests/${r.id}`)).json().data;
+    expect(m.customer.email).toBe('asha@co.in'); expect(m.result.name).toBe('Yongkang Steelworks');
+    expect((await e.call('is', 'POST', `/api/premium-sourcing/requests/${r.id}/refund`, { confirm: true })).statusCode).toBe(403);
+    expect((await e.mt('POST', `/api/premium-sourcing/requests/${r.id}/refund`, {})).json().code).toBe('confirm');
+    expect((await e.mt('POST', `/api/premium-sourcing/requests/${r.id}/refund`, { confirm: true, mode: 'cashfree' })).json().data.status).toBe('REFUNDED');
+    expect(e.cf.calls.filter((c) => c.url.endsWith('/refunds')).length).toBe(2);
+  });
+
+  it('library match: no top-up, share straight away; China sees supplier library, India does not', async () => {
+    const e = await premiumEnv();
+    await e.call('sa', 'PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 500, sourcingFee: 1500, expressSurcharge: 0, gstPct: 0 });
+    const r = (await e.as(e.cust.token, 'POST', '/api/portal/premium/requests', { product: 'LED panels', email: 'asha@co.in' })).json().data;
+    const p = (await e.as(e.cust.token, 'POST', `/api/portal/premium/requests/${r.id}/pay`, {})).json().data;
+    e.cf.pay(p.orderId); await e.as(e.cust.token, 'POST', `/api/portal/premium/payments/${p.orderId}/verify`);
+    await e.db.run("INSERT INTO suppliers (id, name, contact, phone, wechat, city) VALUES ('s-lib', 'Shenzhen LED Co', 'Ms Chen', '+86 135', 'chen_led', 'Shenzhen')");
+    expect((await e.call('cs', 'GET', '/api/premium-sourcing/suppliers?q=led')).json().data[0].name).toBe('Shenzhen LED Co');
+    await e.call('cs', 'POST', `/api/premium-sourcing/requests/${r.id}/status`, { status: 'FOUND_IN_LIBRARY' });
+    await e.call('cs', 'PUT', `/api/premium-sourcing/requests/${r.id}/result`, { supplierId: 's-lib' });
+    expect((await e.call('ia', 'POST', `/api/premium-sourcing/requests/${r.id}/share`)).json().data).toMatchObject({ status: 'SUPPLIER_SHARED', topup: null });
+    expect((await e.as(e.cust.token, 'GET', `/api/portal/premium/requests/${r.id}`)).json().data.result).toMatchObject({ source: 'LIBRARY', name: 'Shenzhen LED Co', contact: 'Ms Chen' });
+    expect((await e.call('ia', 'POST', `/api/premium-sourcing/requests/${r.id}/close`)).json().data.status).toBe('CLOSED');
+  });
+
+  it('banners: managers upload, public sees only live ones', async () => {
+    const e = await premiumEnv();
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({ create: { width: 1600, height: 400, channels: 3, background: '#0f6e8c' } }).png().toBuffer();
+    const B = '----pb'; const body = Buffer.concat([Buffer.from(`--${B}\r\nContent-Disposition: form-data; name="title"\r\n\r\nLaunch offer\r\n--${B}\r\nContent-Disposition: form-data; name="link"\r\n\r\n/find-supplier\r\n--${B}\r\nContent-Disposition: form-data; name="files"; filename="b.png"\r\nContent-Type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${B}--\r\n`)]);
+    const tok = (await e.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'mt@x.in', password: PW } })).json().token;
+    const res = await e.app.inject({ method: 'POST', url: '/api/premium-sourcing/banners', payload: body, headers: { 'content-type': `multipart/form-data; boundary=${B}`, authorization: `Bearer ${tok}` } });
+    expect(res.statusCode).toBe(201);
+    const b = res.json().data;
+    const pub = (await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.banners;
+    expect(pub[0]).toMatchObject({ title: 'Launch offer', link: '/find-supplier' });
+    expect((await e.app.inject({ method: 'GET', url: pub[0].imageUrl })).statusCode).toBe(200);
+    await e.mt('PATCH', `/api/premium-sourcing/banners/${b.id}`, { active: false });
+    expect((await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data.banners).toEqual([]);
+    expect((await e.app.inject({ method: 'GET', url: pub[0].imageUrl })).statusCode).toBe(404);
+    expect((await e.app.inject({ method: 'GET', url: b.imageUrl })).statusCode).toBe(200); // signed staff preview
+    expect((await e.call('cs', 'GET', '/api/premium-sourcing/banners')).statusCode).toBe(403);
+  });
+});

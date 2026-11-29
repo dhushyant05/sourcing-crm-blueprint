@@ -26,7 +26,8 @@
     "banners": "Banners",
     "applications": "Supplier applications",
     "chat": "Chat",
-    "videos": "Trending videos"
+    "videos": "Trending videos",
+    "premium": "Premium sourcing"
   },
   "header": {
     "search": "Search by reference, lead, product…",
@@ -314,7 +315,8 @@
       "how": "How Source Easy works",
       "services": "Services",
       "categories": "Categories",
-      "contact": "Contact"
+      "contact": "Contact",
+      "findSupplier": "Find a supplier"
     },
     "hero": {
       "badge": "China & global sourcing desk",
@@ -955,7 +957,8 @@
       "admin": "Administration",
       "customers": "Customers",
       "catalog": "Catalog",
-      "chat": "Chat"
+      "chat": "Chat",
+      "sourcing": "Premium sourcing"
     },
     "k": {
       "suppliers.view": "View suppliers list",
@@ -995,7 +998,9 @@
       "chat.manage_channels": "Manage channels",
       "chat.see_customer_fields": "See customer fields in chat",
       "chat.see_supplier_fields": "See supplier fields in chat",
-      "catalog.videos": "Manage trending videos (reels)"
+      "catalog.videos": "Manage trending videos (reels)",
+      "sourcing.premium.work": "Work on premium “Find a supplier” requests",
+      "sourcing.premium.manage": "Manage premium fees, banners and refunds"
     }
   },
   "del": {
