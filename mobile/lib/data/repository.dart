@@ -332,6 +332,11 @@ class SourceEasyRepository {
   Future<List<Map<String, dynamic>>> quoteOptions(String q) => api.quoteOptions(q);
   Future<Map<String, dynamic>> openDm(List<String> userIds) => api.openDm(userIds);
   Future<void> leaveConversation(String id) => api.leaveConversation(id);
+  Future<Map<String, dynamic>> sendSupportReply(String id, String content, {bool internal = false}) =>
+      api.sendSupportReply(id, content, internal: internal);
+  Future<void> markConversationRead(String id) => api.markConversationRead(id);
+  Future<void> typingPing(String id) => api.typingPing(id);
+
   Future<Map<String, dynamic>> chatPresence() => api.chatPresence();
   Future<Map<String, dynamic>> setChatPresence(String status) => api.setChatPresence(status);
   Future<Map<String, dynamic>> chatPresenceBeat({bool? active}) => api.chatPresenceBeat(active: active);

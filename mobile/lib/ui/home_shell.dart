@@ -8,6 +8,7 @@ import '../l10n/l10n.dart';
 import 'package:provider/provider.dart';
 
 import '../core/roles.dart';
+import '../data/models/models.dart';
 import '../services/notifications.dart';
 import '../services/session.dart';
 import 'screens/notifications_screen.dart';
@@ -39,21 +40,50 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final ses = context.read<Session>();
     _nc = NotificationCenter(ses.repo)..onChange = ses.onServerChange;
     WidgetsBinding.instance.addObserver(this);
-    if (!ses.perms.catalogOnly) {
+    _nc.onOpen = _openTarget;
+    // Marketplace Team is catalog-only but still works the Customer support desk, so it needs chat alerts too.
+    if (!ses.perms.catalogOnly || ses.perms.canSupportDesk) {
       _nc.start();
       _nc.requestPermission();
       unawaited(Push.init(ses.registerDevice));
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) { unawaited(_nc.openLaunchTarget()); _keepAlive(); } });
     }
+  }
+
+  /// Support-desk staff: keep a foreground "listening" service so website chat alerts still arrive in the background.
+  void _keepAlive() {
+    final ses = context.read<Session>();
+    if (!ses.perms.canSupportDesk) return;
+    unawaited(_nc.startKeepAlive(title: 'Source Easy', body: context.l10n.chatAlertsListening));
+  }
+
+  void _openTarget(Map<String, String?> t) {
+    if (!mounted) return;
+    final n = AppNotification(id: t['notificationId'] ?? '', kind: t['kind'] ?? (t['conversationId'] != null ? 'CHAT_MESSAGE' : 'ASSIGNED'),
+        leadId: t['leadId'], conversationId: t['conversationId']);
+    if (!n.isChat && n.leadId == null) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => notifTarget(n)));
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState st) {
-    // Keep the live stream while backgrounded so a system notification (with the bell) still fires; stop only when detached.
-    if (st == AppLifecycleState.resumed) { _nc.start(); } else if (st == AppLifecycleState.detached) { _nc.stop(); }
+    // Keep the live stream while backgrounded so a system notification (with the bell) still fires. When the activity
+    // is closed it stops, unless the keep-alive service holds the process (the engine is cached and keeps running).
+    if (st == AppLifecycleState.resumed) {
+      _nc.start();
+      _keepAlive();
+    } else if (st == AppLifecycleState.detached && !_nc.keepAlive) {
+      _nc.stop();
+    }
   }
 
   @override
-  void dispose() { WidgetsBinding.instance.removeObserver(this); _nc.dispose(); super.dispose(); }
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_nc.stopKeepAlive()); // signed out
+    _nc.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +93,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final china = s.role.office == Office.china;
     _nc.describe = china ? (n) => [n.leadRef ?? '', n.product ?? ''].where((x) => x.isNotEmpty).join(' · ') : (n) => notifText(context, n);
     _nc.title = context.l10n.newLeadNotif;
+    _nc.chatTitle = context.l10n.newChatNotif;
     if (catalogOnly) {
       final pages = <Widget>[const ProductsScreen(), const SettingsScreen()];
       final idx = _i.clamp(0, pages.length - 1);

@@ -18,7 +18,7 @@ import { LeadStore } from './leads.js';
 import { CustomerStore, BadCustomer, NO_STATS } from './customers.js';
 import type { UserStore, User } from './users.js';
 import { QuoteStore, QUOTE_STATUSES, cqTotals, quoteCarton, type Quote } from './quotes.js';
-import { ChatStore, canAccessSupportInbox, canAccessDeskKind, canAccessSupplierEmail, isChinaRole, SUPPORT_INBOX } from './chat.js';
+import { ChatStore, canAccessSupportInbox, canAccessDeskKind, canAccessSupplierEmail, isChinaRole } from './chat.js';
 import { EmailChannel, emailConfigFromEnv, senderFromConfig, type EmailConfig, type MailSender } from './email-channel.js';
 import { registerPublicEmail, registerStaffEmail } from './email-routes.js';
 import { CustomRoleStore } from './custom-roles.js';
@@ -957,13 +957,13 @@ export async function buildApp(o: AppOptions) {
       t.unref?.(); app.addHook('onClose', async () => clearInterval(t));
     }
     const supportStore = new SupportStore(o.db, o.bus, chatStore);
-    const supportStaffIds = async () => {
-      const ids = await chatStore.membersOf(SUPPORT_INBOX);
-      return ids.filter((id) => {
-        const u = o.users.byId(id);
-        return !!u && u.active && canAccessSupportInbox(u);
-      });
-    };
+    // Who is alerted about website / portal / partner-site support chats: every active user who may work the Customer
+    // support desk (India roles, Marketplace Team, super admin with chat access; never China or suppliers). This used to be
+    // "members of the support inbox", and membership is only created when someone first opens chat, so staff who had never
+    // opened chat were never notified.
+    const supportStaffIds = async () => o.users.list()
+      .filter((u) => u.active && canAccessSupportInbox(u) && chatStore.supportDesk(u))
+      .map((u) => u.id);
     // Who can make the desk show "Online": active India side / Marketplace / super admin users who may work the Customer support desk
     // (never China or suppliers), whether or not they have opened the chat yet.
     const presence = new Presence(o.bus, async () => o.users.list().filter((u) => u.active && chatStore.supportDesk(u)).map((u) => u.id));

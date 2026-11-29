@@ -76,6 +76,9 @@ class Permissions {
   // Shared
   bool get canViewQuotes => can('quotes.view');
   bool get canViewShipping => true;
+  /// Works the Customer support desk (website / portal / Fortune Engineering chats): India roles, Marketplace Team
+  /// and the super admin with chat access; never China or suppliers. Mirrors the server's support-desk rule.
+  bool get canSupportDesk => role != Role.supplier && (role == Role.superAdmin || role == Role.marketplaceTeam || role.office == Office.india) && canChat;
   bool get canChat => role != Role.supplier && (can('chat.view_own') || can('chat.view_team') || can('chat.view_all'));
   bool get canViewReports => can('reports.view');
 

@@ -442,6 +442,8 @@
   "raiserDefault": "{name} (raised it — default)",
   "handedTo": "Handed to {who}",
   "newLeadNotif": "Source Easy lead",
+  "newChatNotif": "Source Easy chat",
+  "chatAlertsListening": "Listening for customer chats",
   "@notifAssigned": {
     "placeholders": {
       "ref": {

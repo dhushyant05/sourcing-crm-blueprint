@@ -263,6 +263,8 @@
   "raiserDefault": "{name}（提交人，默认）",
   "handedTo": "已交给 {who}",
   "newLeadNotif": "Source Easy 线索",
+  "newChatNotif": "Source Easy 聊天",
+  "chatAlertsListening": "正在接收客户聊天",
   "lqTitle": "供应商报价",
   "lqAdd": "添加报价",
   "lqEdit": "编辑",

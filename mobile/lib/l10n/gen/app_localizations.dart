@@ -1676,6 +1676,18 @@ abstract class AppLocalizations {
   /// **'Source Easy lead'**
   String get newLeadNotif;
 
+  /// No description provided for @newChatNotif.
+  ///
+  /// In en, this message translates to:
+  /// **'Source Easy chat'**
+  String get newChatNotif;
+
+  /// No description provided for @chatAlertsListening.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening for customer chats'**
+  String get chatAlertsListening;
+
   /// No description provided for @lqTitle.
   ///
   /// In en, this message translates to:

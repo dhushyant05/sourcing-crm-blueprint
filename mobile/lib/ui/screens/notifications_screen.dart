@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'conversation_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/codes.dart';
@@ -30,6 +31,10 @@ String notifText(BuildContext context, AppNotification n) {
     case 'SLA_WARN': return tDel(context, '$ref · $product: SLA about to expire — act now', '$ref · $product：时限即将到期，请立即处理');
     case 'LEAD_COMPLETED': return tDel(context, '$ref · $product: delivered — closed as Completed', '$ref · $product：已交付，已完成关闭');
     case 'SLA_BREACH': return tDel(context, '$ref · $product: SLA breached', '$ref · $product：已超时');
+    case 'CHAT_MESSAGE':
+      final who = (n.byName ?? '').isNotEmpty ? '${n.byName}: ' : '';
+      final body = (n.detail ?? '').isNotEmpty ? n.detail! : tDel(context, 'New chat message', '新聊天消息');
+      return '$ref · $who$body';
     case 'SHIP_READY' || 'SHIP_REQUEST' || 'SHIP_REQUEST_UPDATE' || 'SHIP_SLA_WARN' || 'SHIP_SLA_BREACH':
       return '${tw(context, 'notif.${n.kind}', {'ref': ref})}${n.product != null ? ' · ${n.product}' : ''}${(n.detail ?? '').isNotEmpty ? ' — ${n.detail}' : ''}';
     default: return l.notifAssigned(ref, product, by);
@@ -74,8 +79,11 @@ class NotificationsScreen extends StatelessWidget {
 }
 
 /// Deep link for a notification: shipping-request kinds open their screen (the id is a shipping request, not a lead).
+/// Chat notifications open the conversation itself (support chats, channels and DMs have no lead).
 Widget notifTarget(AppNotification n) => switch (n.kind) {
+      _ when n.isChat => ConversationScreen(conversationId: n.conversationId!),
       'SHIP_READY' => ChinaShippingRequestsScreen(openId: n.leadId),
       'SHIP_REQUEST' || 'SHIP_REQUEST_UPDATE' || 'SHIP_SLA_WARN' || 'SHIP_SLA_BREACH' => IndiaShippingRequestsScreen(openId: n.leadId),
-      _ => LeadDetailScreen(leadId: n.leadId),
+      _ when n.leadId != null => LeadDetailScreen(leadId: n.leadId!),
+      _ => const SizedBox.shrink(),
     };
