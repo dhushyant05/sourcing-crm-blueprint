@@ -68,7 +68,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Sign in'), findsOneWidget);
     expect(kv.data, isEmpty);
-    expect(s.calls.where((c) => !c.split(' ')[1].startsWith('/api/portal/') && !c.split(' ')[1].startsWith('/api/public/')), isEmpty);
+    expect(s.calls.where((c) => !c.split(' ')[1].startsWith('/api/portal/') && !c.split(' ')[1].startsWith('/api/public/') && !c.split(' ')[1].startsWith('/api/search/ai')), isEmpty);
   });
 
   testWidgets('freight quote: PDF button, booking gate and accept confirmation are visible', (t) async {

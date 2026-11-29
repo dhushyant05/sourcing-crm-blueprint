@@ -42,6 +42,9 @@ export interface Api {
   storage?(q: Record<string, string>): Promise<StoragePage>;
   storageDelete?(items: { key: string; id: string; size: number; places: number }[], reason?: string): Promise<{ results: { key: string; id: string; ok: boolean; code?: string; freed?: number }[]; freed: number }>;
   storageFileUrl?(key: string, id: string): Promise<string>;
+  /** AI search index (super admin). */
+  aiIndex?(): Promise<AiIndexStatus>;
+  aiRebuild?(): Promise<{ started: boolean; running: boolean }>;
   srFqAdmin?(id: string, qid: string, op: 'edit' | 'revert' | 'delete', body: Record<string, unknown>): Promise<ShippingRequestStaff>;
   createShippingRequest?(body: Record<string, unknown>): Promise<ShippingRequestStaff>;
   shippableOrders?(customerId: string): Promise<{ id: string; leadReference: string | null; product: string; qty: number }[]>;
@@ -204,6 +207,8 @@ export async function login(email: string, password: string): Promise<{ token: s
  * Client for the Source Easy server's REST API. The server already removed every record/field the
  * signed-in role may not see; this class only reshapes the server's lead fields into the dashboard's view models.
  */
+export interface AiIndexStatus { enabled: boolean; model: string; embedModel: string; published: number; indexed: number; running: boolean; lastRun: { at: string; mode: string; embedded: number; removed: number; error: string | null } | null }
+
 export class ServerApi implements Api {
   private token: string; readonly role: Role; private onAuthError: () => void;
   constructor(token: string, role: Role, onAuthError: () => void) { this.token = token; this.role = role; this.onAuthError = onAuthError; }
@@ -334,6 +339,8 @@ export class ServerApi implements Api {
   srDelete(id: string, ref: string, reason: string) { return this.req<{ id: string; deleted: boolean }>('DELETE', `/shipping-requests/${encodeURIComponent(id)}`, { ref, reason, confirm: true }); }
   storage(q: Record<string, string>) { return this.req<StoragePage>('GET', `/storage?${new URLSearchParams(q)}`); }
   storageDelete(items: { key: string; id: string; size: number; places: number }[], reason?: string) { return this.req<{ results: { key: string; id: string; ok: boolean; code?: string; freed?: number }[]; freed: number }>('POST', '/storage/delete', { items, confirm: true, reason }); }
+  aiIndex() { return this.req<AiIndexStatus>('GET', '/ai-search/index'); }
+  aiRebuild() { return this.req<{ started: boolean; running: boolean }>('POST', '/ai-search/rebuild', {}); }
   storageFileUrl(key: string, id: string) { return this.blob(`/api/storage/files/${encodeURIComponent(key)}/${encodeURIComponent(id)}`); }
   srFqPdfUrl(id: string, qid: string) { return this.blob(`/api/shipping-requests/${encodeURIComponent(id)}/freight-quotes/${encodeURIComponent(qid)}/pdf`); }
   createShippingRequest(body: Record<string, unknown>) { return this.req<ShippingRequestStaff>('POST', '/shipping-requests', body); }

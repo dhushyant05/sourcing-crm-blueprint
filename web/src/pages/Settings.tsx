@@ -7,6 +7,7 @@ import { useApp, useLoad } from '../lib/store';
 import { CURRENCIES, label, symbol } from '../lib/currency';
 import { PageHeader } from '../components/ui';
 import { StorageCard } from '../components/Storage';
+import { AiIndexCard } from '../components/AiIndex';
 import { staffReq } from '../catalog/api';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 
@@ -83,6 +84,7 @@ export function Settings() {
       </div>
       {session?.role === 'SUPER_ADMIN' && api.notificationOutbox && <Outbox />}
       {session?.role === 'SUPER_ADMIN' && <CatalogSettingsCard />}
+      {session?.role === 'SUPER_ADMIN' && api.aiIndex && <AiIndexCard />}
       {session?.role === 'SUPER_ADMIN' && api.storage && <StorageCard />}
     </>
   );

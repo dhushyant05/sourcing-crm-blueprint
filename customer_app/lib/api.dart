@@ -58,7 +58,7 @@ class PortalApi {
   }
 
   Uri _pub(String path, [Map<String, String>? q]) {
-    if (!path.startsWith('/api/public/catalog/') && path != '/api/public/trending-videos') throw ArgumentError('Only public catalog paths are allowed');
+    if (!path.startsWith('/api/public/catalog/') && path != '/api/public/trending-videos' && !path.startsWith('/api/search/ai')) throw ArgumentError('Only public catalog paths are allowed');
     return base.replace(path: path, queryParameters: q);
   }
 
@@ -86,6 +86,14 @@ class PortalApi {
   Future<List<Json>> favoriteList() async => ((await call('GET', '/api/portal/catalog/favorites'))['data'] as List? ?? []).cast<Json>();
   Future<void> favoriteAdd(String productId) async { await call('PUT', '/api/portal/catalog/favorites/${_e(productId)}'); }
   Future<void> favoriteRemove(String productId) async { await call('DELETE', '/api/portal/catalog/favorites/${_e(productId)}'); }
+  /// AI search (RAG). Disabled servers report enabled:false (or fail), and the app then keeps today's plain search.
+  Future<Json> aiSearchStatus() async {
+    try { return await _public('GET', '/api/search/ai/status'); } catch (_) { return {'enabled': false}; }
+  }
+  Future<Json> aiSearch(String q) async => await _public('POST', '/api/search/ai', body: {'q': q, 'limit': 24});
+  Future<List<Json>> aiSuggest(String q) async {
+    try { return ((await _public('GET', '/api/search/ai/suggest', query: {'q': q}))['data'] as List? ?? []).cast<Json>(); } catch (_) { return []; }
+  }
   Future<List<Json>> trendingVideos() async => ((await _public('GET', '/api/public/trending-videos'))['data'] as List? ?? []).cast<Json>();
   Future<List<Json>> catalogBanners() async => ((await _public('GET', '/api/public/catalog/banners'))['data'] as List).cast<Json>();
   Future<List<Json>> catalogGreetings() async => ((await _public('GET', '/api/public/greetings'))['data'] as List? ?? []).cast<Json>();

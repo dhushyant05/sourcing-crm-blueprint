@@ -7,6 +7,7 @@ import { TopBar } from './TopBar';
 import type { Banner, BannerSettings, Category, Product, TrustItem } from './types';
 import { topLevel } from './tree';
 import { ReelsPage } from './reels';
+import { AiSearchPage } from './aiSearch';
 
 function pathOf() {
   const p = location.pathname.replace(/\/$/, '') || '/';
@@ -65,6 +66,7 @@ export function Marketplace() {
     const cat = categories.find((x) => x.slug === slug);
     page = <ListingPage title={cat?.name || 'Category'} category={slug} categories={categories} />;
   } else if (loc.p === '/products' && loc.clearance) page = <ListingPage title="Clearance" query={loc.q} kind="clearance" categories={categories} />;
+  else if (loc.p === '/search') page = <AiSearchPage query={loc.q} />;
   else if (loc.p === '/trending' || (loc.p === '/products' && loc.sort === 'trending')) page = <ListingPage title="Trending" query={loc.q} kind="trending" categories={categories} />;
   else if (loc.p === '/products') page = <ListingPage title="All products" query={loc.q} kind="all" categories={categories} />;
   else if (loc.p === '/favorites') page = <FavoritesPage />;
