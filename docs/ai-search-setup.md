@@ -16,9 +16,13 @@ The main search bar on sourceeasy.in and in the customer app can understand natu
 
 **Storage.** Embeddings live in the existing PostgreSQL (`product_embeddings`, vectors as base64 float32; the stock `postgres:16` image has no pgvector, so cosine similarity is computed in the API, which is fine for a catalog of this size). No new container, about 1 KB per product at the default 256 dimensions.
 
-**Freshness.** After any staff product change a debounced background job embeds new/changed products and removes the vectors of unpublished or deleted ones. The same diff runs every 5 minutes. Super admin can force a full rebuild: **Settings → AI search index → Rebuild AI index** (or `POST /api/ai-search/rebuild`).
+**Freshness.** After any staff product change a debounced background job embeds new/changed products and removes the vectors of unpublished or deleted ones. The same diff runs every 5 minutes. Super admin can force a full rebuild: **Settings → Integrations → AI search → Rebuild AI index** (or `POST /api/ai-search/rebuild`).
 
-## What you must set
+## Easiest: enter the key in the admin Settings (no server access, no restart)
+
+Sign in as super admin → **Settings → Integrations → AI search**: tick *Enable*, paste the OpenRouter key, optionally change the endpoint, chat model, embedding model, a separate embeddings endpoint/key, and the three limits (per minute, model calls per hour, daily cap), then **Save**. The key is encrypted on the server and only shown as "Saved •••• last4". **Test connection** makes one tiny chat call and one tiny embeddings call with the saved settings and reports OK/error (never the key). Saving applies immediately and starts indexing; `/api/search/ai/status` flips to `enabled` and the sparkle UI appears on the site and in the app. Anything saved here overrides the variables below (field by field); removing the saved settings falls back to them. Full description: [integrations-setup.md](integrations-setup.md).
+
+## Or: server environment (fallback)
 
 Put these in `/opt/sourceeasy/infra/server1-twenty/.env` (the same file as the other secrets), then run `docker compose up -d api` in that folder.
 
@@ -42,10 +46,10 @@ Put these in `/opt/sourceeasy/infra/server1-twenty/.env` (the same file as the o
 
 Changing `OPENROUTER_EMBED_MODEL` or `AI_SEARCH_EMBED_DIMS` makes all stored vectors stale: they are re-embedded by the next background run, or press **Rebuild AI index**.
 
-## Turning it on
+## Turning it on (env route)
 
 1. Add `AI_SEARCH_ENABLED=true` and `OPENROUTER_API_KEY=...` to `.env`; `docker compose up -d api`.
-2. Sign in as super admin → **Settings → AI search index → Rebuild AI index**. Wait until "Indexed" equals "Published".
+2. Sign in as super admin → **Settings → Integrations → AI search → Rebuild AI index**. Wait until "Indexed" equals "Published".
 3. Open the site. The search bar now shows the sparkle, rotating example prompts and suggestions. `GET /api/search/ai/status` returns `{"enabled":true,"rag":true}`.
 
 To turn it off: set `AI_SEARCH_ENABLED=false` (or remove the key) and `docker compose up -d api`. Nothing else changes.
@@ -56,5 +60,6 @@ To turn it off: set `AI_SEARCH_ENABLED=false` (or remove the key) and `docker co
 - `POST /api/search/ai` (public, rate limited) `{ q, limit? }` returns `{ aiUsed, fallback, understood, chips, refinements, retrieval, data[] }`. `fallback` is `disabled`, `error` or `limit` when the normal keyword search answered.
 - `GET /api/search/ai/suggest?q=` (public, typeahead; titles and categories only, no model call).
 - `GET /api/ai-search/index`, `POST /api/ai-search/rebuild` (super admin).
+- `GET/PUT/DELETE /api/integrations/ai_search`, `POST /api/integrations/ai_search/test` (super admin; see integrations-setup.md).
 
 Cost guide: one search costs about two small chat calls plus one tiny embedding call (fractions of a cent with the defaults); repeats of the same query within the cache TTL cost nothing.
