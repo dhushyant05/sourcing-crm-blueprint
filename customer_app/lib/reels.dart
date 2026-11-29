@@ -111,7 +111,7 @@ class _ReelsStripState extends State<ReelsStrip> {
       final cardH = cardW * 16 / 9;
       _pc ??= PageController(viewportFraction: (cardW + 12) / c.maxWidth);
       return Padding(
-        padding: const EdgeInsets.only(top: 16),
+        padding: const EdgeInsets.only(top: 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _Header(onSeeAll: reels == null ? null : () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ReelsGridScreen(api: widget.api, reels: reels, openProduct: widget.openProduct)))),
           const SizedBox(height: 12),
