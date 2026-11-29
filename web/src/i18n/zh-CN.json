@@ -437,7 +437,7 @@
       "loginHint": "在线跟踪您的需求和报价。我们的团队核实后会将登录信息发送到此手机号。",
       "loginOk": "已申请登录。我们的团队会通过您的手机号联系您并提供门户登录信息。"
     },
-    "footer": "© {{year}} Source Easy · Fortune Engineering，金奈",
+    "footer": "© {{year}} Source Easy · 由 Fortune AI Technologies 开发并维护",
     "customer": {
       "portal": "客户门户",
       "title": "已经是 Source Easy 客户？",

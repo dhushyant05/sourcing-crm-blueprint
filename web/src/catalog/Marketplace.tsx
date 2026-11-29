@@ -116,7 +116,7 @@ export function Marketplace() {
               </div>
             </div>
           </div>
-          <p className="border-t border-ink-100 py-5 text-center text-sm text-ink-500">© {new Date().getFullYear()} Source Easy. Sample catalog items are labelled and are not live offers.</p>
+          <p className="border-t border-ink-100 py-5 text-center text-sm text-ink-500">© {new Date().getFullYear()} Source Easy. Sample catalog items are labelled and are not live offers.<br />Developed and maintained by Fortune AI Technologies</p>
         </footer>
       </div>
     </CurrencyProvider>

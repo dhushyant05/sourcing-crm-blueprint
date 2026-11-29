@@ -437,7 +437,7 @@
       "loginHint": "Track your requests and quotes online. Our team checks your details and sends your login to this mobile number.",
       "loginOk": "Login requested. Our team will contact you on your mobile number with your portal login."
     },
-    "footer": "© {{year}} Source Easy · Fortune Engineering, Chennai",
+    "footer": "© {{year}} Source Easy · Developed and maintained by Fortune AI Technologies",
     "customer": {
       "portal": "Customer Portal",
       "title": "Already a Source Easy customer?",
