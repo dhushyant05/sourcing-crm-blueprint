@@ -8,6 +8,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface CashfreeConfig { enabled: boolean; env: 'sandbox' | 'production'; appId: string | null; secret: string | null; webhookSecret: string | null; apiVersion: string; base: string; returnUrl: string; notifyUrl: string }
+export const cashfreeBase = (mode: 'sandbox' | 'production') => (mode === 'production' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg');
 export function cashfreeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CashfreeConfig {
   const mode = String(env.CASHFREE_ENV ?? 'sandbox').toLowerCase() === 'production' ? 'production' : 'sandbox';
   const appId = env.CASHFREE_APP_ID || null, secret = env.CASHFREE_SECRET_KEY || null;
@@ -15,7 +16,7 @@ export function cashfreeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Cas
   return {
     enabled: !!appId && !!secret, env: mode, appId, secret, webhookSecret: env.CASHFREE_WEBHOOK_SECRET || secret,
     apiVersion: env.CASHFREE_API_VERSION || '2025-01-01',
-    base: mode === 'production' ? 'https://api.cashfree.com/pg' : 'https://sandbox.cashfree.com/pg',
+    base: cashfreeBase(mode),
     returnUrl: `${site}/pay/premium?order_id={order_id}`, notifyUrl: `${site}/api/public/payments/cashfree/webhook`,
   };
 }
@@ -26,6 +27,23 @@ export type CfOrderStatus = 'ACTIVE' | 'PAID' | 'EXPIRED' | 'TERMINATED' | 'TERM
 export class Cashfree {
   constructor(public cfg: CashfreeConfig, private http: typeof fetch = fetch) {}
   get enabled() { return this.cfg.enabled; }
+  /** Swap the active keys (admin settings saved / cleared). Same HTTP client, so tests keep their mock. */
+  setConfig(cfg: CashfreeConfig) { this.cfg = cfg; }
+  /**
+   * Harmless authenticated check: GET an order id that cannot exist. Valid keys → 404 order_not_found; wrong keys → 401/403.
+   * Nothing is created. Never echoes the keys.
+   */
+  async testConnection(cfg: CashfreeConfig = this.cfg): Promise<{ ok: boolean; status: number; message: string }> {
+    if (!cfg.appId || !cfg.secret) return { ok: false, status: 0, message: 'App ID and Secret Key are required' };
+    try {
+      const r = await this.http(`${cfg.base}/orders/se-connection-test-${Date.now()}`, { method: 'GET', headers: { 'x-client-id': cfg.appId, 'x-client-secret': cfg.secret, 'x-api-version': cfg.apiVersion, accept: 'application/json' } });
+      const j: any = await r.json().catch(() => ({}));
+      const code = typeof j?.code === 'string' ? j.code.slice(0, 60) : '';
+      if (r.status === 404 || r.ok) return { ok: true, status: r.status, message: `Connected to Cashfree ${cfg.env}` };
+      if (r.status === 401 || r.status === 403) return { ok: false, status: r.status, message: `Cashfree rejected the keys (${r.status}${code ? ` ${code}` : ''}). Check the App ID, Secret Key and mode.` };
+      return { ok: false, status: r.status, message: `Cashfree answered ${r.status}${code ? ` ${code}` : ''}` };
+    } catch { return { ok: false, status: 0, message: 'Could not reach Cashfree from the server' }; }
+  }
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     if (!this.enabled) throw new CashfreeError('Online payment is not configured yet', 503);
     const r = await this.http(`${this.cfg.base}${path}`, { method, headers: { 'x-client-id': this.cfg.appId!, 'x-client-secret': this.cfg.secret!, 'x-api-version': this.cfg.apiVersion, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },

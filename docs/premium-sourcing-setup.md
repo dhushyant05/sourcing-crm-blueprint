@@ -6,10 +6,26 @@ Staff work the requests on **Premium sourcing** in the staff app. Raising a requ
 
 The feature is **off ("coming soon — contact us") until both are true**:
 
-1. Cashfree keys are set on the server (below), and
+1. Cashfree keys are active (entered in the admin settings, or set on the server — below), and
 2. an admin switches the service **on** in *Premium sourcing → Fees & payment* with a fee above ₹0.
 
 ## 1. Cashfree Payment Gateway
+
+### Recommended: enter the keys in the admin settings
+
+Super admin → **Premium sourcing → Fees & payment → Payment gateway (Cashfree)**: choose *Sandbox* or *Production*,
+paste the App ID and Secret Key (and a webhook secret only if Cashfree gave you a separate one), press **Test connection**,
+then **Save keys**. No restart is needed.
+
+- Only the **super admin** can see or change the keys. The Marketplace Team can still manage fees and banners.
+- Secrets are **encrypted at rest** (AES-256-GCM). The encryption key is derived from the server's `JWT_SECRET` with HKDF
+  (separate label), so no extra setting is needed. After saving, the app only ever shows `•••• last 4`, who saved them and when.
+- Every save / test / removal is written to the `payment_gateway_audit` log (no secrets in it).
+- **Keys saved here take priority over the env vars below**; removing them falls back to the env vars (if any).
+- If `JWT_SECRET` is ever changed, the saved keys can't be decrypted: the card says so and you simply enter them again.
+- Test connection calls Cashfree's order lookup for a non-existent order — harmless, nothing is created or charged.
+
+### Alternative: server environment
 
 Add to `/opt/sourceeasy/infra/server1-twenty/.env` (never commit it), then `docker compose up -d api`:
 

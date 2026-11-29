@@ -49,6 +49,7 @@ import { registerPublicTrendingVideos, registerStaffTrendingVideos } from './tre
 import { OtpService, otpConfigFromEnv, emailOtpFromEnv, smsOtpFromEnv } from './otp.js';
 import { registerCustomerSignup, signupEnabled } from './customer-register.js';
 import { Cashfree, cashfreeConfigFromEnv } from './cashfree.js';
+import { PaymentSettings, registerGatewayAdmin } from './payment-settings.js';
 import { registerPublicPremium, registerPortalPremium, registerStaffPremium, paymentsFor, type PremiumDeps } from './premium-sourcing.js';
 import { syncSourcingDrafts, backfillSourcingDrafts, repairSourcingDrafts, linkSourcingDraftSuppliers } from './catalog-from-sourcing.js';
 import { recordEnquiryEvent } from './catalog-engagement.js';
@@ -768,6 +769,9 @@ export async function buildApp(o: AppOptions) {
   registerPublicTrendingVideos(app, trendingDeps);
   // ---- Premium "Find a supplier / Source a product" (Cashfree; off until keys + admin switch) ----
   const cashfree = o.cashfree ?? new Cashfree(cashfreeConfigFromEnv());
+  // Keys saved by the super admin (encrypted; key derived from JWT_SECRET) take priority over CASHFREE_* env vars.
+  const paymentSettings = new PaymentSettings(o.db, o.jwtSecret, cashfree, cashfree.cfg, app.log);
+  await paymentSettings.load();
   const premiumDeps: PremiumDeps = { db: o.db, uploads, perms, secret: o.jwtSecret, cashfree, readMultipart, mediaSync, log: app.log,
     notify: (cid, t, vars, dedupe) => notifyCustomer(cid, t, vars, dedupe),
     live: async (id) => { await liveData({ type: 'premium', id, leadId: null, at: Date.now() } as any); } };
@@ -791,6 +795,7 @@ export async function buildApp(o: AppOptions) {
     registerAiSearchAdmin(api, aiSearch, (req) => req.user?.role === 'SUPER_ADMIN');
     registerStaffTrendingVideos(api, trendingDeps);
     registerStaffPremium(api, premiumDeps, premiumPay, (id) => (id ? o.users.byId(id)?.name ?? null : null));
+    registerGatewayAdmin(api, paymentSettings, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     api.post<{ Body: { dryRun?: boolean | string; confirm?: unknown } }>('/api/catalog/sourcing-drafts/backfill', async (req, reply) => {
       if (req.user!.role !== 'SUPER_ADMIN') throw new Forbidden('Super admin only');
       const dryRun = req.body?.dryRun === true || req.body?.dryRun === 'true';
