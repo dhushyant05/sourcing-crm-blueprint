@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/chat_kit.dart';
+
 import '../../l10n/l10n.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -141,30 +143,26 @@ class _ChatScreenState extends State<ChatScreen> {
                     itemBuilder: (c, i) {
                       final m = _msgs[_msgs.length - 1 - i];
                       final mine = m.sender == me;
-                      return Align(
-                        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          padding: const EdgeInsets.all(10),
-                          constraints: BoxConstraints(maxWidth: MediaQuery.of(c).size.width * .75),
-                          decoration: BoxDecoration(
-                            color: mine ? cs.primaryContainer : cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            if (!mine) Text(m.sender, style: TextStyle(fontWeight: FontWeight.bold, color: cs.primary, fontSize: 12)),
-                            if (m.isQuoteRef)
-                              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      final prev = i < _msgs.length - 1 ? _msgs[_msgs.length - 2 - i] : null; // older in reverse list is next index
+                      final nextNewer = i > 0 ? _msgs[_msgs.length - i] : null;
+                      final showTail = nextNewer == null || nextNewer.sender != m.sender;
+                      final showAvatar = prev == null || prev.sender != m.sender;
+                      return ChatBubble(
+                        mine: mine,
+                        showTail: showTail,
+                        showAvatar: showAvatar && !mine,
+                        sender: m.sender,
+                        initials: m.sender,
+                        time: DateFormat('HH:mm').format(m.at.toLocal()),
+                        status: mine ? Icon(Icons.done_all, size: 14, color: cs.onPrimary.withValues(alpha: 0.8)) : null,
+                        child: m.isQuoteRef
+                            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                 Text(m.quoteLabel!, style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w600)),
                                 if ((m.quoteProduct ?? '').isNotEmpty) Text(m.quoteProduct!),
                                 if ((m.quoteMoq ?? '').isNotEmpty) Text('MOQ ${m.quoteMoq}'),
                                 if ((m.quoteCarton ?? '').isNotEmpty) Text(m.quoteCarton!),
                               ])
-                            else
-                              Text(m.content),
-                            Text(DateFormat('dd MMM HH:mm').format(m.at.toLocal()), style: Theme.of(c).textTheme.labelSmall),
-                          ]),
-                        ),
+                            : Text(m.content),
                       );
                     },
                   ),
@@ -190,21 +188,15 @@ class _ChatScreenState extends State<ChatScreen> {
                 TextButton.icon(onPressed: _sending ? null : _attach, icon: const Icon(Icons.attach_file), label: Text(l.attachQuoteReference)),
               ]),
             ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-              child: Row(children: [
-                Expanded(
-                    child: TextField(
-                        controller: _input,
-                        minLines: 1,
-                        maxLines: 4,
-                        decoration: InputDecoration(hintText: l.message, isDense: true),
-                        onSubmitted: (_) => _send())),
-                const SizedBox(width: 8),
-                IconButton.filled(onPressed: _sending ? null : _send, icon: const Icon(Icons.send)),
-              ]),
-            ),
+          ChatComposer(
+            enabled: !_sending,
+            onSend: _sending ? null : _send,
+            input: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 4,
+                decoration: InputDecoration(hintText: l.message, isDense: true, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false, contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+                onSubmitted: (_) => _send()),
           ),
         ],
       ]),

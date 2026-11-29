@@ -153,7 +153,7 @@ export function LeadChat({ leadId, preferredQuoteId, onOpenQuote, compact }: { l
             {data.messages.length === 0 && <div className="py-6 text-center text-xs text-ink-400">{t('chat.empty')}</div>}
             {data.messages.map((m) => (
               <div key={m.id} className={`flex ${mine(m) ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[85%] space-y-1 rounded-xl px-3 py-2 text-sm ${mine(m) ? 'bg-brand-600 text-white' : 'bg-white text-ink-800 dark:bg-ink-800 dark:text-ink-100'}`}>
+                <div className={`max-w-[85%] space-y-1 rounded-2xl px-3 py-2 text-sm ${mine(m) ? 'rounded-br-sm bg-brand-600 text-white' : 'rounded-bl-sm bg-white text-ink-800 dark:bg-ink-800 dark:text-ink-100'}`}>
                   {!mine(m) && <div className="text-[11px] font-medium opacity-80">{m.senderName}</div>}
                   {m.quoteTag && !m.quoteReference && <div className={`text-[11px] font-mono ${mine(m) ? 'text-white/80' : 'text-brand-700 dark:text-brand-300'}`}>{m.quoteTag.quoteLabel}</div>}
                   {m.quoteReference ? <QuoteCard q={m.quoteReference} onOpen={onOpenQuote} cover={coverFor(m.quoteReference)} /> : m.content.trim() ? <div className="whitespace-pre-wrap">{m.content}</div> : null}

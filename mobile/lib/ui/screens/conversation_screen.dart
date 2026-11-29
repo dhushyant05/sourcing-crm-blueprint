@@ -12,6 +12,7 @@ import '../../services/chat_outbox.dart';
 import '../../services/notifications.dart';
 import '../../services/session.dart';
 import '../widgets/delete_lead.dart' show tDel;
+import '../widgets/chat_kit.dart';
 import 'chat_screen.dart';
 import 'lead_detail_screen.dart';
 import 'internal_chat_screen.dart';
@@ -250,10 +251,10 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
             if (support) Chip(key: const Key('site-chip'), visualDensity: VisualDensity.compact, label: Text(siteLabel(d['sourceSite'] as String?)),
-                backgroundColor: d['sourceSite'] == 'fortune_engineering' ? Colors.orange.shade100 : cs.primaryContainer),
+                backgroundColor: d['sourceSite'] == 'fortune_engineering' ? cs.tertiaryContainer : cs.primaryContainer),
             if ((d['product'] as String?)?.isNotEmpty ?? false) Chip(visualDensity: VisualDensity.compact, avatar: const Icon(Icons.inventory_2_outlined, size: 16), label: Text('${d['product']}')),
             if (waiting != null) Chip(key: const Key('waiting-chip'), visualDensity: VisualDensity.compact, avatar: const Icon(Icons.schedule, size: 16),
-                backgroundColor: Colors.red.shade50, label: Text(tDel(context, 'Waiting ${waitedFor(waiting)}', '已等待 ${waitedFor(waiting)}'))),
+                backgroundColor: cs.errorContainer, label: Text(tDel(context, 'Waiting ${waitedFor(waiting)}', '已等待 ${waitedFor(waiting)}'))),
             if (d['muted'] == true) const Icon(Icons.notifications_off_outlined, size: 18),
           ]),
           if (contact.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(contact, style: Theme.of(context).textTheme.bodySmall)),
@@ -276,62 +277,99 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
     );
   }
 
-  Widget _bubble(BuildContext c, Map<String, dynamic> m, {OutboxItem? pending}) {
+  String _dayLabel(DateTime d) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    if (day == today) return tDel(context, 'Today', '今天');
+    if (day == today.subtract(const Duration(days: 1))) return tDel(context, 'Yesterday', '昨天');
+    return DateFormat('d MMM yyyy').format(d);
+  }
+
+  List<Map<String, Object?>> _thread() {
+    final rows = <Map<String, Object?>>[];
+    DateTime? day;
+    String? prevAuthor;
+    DateTime? prevAt;
+    void add(Map<String, dynamic> m, OutboxItem? p) {
+      final author = p != null ? 'staff' : (m['authorKind'] as String?) ?? 'staff';
+      final at = p?.createdAt ?? DateTime.tryParse('${m['at'] ?? ''}')?.toLocal();
+      final d = at == null ? null : DateTime(at.year, at.month, at.day);
+      if (d != null && d != day) {
+        rows.add({'date': _dayLabel(d)});
+        day = d;
+        prevAuthor = null;
+      }
+      final start = prevAuthor != author || (prevAt != null && at != null && at.difference(prevAt!).abs() > const Duration(minutes: 8));
+      rows.add({'m': m, 'p': p, 'start': start, 'author': author});
+      prevAuthor = author;
+      prevAt = at;
+    }
+    for (final m in _msgs) { add(m, null); }
+    for (final p in _outbox.forConversation(widget.conversationId)) { add(<String, dynamic>{}, p); }
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      if (r.containsKey('date')) continue;
+      final next = i + 1 < rows.length ? rows[i + 1] : null;
+      r['tail'] = next == null || next.containsKey('date') || next['author'] != r['author'];
+    }
+    return rows;
+  }
+
+  Widget _bubble(BuildContext c, Map<String, dynamic> m, {OutboxItem? pending, bool showTail = true, bool showAvatar = true}) {
     final cs = Theme.of(c).colorScheme;
     final author = pending != null ? 'staff' : (m['authorKind'] as String?) ?? 'staff';
     final note = pending?.internal ?? m['visibility'] == 'staff_only';
     final at = pending?.createdAt ?? DateTime.tryParse('${m['at'] ?? ''}')?.toLocal();
     final files = ((m['attachments'] as List?) ?? const []).whereType<Map>().toList();
     if (author == 'system') {
-      return Padding(padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Center(child: Text('${m['content'] ?? ''}', textAlign: TextAlign.center, style: Theme.of(c).textTheme.labelSmall)));
+      return ChatBubble(system: true, mine: false, sender: '${m['content'] ?? ''}', child: const SizedBox.shrink());
     }
     final staff = author == 'staff';
     final api = c.read<Session>().repo.api;
     final content = pending?.content ?? '${m['content'] ?? ''}';
-    return Align(
-      alignment: staff ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.all(10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(c).size.width * .78),
-        decoration: BoxDecoration(
-          color: note ? Colors.amber.shade100 : staff ? cs.primaryContainer : cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-          border: pending?.state == OutboxState.failed ? Border.all(color: cs.error) : null,
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(pending != null ? (note ? tDel(c, 'You · Internal note', '你 · 内部备注') : tDel(c, 'You', '你'))
-              : note ? '${m['senderName'] ?? ''} · ${tDel(c, 'Internal note', '内部备注')}' : '${m['senderName'] ?? ''}',
-              style: TextStyle(fontWeight: FontWeight.bold, color: cs.primary, fontSize: 12)),
-          if (content.trim().isNotEmpty) Text(content),
-          for (final f in files)
-            if ('${f['mime'] ?? ''}'.startsWith('image/') && m['id'] != null)
-              Padding(padding: const EdgeInsets.only(top: 4), child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(
-                '${api.baseUrl}/api/chat/conversations/${Uri.encodeComponent(widget.conversationId)}/messages/${m['id']}/files/${f['id']}',
-                headers: {if (api.token != null) 'Authorization': 'Bearer ${api.token}'}, height: 160, fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Text('🖼 ${f['name'] ?? ''}'))))
-            else Text('📎 ${f['name'] ?? ''}', style: Theme.of(c).textTheme.labelSmall),
-          if (pending != null && pending.paths.isNotEmpty) Text('📎 ×${pending.paths.length}', style: Theme.of(c).textTheme.labelSmall),
+    final sender = pending != null
+        ? (note ? tDel(c, 'You · Internal note', '你 · 内部备注') : tDel(c, 'You', '你'))
+        : note ? '${m['senderName'] ?? ''} · ${tDel(c, 'Internal note', '内部备注')}' : '${m['senderName'] ?? ''}';
+    Widget? status;
+    if (pending != null) {
+      status = Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(switch (pending.state) { OutboxState.sending => Icons.schedule, OutboxState.sent => Icons.done, OutboxState.failed => Icons.error_outline },
+            size: 14, color: pending.state == OutboxState.failed ? cs.error : null, key: Key('outbox-${pending.state.name}')),
+        Text(' ${switch (pending.state) { OutboxState.sending => tDel(c, 'Sending', '发送中'), OutboxState.sent => tDel(c, 'Sent', '已发送'), OutboxState.failed => tDel(c, 'Failed', '失败') }}',
+            style: Theme.of(c).textTheme.labelSmall),
+      ]);
+    } else if (staff && !note) {
+      status = Icon(Icons.done_all, size: 14, color: staff ? cs.onPrimary.withValues(alpha: 0.8) : cs.onSurfaceVariant);
+    }
+    return ChatBubble(
+      mine: staff,
+      note: note,
+      showTail: showTail,
+      showAvatar: showAvatar && !staff,
+      sender: sender,
+      initials: sender,
+      time: at == null ? null : DateFormat('HH:mm').format(at),
+      status: status,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (content.trim().isNotEmpty) Text(content),
+        for (final f in files)
+          if ('${f['mime'] ?? ''}'.startsWith('image/') && m['id'] != null)
+            Padding(padding: const EdgeInsets.only(top: 6), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(
+              '${api.baseUrl}/api/chat/conversations/${Uri.encodeComponent(widget.conversationId)}/messages/${m['id']}/files/${f['id']}',
+              headers: {if (api.token != null) 'Authorization': 'Bearer ${api.token}'}, height: 160, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Text('🖼 ${f['name'] ?? ''}'))))
+          else if (files.isNotEmpty && !('${f['mime'] ?? ''}'.startsWith('image/') && m['id'] != null))
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text('📎 ${f['name'] ?? ''}', style: Theme.of(c).textTheme.labelSmall)),
+        if (pending != null && pending.paths.isNotEmpty) Text('📎 ×${pending.paths.length}', style: Theme.of(c).textTheme.labelSmall),
+        if (pending?.state == OutboxState.failed)
           Row(mainAxisSize: MainAxisSize.min, children: [
-            if (at != null) Text(DateFormat('dd MMM HH:mm').format(at), style: Theme.of(c).textTheme.labelSmall),
-            if (pending != null) ...[
-              const SizedBox(width: 4),
-              Icon(switch (pending.state) { OutboxState.sending => Icons.schedule, OutboxState.sent => Icons.done, OutboxState.failed => Icons.error_outline },
-                  size: 14, color: pending.state == OutboxState.failed ? cs.error : null, key: Key('outbox-${pending.state.name}')),
-              Text(' ${switch (pending.state) { OutboxState.sending => tDel(c, 'Sending', '发送中'), OutboxState.sent => tDel(c, 'Sent', '已发送'), OutboxState.failed => tDel(c, 'Failed', '失败') }}',
-                  style: Theme.of(c).textTheme.labelSmall),
-            ] else if (staff && !note) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.done_all, size: 14)),
+            TextButton(key: const Key('outbox-retry'), onPressed: () => _outbox.retry(pending!), child: Text(c.l10n.retry)),
+            TextButton(onPressed: () => _outbox.discard(pending!), child: Text(tDel(c, 'Discard', '放弃'))),
           ]),
-          if (pending?.state == OutboxState.failed)
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              TextButton(key: const Key('outbox-retry'), onPressed: () => _outbox.retry(pending!), child: Text(c.l10n.retry)),
-              TextButton(onPressed: () => _outbox.discard(pending!), child: Text(tDel(c, 'Discard', '放弃'))),
-            ]),
-          if (pending?.state == OutboxState.failed && pending?.rejected == false)
-            Text(tDel(c, 'Offline: will retry automatically', '离线：将自动重试'), style: Theme.of(c).textTheme.labelSmall),
-        ]),
-      ),
+        if (pending?.state == OutboxState.failed && pending?.rejected == false)
+          Text(tDel(c, 'Offline: will retry automatically', '离线：将自动重试'), style: Theme.of(c).textTheme.labelSmall),
+      ]),
     );
   }
 
@@ -341,9 +379,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
     final d = _d;
     final email = d?['kind'] == 'SUPPLIER_EMAIL' || d?['channel'] == 'EMAIL';
     final title = (d?['guestName'] as String?) ?? (d?['leadRef'] as String?) ?? tDel(context, 'Customer chat', '客户聊天');
-    final msgs = _msgs;
-    final pending = _outbox.forConversation(widget.conversationId);
-    final total = msgs.length + pending.length;
+    final rows = _thread();
     return Scaffold(
       key: const Key('support-chat-screen'),
       appBar: AppBar(title: Text(title), actions: [
@@ -363,18 +399,21 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
               : ListView.builder(
                   key: const Key('support-messages'),
                   reverse: true,
-                  padding: const EdgeInsets.all(12),
-                  itemCount: total,
+                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
+                  itemCount: rows.length,
                   itemBuilder: (c, i) {
-                    final idx = total - 1 - i;
-                    if (idx >= msgs.length) return _bubble(c, const {}, pending: pending[idx - msgs.length]);
-                    return _bubble(c, msgs[idx]);
+                    final row = rows[rows.length - 1 - i];
+                    if (row['date'] != null) return ChatDateSep('${row['date']}');
+                    return _bubble(c, (row['m'] as Map<String, dynamic>?) ?? const {}, pending: row['p'] as OutboxItem?,
+                        showTail: row['tail'] == true, showAvatar: row['start'] == true);
                   },
                 ),
         ),
-        SafeArea(
+        if (d != null) Material(
+          color: Theme.of(context).colorScheme.surface,
+          elevation: 4,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (_files.isNotEmpty)
                 Wrap(spacing: 6, children: [
@@ -394,19 +433,20 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                       : email ? tDel(context, 'Reply is sent by email.', '回复将通过邮件发送。') : tDel(context, 'The customer sees this reply.', '客户会看到此回复。'),
                   style: Theme.of(context).textTheme.labelSmall)),
               ]),
-              Row(children: [
-                IconButton(key: const Key('canned-btn'), tooltip: tDel(context, 'Canned replies', '快捷回复'), onPressed: _canned, icon: const Icon(Icons.bolt_outlined)),
-                IconButton(key: const Key('attach-btn'), tooltip: tDel(context, 'Attach photos', '添加照片'), onPressed: _attach, icon: const Icon(Icons.attach_file)),
-                Expanded(child: TextField(
+              ChatComposer(
+                leading: [
+                  IconButton(key: const Key('canned-btn'), tooltip: tDel(context, 'Canned replies', '快捷回复'), onPressed: _canned, icon: const Icon(Icons.bolt_outlined)),
+                  IconButton(key: const Key('attach-btn'), tooltip: tDel(context, 'Attach photos', '添加照片'), onPressed: _attach, icon: const Icon(Icons.attach_file)),
+                ],
+                input: TextField(
                   key: const Key('support-input'),
                   controller: _input, minLines: 1, maxLines: 4,
-                  decoration: InputDecoration(hintText: l.message, isDense: true),
+                  decoration: InputDecoration(hintText: l.message, isDense: true, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false, contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
                   onChanged: (_) => _typing(),
                   onSubmitted: (_) => _send(),
-                )),
-                const SizedBox(width: 8),
-                IconButton.filled(key: const Key('support-send'), onPressed: _send, icon: const Icon(Icons.send)),
-              ]),
+                ),
+                send: IconButton.filled(key: const Key('support-send'), onPressed: _send, icon: const Icon(Icons.send, size: 18)),
+              ),
             ]),
           ),
         ),

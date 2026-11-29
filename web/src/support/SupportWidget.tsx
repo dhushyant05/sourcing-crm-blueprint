@@ -94,11 +94,20 @@ export function SupportWidget({ mode }: { mode: Mode }) {
   const [consent, setConsent] = useState(false);
   const [hp, setHp] = useState({ website: '', company_url: '', honeypot: '' });
   const [unread, setUnread] = useState(0);
+  const [dark, setDark] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const bottom = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const knownIds = useRef<Set<string>>(new Set());
 
   const isPortal = mode === 'portal';
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = () => setDark(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
 
   const loadDesk = useCallback(async () => {
     const path = isPortal ? '/api/portal/support/status' : '/api/support/status';
@@ -291,7 +300,7 @@ export function SupportWidget({ mode }: { mode: Mode }) {
     <div className="pointer-events-none fixed z-[60] flex flex-col items-end gap-2 right-4 md:right-6 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-6">
       <button type="button" data-testid="support-widget-open" aria-label="Chat with Source Easy"
         onClick={() => { setOpen(true); setUnread(0); }}
-        className="pointer-events-auto relative flex h-14 w-14 items-center justify-center rounded-full bg-warm-500 text-white shadow-lift hover:bg-warm-600">
+        className="pointer-events-auto relative flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lift hover:bg-brand-700">
         <MessageCircle size={22} />
         {unread > 0 && (
           <span data-testid="support-widget-badge" className="absolute -right-1 -top-1 min-w-[20px] rounded-full bg-rose-500 px-1 text-center text-[11px] font-semibold leading-5 text-white">{unread > 99 ? '99+' : unread}</span>
@@ -318,7 +327,7 @@ export function SupportWidget({ mode }: { mode: Mode }) {
   );
 
   const productChip = (prefill.productTitle || conv?.productTitle) && (
-    <div className="border-b border-ink-100 bg-warm-50 px-3 py-2 text-xs text-ink-700" data-testid="support-product-chip">
+    <div className="border-b border-ink-100 bg-brand-50 px-3 py-2 text-xs text-ink-700 dark:border-ink-800 dark:bg-brand-500/10 dark:text-ink-200" data-testid="support-product-chip">
       About: <span className="font-medium">{prefill.productTitle || conv?.productTitle}</span>
       {prefill.productTitle && (
         <button type="button" className="ml-2 font-medium text-brand-700 hover:underline" onClick={() => openEnquiryForm()}>Or send an enquiry form</button>
@@ -330,12 +339,23 @@ export function SupportWidget({ mode }: { mode: Mode }) {
     <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3" data-testid="support-messages">
       {(conv?.messages ?? []).map((m) => (
         <div key={m.id} className={`flex ${mine(m) ? 'justify-end' : 'justify-start'}`}>
-          <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.kind === 'system' ? 'bg-ink-100 text-ink-600' : mine(m) ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-800'}`}>
+          <div className={`max-w-[85%] px-3 py-2 text-sm ${
+              m.kind === 'system'
+                ? 'rounded-2xl bg-ink-100 text-ink-600 dark:bg-ink-800 dark:text-ink-300'
+                : mine(m)
+                  ? 'rounded-2xl rounded-br-sm bg-brand-600 text-white'
+                  : 'rounded-2xl rounded-bl-sm bg-ink-100 text-ink-800 dark:bg-ink-800 dark:text-ink-100'
+            }`}>
             {!mine(m) && m.kind !== 'system' && <div className="mb-0.5 text-[10px] font-medium opacity-80">{m.senderName || 'Source Easy team'}</div>}
             {m.content.trim() && <div className="whitespace-pre-wrap break-words">{m.content}</div>}
             {m.attachments?.map((f) => (
               <WidgetFile key={f.id} file={f} portal={isPortal} light={mine(m)} />
             ))}
+            {m.at && m.kind !== 'system' && (
+              <div className={`mt-1 text-[10px] ${mine(m) ? 'text-right text-white/70' : 'text-ink-500 dark:text-ink-400'}`}>
+                {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </div>
+            )}
           </div>
         </div>
       ))}
@@ -353,7 +373,7 @@ export function SupportWidget({ mode }: { mode: Mode }) {
         <textarea className="input min-h-[40px] flex-1 resize-none !py-2 text-sm" rows={2} maxLength={desk?.maxMessage ?? 4000}
           value={draft} placeholder="Write a message…" onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} />
-        <button type="submit" disabled={busy || (!draft.trim() && !files.length)} className="rounded-md bg-warm-500 p-2 text-white hover:bg-warm-600 disabled:opacity-50" aria-label="Send"><Send size={16} /></button>
+        <button type="submit" disabled={busy || (!draft.trim() && !files.length)} className="rounded-full bg-brand-600 p-2 text-white hover:bg-brand-700 disabled:opacity-50" aria-label="Send"><Send size={16} /></button>
       </div>
     </form>
   );
@@ -385,7 +405,7 @@ export function SupportWidget({ mode }: { mode: Mode }) {
         <span>I agree to be contacted about this conversation.</span>
       </label>
       {err && <p className="mt-2 text-xs text-rose-600">{err}</p>}
-      <button type="submit" disabled={busy || !consent} className="btn mt-3 bg-warm-500 text-white hover:bg-warm-600 disabled:opacity-50" data-testid="support-start">{busy ? 'Starting…' : 'Start chat'}</button>
+      <button type="submit" disabled={busy || !consent} className="btn mt-3 bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50" data-testid="support-start">{busy ? 'Starting…' : 'Start chat'}</button>
     </form>
   );
 
@@ -396,7 +416,7 @@ export function SupportWidget({ mode }: { mode: Mode }) {
         <textarea className="input mt-1 min-h-[96px]" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={desk?.maxMessage ?? 4000} placeholder="How can we help?" data-testid="support-first-message" />
       </label>
       {err && <p className="mt-2 text-xs text-rose-600">{err}</p>}
-      <button type="submit" disabled={busy} className="btn mt-3 bg-warm-500 text-white hover:bg-warm-600 disabled:opacity-50">{busy ? 'Sending…' : 'Start chat'}</button>
+      <button type="submit" disabled={busy} className="btn mt-3 bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50">{busy ? 'Sending…' : 'Start chat'}</button>
     </form>
   );
 
@@ -419,11 +439,11 @@ export function SupportWidget({ mode }: { mode: Mode }) {
   );
 
   return (
-    <>
+    <div className={dark ? 'dark' : undefined}>
       {bubble}
       {open && (
         <div data-testid={isPortal ? 'support-widget-portal' : 'support-widget'}
-          className="fixed inset-0 z-[60] flex flex-col bg-white md:inset-auto md:bottom-6 md:right-6 md:h-[540px] md:w-[360px] md:overflow-hidden md:rounded-2xl md:border md:border-ink-200 md:shadow-lift">
+          className="fixed inset-0 z-[60] flex flex-col bg-white dark:bg-ink-950 dark:text-ink-100 md:inset-auto md:bottom-6 md:right-6 md:h-[540px] md:w-[360px] md:overflow-hidden md:rounded-2xl md:border md:border-ink-200 md:shadow-lift dark:md:border-ink-700">
           {header}
           {productChip}
           {err && view !== 'form' && <p className="px-3 py-1 text-xs text-rose-600">{err}</p>}
@@ -437,6 +457,6 @@ export function SupportWidget({ mode }: { mode: Mode }) {
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }
