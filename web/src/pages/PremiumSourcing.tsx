@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BadgeCheck, CreditCard, FileText, Image as ImageIcon, Library, RefreshCw, Save, Search, Settings2, Share2, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { BadgeCheck, Copy, CreditCard, KeyRound, FileText, Image as ImageIcon, Library, RefreshCw, Save, Search, Settings2, Share2, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { PageHeader } from '../components/ui';
+import { useApp } from '../lib/store';
 import { staffReq, staffToken } from '../catalog/api';
 
 // Staff board for premium "Find a supplier" requests. The server masks per role (China: no customer identity; India: no supplier identity).
@@ -149,6 +150,7 @@ function ResultForm({ initial, onSave, busy }: { initial: Result | null; onSave:
 }
 
 function FeeSettings() {
+  const { session } = useApp(); const isSa = session?.role === 'SUPER_ADMIN';
   const [d, setD] = useState<{ data: Fee | null; history: Fee[]; payment: { configured: boolean; mode: string; webhookUrl: string } } | null>(null);
   const [f, setF] = useState({ enabled: false, libraryFee: '', sourcingFee: '', expressSurcharge: '0', gstPct: '18', pitch: '' }), [rules, setRules] = useState<{ category: string; libraryFee: string; sourcingFee: string }[]>([]);
   const [msg, setMsg] = useState<string | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
@@ -183,13 +185,62 @@ function FeeSettings() {
         <button disabled={busy} onClick={() => void save()} className="btn-primary"><Save size={16} />Save new fee version</button>
       </div>
       <div className="space-y-4">
-        <div className="card p-5 text-sm"><p className="flex items-center gap-2 font-medium"><Settings2 size={16} />Payment gateway (Cashfree)</p>
-          <p className="mt-2">Status: {d?.payment.configured ? <span className="text-emerald-700">keys set ({d.payment.mode})</span> : <span className="text-amber-700">not configured — set CASHFREE_* on the server</span>}</p>
-          <p className="mt-2 text-xs text-ink-500">Webhook URL for the Cashfree dashboard:</p><code className="mt-1 block break-all rounded bg-ink-50 p-2 text-xs dark:bg-ink-900">{d?.payment.webhookUrl}</code></div>
+        {isSa ? <GatewayKeys onChange={() => void load()} /> : <div className="card p-5 text-sm"><p className="flex items-center gap-2 font-medium"><Settings2 size={16} />Payment gateway (Cashfree)</p>
+          <p className="mt-2">Status: {d?.payment.configured ? <span className="text-emerald-700">keys set ({d.payment.mode})</span> : <span className="text-amber-700">not configured — the super admin adds the keys here</span>}</p>
+          <p className="mt-2 text-xs text-ink-500">Webhook URL for the Cashfree dashboard:</p><code className="mt-1 block break-all rounded bg-ink-50 p-2 text-xs dark:bg-ink-900">{d?.payment.webhookUrl}</code></div>}
         <div className="card p-5"><p className="font-medium">Fee history</p>
           <ul className="mt-2 space-y-2 text-xs">{d?.history.map((h) => <li key={h.id} className="rounded-lg bg-ink-50 p-2 dark:bg-ink-900"><b>v{h.id}</b> · {h.enabled ? 'on' : 'off'} · library {inr(h.libraryFee)} · sourcing {inr(h.sourcingFee)} · express {inr(h.expressSurcharge)} · GST {h.gstPct}%{h.categoryRules.length ? ` · ${h.categoryRules.length} tiers` : ''}<br /><span className="text-ink-500">{when(h.createdAt)}{h.createdByName ? ` · ${h.createdByName}` : ''}</span></li>)}
             {d && !d.history.length && <li className="text-ink-400">No fee saved yet.</li>}</ul></div>
       </div>
+    </div>
+  );
+}
+
+type Gateway = { source: 'settings' | 'env' | 'none'; configured: boolean; mode: 'sandbox' | 'production'; appId: string | null; secret: string | null; webhookSecret: string | null; webhookUsesSecret: boolean; updatedAt: string | null; updatedBy: string | null; unreadable: boolean; envConfigured: boolean; webhookUrl: string };
+type GatewayLog = { action: string; by: string | null; at: string; detail: Record<string, unknown> | null };
+const SRC: Record<Gateway['source'], string> = { settings: 'Saved here', env: 'Server environment (fallback)', none: 'Not configured' };
+
+/** Super admin only: Cashfree keys, encrypted on the server. Secrets are write-only — the API only ever returns the last 4. */
+function GatewayKeys({ onChange }: { onChange: () => void }) {
+  const [g, setG] = useState<{ data: Gateway; history: GatewayLog[] } | null>(null);
+  const [f, setF] = useState({ mode: 'sandbox' as Gateway['mode'], appId: '', secretKey: '', webhookSecret: '' });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null), [busy, setBusy] = useState(false), [copied, setCopied] = useState(false);
+  const take = (x: { data: Gateway; history: GatewayLog[] }) => { setG(x); setF({ mode: x.data.mode, appId: x.data.source === 'settings' ? x.data.appId ?? '' : '', secretKey: '', webhookSecret: '' }); };
+  const load = () => staffReq<{ data: Gateway; history: GatewayLog[] }>('GET', '/api/premium-sourcing/gateway').then(take).catch((e) => setMsg({ ok: false, text: e.message }));
+  useEffect(() => { void load(); }, []);
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setMsg(null); try { await fn(); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); } };
+  const body = (extra: Record<string, unknown> = {}) => ({ mode: f.mode, appId: f.appId.trim(), ...(f.secretKey ? { secretKey: f.secretKey } : {}), ...(f.webhookSecret ? { webhookSecret: f.webhookSecret } : {}), ...extra });
+  const save = () => run(async () => { take(await staffReq('PUT', '/api/premium-sourcing/gateway', body())); setMsg({ ok: true, text: 'Keys saved (encrypted). Payments now use these keys.' }); onChange(); });
+  const test = () => run(async () => { const r = await staffReq<{ data: { ok: boolean; message: string } }>('POST', '/api/premium-sourcing/gateway/test', f.appId.trim() ? body() : {}); setMsg({ ok: r.data.ok, text: r.data.message }); void staffReq<{ data: Gateway; history: GatewayLog[] }>('GET', '/api/premium-sourcing/gateway').then(setG).catch(() => {}); });
+  const clearWebhook = () => run(async () => { take(await staffReq('PUT', '/api/premium-sourcing/gateway', { clearWebhookSecret: true })); setMsg({ ok: true, text: 'Webhook secret cleared — the Secret Key is used to verify webhooks.' }); });
+  const clear = () => { if (!confirm('Remove the saved Cashfree keys? Payments stop (or fall back to the server environment keys, if any).')) return;
+    void run(async () => { take(await staffReq('DELETE', '/api/premium-sourcing/gateway?confirm=1')); setMsg({ ok: true, text: 'Saved keys removed.' }); onChange(); }); };
+  const copy = async () => { try { await navigator.clipboard.writeText(g?.data.webhookUrl ?? ''); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ } };
+  const v = g?.data, saved = v?.source === 'settings';
+  return (
+    <div className="card space-y-3 p-5 text-sm" data-testid="gateway-keys">
+      <div className="flex items-center justify-between gap-2"><p className="flex items-center gap-2 font-medium"><KeyRound size={16} />Payment gateway (Cashfree)</p>
+        {v && <span className={`rounded-full px-2 py-0.5 text-xs ${v.configured ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950' : 'bg-amber-50 text-amber-700 dark:bg-amber-950'}`}>{v.configured ? `Active · ${v.mode}` : 'Not configured'}</span>}</div>
+      <p className="text-xs text-ink-500">Only the super admin sees this card. Keys are encrypted on the server and never shown again after saving. Source: <b>{v ? SRC[v.source] : '…'}</b></p>
+      {v?.unreadable && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950">The saved keys can’t be decrypted (the server secret changed). Please enter the keys again.</p>}
+      <label className="block"><span className="label">Mode</span><select className="input" value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as Gateway['mode'] })}><option value="sandbox">Sandbox (test payments)</option><option value="production">Production (live payments)</option></select></label>
+      <label className="block"><span className="label">App ID</span><input className="input" autoComplete="off" spellCheck={false} value={f.appId} placeholder={v?.source === 'env' ? `${v.appId} (from server env)` : 'Cashfree App ID'} onChange={(e) => setF({ ...f, appId: e.target.value })} /></label>
+      <label className="block"><span className="label">Secret Key</span><input className="input" type="password" autoComplete="new-password" value={f.secretKey} placeholder={saved && v?.secret ? 'Leave blank to keep the saved key' : 'Cashfree Secret Key'} onChange={(e) => setF({ ...f, secretKey: e.target.value })} />
+        {saved && v?.secret && <span className="mt-1 block text-xs text-ink-500">Saved {v.secret} · {v.updatedBy ?? '—'} · {when(v.updatedAt)}</span>}</label>
+      <label className="block"><span className="label">Webhook secret (optional)</span><input className="input" type="password" autoComplete="new-password" value={f.webhookSecret} placeholder="Blank = verify webhooks with the Secret Key" onChange={(e) => setF({ ...f, webhookSecret: e.target.value })} />
+        {saved && v?.webhookSecret && <span className="mt-1 flex items-center gap-2 text-xs text-ink-500">Saved {v.webhookSecret}<button className="btn-ghost px-1 py-0 text-xs" disabled={busy} onClick={() => void clearWebhook()}>Clear</button></span>}</label>
+      <div><span className="label">Webhook URL (paste in the Cashfree dashboard)</span>
+        <div className="flex items-center gap-2"><code className="block flex-1 break-all rounded bg-ink-50 p-2 text-xs dark:bg-ink-900" data-testid="gateway-webhook-url">{v?.webhookUrl}</code>
+          <button className="btn-outline px-2" onClick={() => void copy()} aria-label="Copy webhook URL"><Copy size={14} />{copied ? 'Copied' : 'Copy'}</button></div></div>
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-rose-600'}`} data-testid="gateway-msg">{msg.text}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-primary" disabled={busy || !f.appId.trim() || (!f.secretKey && !(saved && v?.secret && !v.unreadable))} onClick={() => void save()}><Save size={16} />{saved ? 'Save changes' : 'Save keys'}</button>
+        <button className="btn-outline" disabled={busy || (!f.appId.trim() && !v?.configured)} onClick={() => void test()}><BadgeCheck size={16} />Test connection</button>
+        {saved && <button className="btn-ghost text-rose-600" disabled={busy} onClick={clear}><Trash2 size={16} />Remove keys</button>}
+      </div>
+      <p className="text-xs text-ink-500">Customers see “coming soon” until keys are active <i>and</i> the service is switched on with a fee.</p>
+      {!!g?.history.length && <details className="text-xs"><summary className="cursor-pointer text-ink-500">Change log</summary>
+        <ul className="mt-2 space-y-1">{g.history.map((h, i) => <li key={i}><b>{h.action.toLowerCase()}</b>{h.detail?.mode ? ` · ${String(h.detail.mode)}` : ''}{h.detail?.ok != null ? ` · ${h.detail.ok ? 'ok' : 'failed'}` : ''} · {h.by ?? '—'} · {when(h.at)}</li>)}</ul></details>}
     </div>
   );
 }
