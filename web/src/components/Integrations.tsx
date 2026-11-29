@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { staffReq } from '../catalog/api';
 import { AiIndexCard } from './AiIndex';
 import { useApp } from '../lib/store';
+import { FirebasePushCard } from './FirebasePushCard';
 
 interface Field { name: string; label: string; kind: 'text' | 'url' | 'number' | 'select' | 'email' | 'host'; secret?: boolean; options?: string[]; default?: string | number; placeholder?: string; help?: string;
   showIf?: { field: string; in: string[] }; value: string | null; saved?: boolean; masked?: string | null }
@@ -124,6 +125,7 @@ export function IntegrationsSection() {
             <p className="mt-1 text-xs text-ink-500">App ID, Secret Key and webhook secret for Premium sourcing payments are kept with the Premium sourcing settings, with the same encryption.</p>
             <a className="btn-outline mt-3 inline-flex" href="#/premium">Open Premium sourcing → Fees &amp; payment</a></div>
         </section>
+        {api.storage && <FirebasePushCard />}
       </div>
     </section>
   );

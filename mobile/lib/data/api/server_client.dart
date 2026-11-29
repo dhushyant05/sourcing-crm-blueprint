@@ -68,9 +68,10 @@ class ServerClient {
   }
 
   /// Streams files to a multipart endpoint (videos up to 100 MB are not loaded into memory).
-  Future<dynamic> upload(String path, List<String> filePaths, {void Function(double)? onProgress, String field = 'files', bool retried = false}) async {
+  Future<dynamic> upload(String path, List<String> filePaths, {void Function(double)? onProgress, String field = 'files', bool retried = false, Map<String, String> fields = const {}}) async {
     final req = http.MultipartRequest('POST', _uri(path))
-      ..headers.addAll({'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'});
+      ..headers.addAll({'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'})
+      ..fields.addAll(fields);
     for (final f in filePaths) {
       req.files.add(await http.MultipartFile.fromPath(field, f, filename: f.split('/').last));
     }
@@ -84,7 +85,7 @@ class ServerClient {
     } on http.ClientException catch (e) {
       throw OfflineException(e);
     }
-    if (await _reauth(res.statusCode, path, retried)) return upload(path, filePaths, onProgress: onProgress, field: field, retried: true);
+    if (await _reauth(res.statusCode, path, retried)) return upload(path, filePaths, onProgress: onProgress, field: field, retried: true, fields: fields);
     final j = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body);
     if (res.statusCode >= 400) {
       throw ApiException((j is Map ? j['error'] : null)?.toString() ?? 'HTTP ${res.statusCode}', statusCode: res.statusCode);
@@ -241,6 +242,25 @@ class ServerClient {
 
   Future<Map<String, dynamic>> sendSupportReply(String id, String content, {bool internal = false}) =>
       _data('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/messages', {'content': content, if (internal) 'internal': true});
+
+  /// Support chat attachments (photos, PDFs) with an optional caption; staff-only when [internal].
+  Future<Map<String, dynamic>> sendSupportFiles(String id, String content, List<String> paths, {bool internal = false}) async {
+    final j = await upload('/api/chat/conversations/${Uri.encodeComponent(id)}/messages', paths, fields: {'content': content, if (internal) 'internal': 'true'}) as Map<String, dynamic>;
+    return (j['data'] as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> claimConversation(String id, {bool release = false}) =>
+      _data('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/claim', {if (release) 'release': true});
+
+  Future<bool> muteConversation(String id, bool muted) async =>
+      (await _data('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/mute', {'muted': muted}))['muted'] == true;
+
+  Future<Map<String, dynamic>> convertSupportLead(String id) => _data('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/convert-lead', <String, dynamic>{});
+
+  Future<List<Map<String, dynamic>>> cannedReplies() => _list('GET', '/api/chat/canned');
+
+  /// Firebase client identifiers set by the super admin ({enabled:false} until configured).
+  Future<Map<String, dynamic>> pushConfig() => _data('GET', '/api/push/config');
 
   Future<void> markConversationRead(String id) async {
     await send('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/read');

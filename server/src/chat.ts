@@ -605,6 +605,13 @@ export class ChatStore {
 
   messageFiles(messageId: string) { return this.uploads.list(chatFileKey(messageId)); }
 
+  async isMuted(userId: string, conversationId: string) {
+    return !!(await this.db.get('SELECT 1 AS x FROM chat_mutes WHERE user_id = ? AND conversation_id = ?', userId, conversationId).catch(() => null));
+  }
+  async setMuted(userId: string, conversationId: string, muted: boolean) {
+    if (muted) await this.db.run('INSERT INTO chat_mutes (user_id, conversation_id) VALUES (?,?) ON CONFLICT DO NOTHING', userId, conversationId);
+    else await this.db.run('DELETE FROM chat_mutes WHERE user_id = ? AND conversation_id = ?', userId, conversationId);
+  }
   async canned() {
     return (await this.db.all('SELECT * FROM chat_canned_replies ORDER BY lower(title), id')).map((r: any) => ({
       id: r.id, title: r.title, body: r.body, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,

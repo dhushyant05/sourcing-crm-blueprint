@@ -335,6 +335,14 @@ class SourceEasyRepository {
   Future<Map<String, dynamic>> sendSupportReply(String id, String content, {bool internal = false}) =>
       api.sendSupportReply(id, content, internal: internal);
   Future<void> markConversationRead(String id) => api.markConversationRead(id);
+  Future<Map<String, dynamic>> sendSupportFiles(String id, String content, List<String> paths, {bool internal = false}) =>
+      api.sendSupportFiles(id, content, paths, internal: internal);
+  Future<Map<String, dynamic>> claimConversation(String id, {bool release = false}) => api.claimConversation(id, release: release);
+  Future<bool> muteConversation(String id, bool muted) => api.muteConversation(id, muted);
+  Future<Map<String, dynamic>> convertSupportLead(String id) => api.convertSupportLead(id);
+  Future<List<Map<String, dynamic>>> cannedReplies() => api.cannedReplies();
+  Future<Map<String, dynamic>> pushConfig() => api.pushConfig();
+
   Future<void> typingPing(String id) => api.typingPing(id);
 
   Future<Map<String, dynamic>> chatPresence() => api.chatPresence();

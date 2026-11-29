@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../services/session.dart';
 import '../widgets/language_switch.dart';
 import '../widgets/common.dart';
+import '../widgets/delete_lead.dart' show tDel;
 import '../widgets/presence_toggle.dart';
 import 'chat_screen.dart';
 import 'conversation_screen.dart';
@@ -21,6 +22,9 @@ class ChatListScreen extends StatefulWidget {
 class _ChatListScreenState extends State<ChatListScreen> {
   late Future<_InboxData> _f;
   String? _inboxId;
+  /// Customer support inbox filter: all, waiting (customer awaiting a reply, oldest first) or mine (claimed by me).
+  String _supportTab = 'all';
+  static const _supportInbox = 'inbox-customer-support';
 
   @override
   void initState() {
@@ -185,10 +189,24 @@ class _ChatListScreenState extends State<ChatListScreen> {
               ),
               ...data.inboxes.where((i) => i['kind'] == 'TEAM').map((i) => _inboxTile(c, l, i)),
               const Divider(),
+              if (_inboxId == _supportInbox)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: SegmentedButton<String>(
+                    key: const Key('support-tabs'),
+                    segments: [
+                      ButtonSegment(value: 'all', label: Text(tDel(c, 'All', '全部'))),
+                      ButtonSegment(value: 'waiting', label: Text('${tDel(c, 'Waiting', '等待中')} (${data.threads.where((t) => t['waitingSince'] != null).length})')),
+                      ButtonSegment(value: 'mine', label: Text(tDel(c, 'Mine', '我的'))),
+                    ],
+                    selected: {_supportTab},
+                    onSelectionChanged: (v) => setState(() => _supportTab = v.first),
+                  ),
+                ),
               if (data.threads.isEmpty)
                 Padding(padding: const EdgeInsets.all(24), child: Text(l.noLeads, textAlign: TextAlign.center))
               else
-                ...data.threads.map((th) {
+                ..._visible(c, data.threads).map((th) {
                   final unread = (th['unread'] as num?)?.toInt() ?? 0;
                   final kind = th['kind'] as String?;
                   final title = kind == 'CHANNEL' || kind == 'DM'
@@ -198,7 +216,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   return ListTile(
                     leading: const Icon(Icons.forum_outlined),
                     title: Text(title),
-                    subtitle: (th['lastBody'] as String?) != null ? Text('${th['lastBody']}', maxLines: 1, overflow: TextOverflow.ellipsis) : null,
+                    subtitle: _subtitle(c, th),
                     trailing: unread > 0
                         ? CircleAvatar(radius: 10, backgroundColor: Colors.red, child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 10)))
                         : const Icon(Icons.chevron_right),
@@ -235,6 +253,33 @@ class _ChatListScreenState extends State<ChatListScreen> {
         ),
       ),
     );
+  }
+
+  List<Map<String, dynamic>> _visible(BuildContext c, List<Map<String, dynamic>> all) {
+    if (_inboxId != _supportInbox || _supportTab == 'all') return all;
+    if (_supportTab == 'mine') {
+      final me = c.read<Session>().userId;
+      return all.where((t) => me != null && t['assignedTo'] == me).toList();
+    }
+    final w = all.where((t) => t['waitingSince'] != null).toList();
+    w.sort((a, b) => '${a['waitingSince']}'.compareTo('${b['waitingSince']}'));
+    return w;
+  }
+
+  Widget? _subtitle(BuildContext c, Map<String, dynamic> th) {
+    final last = th['lastBody'] as String?;
+    final waiting = DateTime.tryParse('${th['waitingSince'] ?? ''}')?.toLocal();
+    final who = th['assignedToName'] as String?;
+    final me = c.read<Session>().userId;
+    final tags = [
+      if (waiting != null) tDel(c, 'Waiting ${waitedFor(waiting)}', '已等待 ${waitedFor(waiting)}'),
+      if (th['assignedTo'] != null) th['assignedTo'] == me ? tDel(c, 'Mine', '我的') : tDel(c, 'Taken by ${who ?? '—'}', '${who ?? '—'} 处理中'),
+    ];
+    if (last == null && tags.isEmpty) return null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (last != null) Text(last, maxLines: 1, overflow: TextOverflow.ellipsis),
+      if (tags.isNotEmpty) Text(tags.join(' · '), style: TextStyle(fontSize: 12, color: waiting != null ? Colors.red.shade700 : null)),
+    ]);
   }
 
   Widget _internalTile(BuildContext c, Map<String, dynamic> item, IconData icon) {

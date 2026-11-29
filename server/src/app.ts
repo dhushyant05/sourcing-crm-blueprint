@@ -36,6 +36,7 @@ import { GreetingStore, GreetingError, cleanGreeting, publishProblems, problemCo
 import { ShippingStore, SrError, cleanFields, CUSTOMER_FIELDS, SR_OPEN, SR_STAGES, STAGE_LABEL, srKey, type ShippingRequest } from './shipping.js';
 import { ShipmentStore, SHIP_CHINA_KEYS, SHIP_INDIA_KEYS, CHINA_SHIP_STATUS, INDIA_SHIP_STATUS, shipRank, type Shipment } from './shipments.js';
 import { PushStore } from './push.js';
+import { PushSettings, registerPushSettings } from './push-settings.js';
 import { AssignStore, type Assignment, type Office, type NotifKind } from './assign.js';
 import { WorkflowStore, warnAt, type LeadEvent, type EventKind, type Vis } from './workflow.js';
 import { PortalStore, PortalError, loginView, tempPassword, customerStage, sourcingFlow, freightFlow, PORTAL_MIN_PASSWORD, type CustomerUser } from './portal.js';
@@ -117,10 +118,23 @@ export async function buildApp(o: AppOptions) {
   const assign = new AssignStore(o.db, o.bus);
   const push = o.push ?? new PushStore(o.db);
   const KIND_EN: Record<string, string> = { CHAT_MESSAGE: 'New chat message', ORDER_UPDATE: 'Order updated', ORDER_SHIPPED: 'Order shipped', SHIPMENT_UPDATE: 'Shipment updated', ORDER_NEW: 'New order', ASSIGNED: 'Lead assigned to you', QUEUE: 'New lead in queue', RETURNED: 'Lead returned', QUOTE_ACCEPTED: 'Quote accepted', QUOTE_REJECTED: 'Quote rejected', LEAD_CLOSED: 'Lead closed', LEAD_COMPLETED: 'Lead completed', FOLLOW_UP: 'Follow-up due', REVISE_REQUESTED: 'Revision requested', SENT_BACK: 'Sent back — needs info', INFO_PROVIDED: 'Info added — lead re-sent', QUOTE_REVISED: 'Quote revised', SLA_WARN: 'SLA warning', SLA_BREACH: 'SLA breached', PRIORITY: 'Priority changed', LOGIN_REQUEST: 'Customer portal login requested', PORTAL_REQUEST: 'New request from customer portal', SHIP_REQUEST: 'New shipping request', SHIP_REQUEST_UPDATE: 'Shipping request updated', SHIP_SLA_WARN: 'Shipping request SLA warning', SHIP_SLA_BREACH: 'Shipping request SLA breached', SHIP_READY: 'Shipping request ready to book' };
-  if (push.enabled) assign.onNotify = (ids, n) => {
-    const det = n.detail ? ` — ${String(n.detail).replace(/^(production|ship|payment):/, '').replace(/_/g, ' ')}` : '';
-    void push.send(ids, { title: `${KIND_EN[n.kind] ?? 'Source Easy'}${n.leadRef ? ` · ${n.leadRef}` : ''}`, body: `${n.product ?? ''}${det}${n.byName ? ` (${n.byName})` : ''}`.trim() || 'Source Easy',
-      data: { id: n.id, leadId: n.leadId ?? n.conversationId ?? '', kind: n.kind, conversationId: n.conversationId ?? '' } }).catch((e) => app.log.warn(e, 'push failed'));
+  // Push (FCM) is configured at runtime by the super admin (Settings → Push notifications); a no-op until then.
+  const pushSettings = new PushSettings(o.db, o.jwtSecret, push, app.log);
+  await pushSettings.load();
+  assign.onNotify = (ids, n) => {
+    if (!push.enabled) return;
+    void (async () => {
+      const det = n.detail ? ` — ${String(n.detail).replace(/^(production|ship|payment):/, '').replace(/_/g, ' ')}` : '';
+      const title = `${KIND_EN[n.kind] ?? 'Source Easy'}${n.leadRef ? ` · ${n.leadRef}` : ''}`;
+      // One alert per conversation on the phone (newer messages replace the older alert).
+      const tag = n.conversationId ? `se-chat-${n.conversationId}` : `se-${n.id}`;
+      const data = { id: n.id, leadId: n.leadId ?? '', kind: n.kind, conversationId: n.conversationId ?? '' };
+      // Privacy: China-side users get the SE reference + product only (same as their in-app system notifications).
+      const china = ids.filter((id) => { const u = o.users.byId(id); return !!u && isChinaRole(u.role); });
+      const rest = ids.filter((id) => !china.includes(id));
+      if (rest.length) await push.send(rest, { title, body: `${n.product ?? ''}${det}${n.byName ? ` (${n.byName})` : ''}`.trim() || 'Source Easy', data, tag });
+      if (china.length) await push.send(china, { title: `Source Easy${n.leadRef ? ` · ${n.leadRef}` : ''}`, body: n.product || 'Source Easy', data, tag });
+    })().catch((e) => app.log.warn(e, 'push failed'));
   };
   const quotes = new QuoteStore(o.db);
   const customers = new CustomerStore(o.db);
@@ -827,6 +841,7 @@ export async function buildApp(o: AppOptions) {
     registerStaffPremium(api, premiumDeps, premiumPay, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     registerGatewayAdmin(api, paymentSettings, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     registerIntegrationsAdmin(api, integrations, (id) => (id ? o.users.byId(id)?.name ?? null : null));
+    registerPushSettings(api, pushSettings, push, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     api.post<{ Body: { dryRun?: boolean | string; confirm?: unknown } }>('/api/catalog/sourcing-drafts/backfill', async (req, reply) => {
       if (req.user!.role !== 'SUPER_ADMIN') throw new Forbidden('Super admin only');
       const dryRun = req.body?.dryRun === true || req.body?.dryRun === 'true';

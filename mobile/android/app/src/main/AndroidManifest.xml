@@ -49,6 +49,7 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <receiver android:name=".NotifActionReceiver" android:exported="false"/>
         <service
             android:name=".ChatAlertService"
             android:exported="false"

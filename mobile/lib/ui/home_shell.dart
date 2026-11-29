@@ -1,5 +1,7 @@
 import 'dart:async';
 import '../services/push.dart';
+import '../services/chat_outbox.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'screens/customers_screen.dart';
 import 'package:flutter/material.dart';
 import 'widgets/version_label.dart';
@@ -41,19 +43,43 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _nc = NotificationCenter(ses.repo)..onChange = ses.onServerChange;
     WidgetsBinding.instance.addObserver(this);
     _nc.onOpen = _openTarget;
+    // Replies (screen, notification quick reply) go through one offline queue: sending / sent / failed, retried on reconnect.
+    ChatOutbox.instance ??= ChatOutbox(() => context.read<Session>().repo);
+    ChatOutbox.instance!.repo = () => context.read<Session>().repo;
+    unawaited(ChatOutbox.instance!.start());
+    try { _net = Connectivity().onConnectivityChanged.listen((r) { if (!r.contains(ConnectivityResult.none)) unawaited(ChatOutbox.instance?.kick()); }, onError: (_) {}); } catch (_) {}
+    _nc.onQuickReply = (cid, text) async {
+      final it = await ChatOutbox.instance!.send(cid, text);
+      return it.state != OutboxState.failed || !it.rejected; // queued offline counts as done
+    };
     // Marketplace Team is catalog-only but still works the Customer support desk, so it needs chat alerts too.
     if (!ses.perms.catalogOnly || ses.perms.canSupportDesk) {
       _nc.start();
       _nc.requestPermission();
-      unawaited(Push.init(ses.registerDevice));
-      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) { unawaited(_nc.openLaunchTarget()); _keepAlive(); } });
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) { unawaited(_nc.openLaunchTarget()); unawaited(_initPush()); } });
     }
   }
 
-  /// Support-desk staff: keep a foreground "listening" service so website chat alerts still arrive in the background.
+  StreamSubscription? _net;
+
+  /// Firebase push when the super admin has configured it; otherwise the keep-alive service is the fallback.
+  Future<void> _initPush() async {
+    final ses = context.read<Session>();
+    final t = await Push.init(ses.registerDevice, config: () => ses.repo.pushConfig());
+    _nc.fcmActive = t != null;
+    if (!mounted) return;
+    if (_nc.fcmActive) {
+      if (_nc.keepAlive) unawaited(_nc.stopKeepAlive());
+    } else {
+      _keepAlive();
+    }
+  }
+
+  /// Support-desk staff without Firebase push: keep a foreground "listening" service so website chat alerts still arrive
+  /// in the background.
   void _keepAlive() {
     final ses = context.read<Session>();
-    if (!ses.perms.canSupportDesk) return;
+    if (!ses.perms.canSupportDesk || _nc.fcmActive) return;
     unawaited(_nc.startKeepAlive(title: 'Source Easy', body: context.l10n.chatAlertsListening));
   }
 
@@ -71,7 +97,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // is closed it stops, unless the keep-alive service holds the process (the engine is cached and keeps running).
     if (st == AppLifecycleState.resumed) {
       _nc.start();
-      _keepAlive();
+      unawaited(ChatOutbox.instance?.kick());
+      if (_nc.fcmActive) { _keepAlive(); } else { unawaited(_initPush()); }
     } else if (st == AppLifecycleState.detached && !_nc.keepAlive) {
       _nc.stop();
     }
@@ -81,6 +108,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_nc.stopKeepAlive()); // signed out
+    _net?.cancel();
+    ChatOutbox.instance?.stop();
     _nc.dispose();
     super.dispose();
   }
