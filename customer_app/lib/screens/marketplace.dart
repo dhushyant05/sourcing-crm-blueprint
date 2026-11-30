@@ -303,6 +303,39 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     ]);
   }
 
+  List<Widget> _productReels(Json p) {
+    final reels = reelsOnProduct(p);
+    if (reels.isEmpty) return const [];
+    return [
+      const SizedBox(height: 16),
+      const Text('Trending video', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      const SizedBox(height: 8),
+      SizedBox(
+        key: const Key('product-reels'),
+        height: 220,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: reels.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          itemBuilder: (c, i) => SizedBox(
+            width: 124,
+            child: ReelCard(
+              api: widget.api,
+              reel: reels[i],
+              active: i == 0,
+              showProductLink: false,
+              onTap: () => openReelsViewer(c, widget.api, reels, i, (ctx, slug) {
+                if (slug == widget.slug || !ctx.mounted) return;
+                Navigator.push(ctx, MaterialPageRoute<void>(builder: (_) => ProductDetailScreen(api: widget.api, slug: slug, signedIn: widget.signedIn, onSignIn: widget.onSignIn)));
+              }),
+              onViewProduct: () {},
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
   Future<void> _enquire() async {
     try {
       final r = await widget.api.catalogEnquire('${_p!['id']}', {
@@ -350,6 +383,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ? Center(child: _err == null ? const CircularProgressIndicator() : Text(_err!))
           : ListView(padding: const EdgeInsets.all(16), children: [
               _gallery(p),
+              ..._productReels(p),
               const SizedBox(height: 16),
               if (p['isSample'] == true) const Text('SAMPLE', style: TextStyle(fontWeight: FontWeight.w700, color: brandDark)),
               Text('${p['title']}', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),

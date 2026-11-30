@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Flame, Play, ShoppingBag, Volume2, VolumeX, X } from 'lucide-react';
 import { priceLabel, useCurrency } from './currency';
-import type { Price } from './types';
+import type { Price, Product } from './types';
 
 /** One public reel: a short vertical video linked to a published product. Only public product-card fields. */
 export type Reel = {
@@ -22,6 +22,22 @@ export async function fetchReels(): Promise<Reel[]> {
 
 function go(path: string) { history.pushState({}, '', path); dispatchEvent(new PopStateEvent('popstate')); }
 export const productHref = (r: Reel) => `/p/${encodeURIComponent(r.product.slug)}`;
+
+/** Build reel cards from a public product payload so the product-page gallery can reuse the viewer. */
+export function productReels(p: Product): Reel[] {
+  const cover = (p.images ?? []).find((i) => i.cover) ?? p.images?.[0];
+  const image = cover ? { id: cover.id, url: cover.url ?? null, cardUrl: cover.cardUrl ?? null } : null;
+  return (p.videos ?? []).map((v) => ({
+    id: v.id, title: v.title || p.title, durationSec: v.durationSec, mime: v.mime,
+    videoUrl: v.videoUrl, posterUrl: v.posterUrl,
+    product: {
+      id: p.id, slug: p.slug, title: p.title, price: p.price, moq: p.moq ?? null, unit: p.unit ?? null,
+      clearance: p.clearance, clearancePrice: p.clearancePrice, clearanceDiscountPct: p.clearanceDiscountPct,
+      isSample: p.isSample, image,
+    },
+  }));
+}
+
 
 export function usePrefersReducedMotion() {
   const q = '(prefers-reduced-motion: reduce)';
@@ -230,7 +246,7 @@ function ReelGridCard({ reel, onOpen }: { reel: Reel; onOpen: () => void }) {
  * Full-screen vertical reels viewer: swipe/scroll up and down between videos (scroll-snap), tap to mute/unmute,
  * a prominent "Shop now" button to the product page, a close X. Esc / arrow keys on desktop.
  */
-export function ReelsViewer({ reels, start, onClose }: { reels: Reel[]; start: number; onClose: () => void }) {
+export function ReelsViewer({ reels, start, onClose, onShop, shopLabel }: { reels: Reel[]; start: number; onClose: () => void; onShop?: (r: Reel) => void; shopLabel?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [idx, setIdx] = useState(start);
   const [muted, setMuted] = useState(true);
@@ -267,7 +283,7 @@ export function ReelsViewer({ reels, start, onClose }: { reels: Reel[]; start: n
       <div ref={box} className="no-scrollbar relative z-0 h-[100dvh] snap-y snap-mandatory overflow-y-auto overscroll-contain">
         {reels.map((r, i) => (
           <ViewerSlide key={r.id} reel={r} active={i === idx} near={Math.abs(i - idx) <= 1} muted={muted}
-            onTap={toggleMute} pulse={i === idx ? pulse : 0} onShop={() => { onClose(); go(productHref(r)); }} />
+            onTap={toggleMute} pulse={i === idx ? pulse : 0} onShop={() => { if (onShop) onShop(r); else { onClose(); go(productHref(r)); } }} shopLabel={shopLabel} />
         ))}
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-center justify-between p-3 sm:p-4">
@@ -293,8 +309,8 @@ export function ReelsViewer({ reels, start, onClose }: { reels: Reel[]; start: n
   );
 }
 
-function ViewerSlide({ reel, active, near, muted, onTap, onShop, pulse }: {
-  reel: Reel; active: boolean; near: boolean; muted: boolean; onTap: () => void; onShop: () => void; pulse: number;
+function ViewerSlide({ reel, active, near, muted, onTap, onShop, pulse, shopLabel }: {
+  reel: Reel; active: boolean; near: boolean; muted: boolean; onTap: () => void; onShop: () => void; pulse: number; shopLabel?: string;
 }) {
   const v = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -349,7 +365,7 @@ function ViewerSlide({ reel, active, near, muted, onTap, onShop, pulse }: {
           <a href={productHref(reel)} onClick={(e) => { e.preventDefault(); onShop(); }}
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-white px-5 py-3.5 text-[15px] font-bold text-ink-900 shadow-lg transition hover:bg-white/90 active:scale-[.98]"
             data-testid="reels-shop-now">
-            <ShoppingBag size={18} /> Shop now · View product
+            <ShoppingBag size={18} /> {shopLabel || 'Shop now · View product'}
           </a>
         </div>
       </div>

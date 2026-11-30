@@ -121,6 +121,29 @@ const LIVE_SQL = `SELECT v.* FROM trending_videos v JOIN products p ON p.id = v.
   WHERE v.active = true AND p.status = 'PUBLISHED' AND p.deleted_at IS NULL
   ORDER BY v.sort, v.created_at DESC LIMIT ${TV_MAX_LIVE}`;
 
+/** Public media fields for a live reel (no product card — the product page already has it). */
+export function publicReelMedia(r: { id: string; title: string; duration_sec: unknown; video_mime: string; video_file_id: string; poster_file_id: string | null }) {
+  return {
+    id: r.id,
+    title: r.title || '',
+    durationSec: r.duration_sec != null ? Number(r.duration_sec) : null,
+    mime: r.video_mime,
+    videoUrl: `/api/public/trending-videos/${r.id}/video?v=${r.video_file_id}`,
+    posterUrl: r.poster_file_id ? `/api/public/trending-videos/${r.id}/poster?v=${r.poster_file_id}` : null,
+  };
+}
+
+/** Active, published-product reels linked to one product, in strip order. */
+export async function liveReelsForProduct(db: Db, productId: string) {
+  const rows = await db.all<any>(
+    `SELECT v.* FROM trending_videos v JOIN products p ON p.id = v.product_id
+     WHERE v.product_id = ? AND v.active = true AND p.status = 'PUBLISHED' AND p.deleted_at IS NULL
+     ORDER BY v.sort, v.created_at DESC LIMIT ${TV_MAX_LIVE}`,
+    productId,
+  );
+  return rows.map(publicReelMedia);
+}
+
 export function registerPublicTrendingVideos(app: FastifyInstance, deps: TrendingDeps) {
   const store = new CatalogStore(deps.db);
   app.get('/api/public/trending-videos', async (_req, reply) => {

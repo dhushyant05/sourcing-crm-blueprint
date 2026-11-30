@@ -142,6 +142,38 @@ describe('trending videos', () => {
     expect((await pub('/api/public/trending-videos')).json().data.map((x: any) => x.title)).toEqual(['two']);
   });
 
+  it('includes only active reels on the public product page, never on list cards or draft products', async () => {
+    const { mt, product, upload, pub } = await env();
+    const live = await product('TEST Reel Product Page');
+    const other = await product('TEST Reel Other');
+    const a = (await upload(mt, { productId: live.id, title: 'TEST page A' }, [{ field: 'video', name: 'a.mp4', data: mp4Of(8), type: 'video/mp4' }])).json().data;
+    const hidden = (await upload(mt, { productId: live.id, title: 'TEST page hidden', active: 'false' }, [{ field: 'video', name: 'h.mp4', data: mp4Of(8), type: 'video/mp4' }])).json().data;
+    await upload(mt, { productId: other.id, title: 'TEST page other' }, [{ field: 'video', name: 'o.mp4', data: mp4Of(8), type: 'video/mp4' }]);
+    const detail = (await pub(`/api/public/catalog/products/${live.slug}`)).json().data;
+    expect(detail.videos.map((v: any) => v.id)).toEqual([a.id]);
+    expect(detail.videos[0]).toMatchObject({ id: a.id, title: 'TEST page A', mime: 'video/mp4' });
+    expect(detail.videos[0].videoUrl).toContain(`/api/public/trending-videos/${a.id}/video`);
+    const keys = Object.keys(detail.videos[0]).sort();
+    expect(keys).toEqual(['durationSec', 'id', 'mime', 'posterUrl', 'title', 'videoUrl']);
+    const blob = JSON.stringify(detail.videos);
+    for (const bad of ['supplier', 'created_by', 'createdBy', 'cost', 'factory', 'productId']) expect(blob.toLowerCase()).not.toContain(bad.toLowerCase());
+    expect(detail.videos.some((v: any) => v.id === hidden.id)).toBe(false);
+    const list = (await pub('/api/public/catalog/products?q=TEST%20Reel%20Product%20Page')).json().data;
+    const card = list.find((p: any) => p.id === live.id);
+    expect(card).toBeTruthy();
+    expect(card.videos).toBeUndefined();
+    // A reel linked to a draft is saved, but the public product (and its videos) stay hidden.
+    const draft = await product('TEST Reel Draft Page', false);
+    const d = (await upload(mt, { productId: draft.id, title: 'TEST draft reel' }, [{ field: 'video', name: 'd.mp4', data: mp4Of(8), type: 'video/mp4' }])).json().data;
+    expect(d.live).toBe(false);
+    expect(d.product.status).toBe('DRAFT');
+    expect((await pub(`/api/public/catalog/products/${draft.slug}`)).statusCode).toBe(404);
+    const drafts = (await mt('GET', `/api/trending-videos/products?q=TEST%20Reel%20Draft%20Page&all=1`)).json().data;
+    expect(drafts.some((p: any) => p.id === draft.id && p.status === 'DRAFT')).toBe(true);
+    const publishedOnly = (await mt('GET', `/api/trending-videos/products?q=TEST%20Reel%20Draft%20Page`)).json().data;
+    expect(publishedOnly.some((p: any) => p.id === draft.id)).toBe(false);
+  });
+
   it('storage manager labels reel files and refuses to delete files a reel still uses', async () => {
     const { mt, product, upload, call } = await env();
     const p = await product('TEST Reel Fan');
