@@ -191,7 +191,7 @@ class PortalApi {
   // ---- Premium "Find a supplier" ----
   Future<Json> premiumPublic() async => (await _public('GET', '/api/public/premium'))['data'] as Json;
   Future<Json> premiumHome() async => (await call('GET', '/api/portal/premium'))['data'] as Json;
-  Future<Json> premiumQuote(String category, String urgency) => _data('POST', '/api/portal/premium/quote', {'category': category, 'urgency': urgency});
+  Future<Json> premiumQuote(String category, String urgency, [String serviceType = 'FIND_SUPPLIER']) => _data('POST', '/api/portal/premium/quote', {'category': category, 'urgency': urgency, 'serviceType': serviceType});
   Future<Json> premiumCreate(Map<String, String> fields, List<UploadFile> files) async => (await multipart('/api/portal/premium/requests', fields, files))['data'] as Json;
   Future<Json> premiumGet(String id) => _data('GET', '/api/portal/premium/requests/${_e(id)}');
   Future<Json> premiumPay(String id, String purpose) => _data('POST', '/api/portal/premium/requests/${_e(id)}/pay', {'purpose': purpose});

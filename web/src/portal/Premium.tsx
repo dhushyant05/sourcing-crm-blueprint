@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, BadgeCheck, CheckCircle2, CreditCard, FileText, ImagePlus, Library, Mail, Plus, Sparkles, X } from 'lucide-react';
-import { ApiError, cashfreeCheckout, inr, premiumPortal, signup, type PremiumInfo, type PremiumPrice, type PremiumRequest, type SignupStatus } from '../premium/api';
+import { ApiError, cashfreeCheckout, inr, isFree as serviceIsFree, premiumPortal, serviceOf, signup, type PremiumInfo, type PremiumPrice, type PremiumRequest, type ServiceType, type SignupStatus } from '../premium/api';
 import { FreePromo, PremiumBanners } from '../premium/Banners';
 
 const field = 'min-h-[48px] w-full rounded-xl border border-ink-200 bg-white px-4 text-[16px] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10';
@@ -25,15 +25,19 @@ export function PremiumList({ go }: { go: (h: string) => void }) {
     <div className="space-y-4" data-testid="premium-list">
       <button onClick={() => go('#/')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My requests</button>
       <div className="flex items-center justify-between gap-3">
-        <div><h1 className="text-xl font-semibold text-ink-900">My sourcing requests</h1><p className="text-sm text-ink-500">“Find a supplier” requests and their results.</p></div>
-        {d?.info.enabled && <button onClick={() => go('#/premium/new')} className={primary} data-testid="premium-new"><Plus size={18} />New</button>}
+        <div><h1 className="text-xl font-semibold text-ink-900">My premium requests</h1><p className="text-sm text-ink-500">Find a supplier and Source a product requests.</p></div>
+        {d?.info.enabled && <div className="flex flex-wrap gap-2">
+          <button onClick={() => go('#/premium/new/find-supplier')} className={primary} data-testid="premium-new"><Plus size={18} />Find a supplier</button>
+          <button onClick={() => go('#/premium/new/source-product')} className={ghost} data-testid="premium-new-source"><Plus size={18} />Source a product</button>
+        </div>}
       </div>
       {d && <FreePromo promo={d.info.promo} />}
       {d && d.info.banners.length > 0 && <PremiumBanners banners={d.info.banners} />}
       {err && <p role="alert" className="text-sm text-rose-600">{err}</p>}
-      {d && !d.requests.length && <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">No sourcing requests yet.</div>}
+      {d && !d.requests.length && <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">No premium requests yet.</div>}
       <ul className="space-y-3">{d?.requests.map((r) => (
         <li key={r.id}><button onClick={() => go(`#/premium/${r.id}`)} className="w-full rounded-2xl border border-ink-100 bg-white p-4 text-left shadow-sm hover:border-brand-200">
+          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{r.serviceTitle || (r.serviceType === 'SOURCE_PRODUCT' ? 'Source a product' : 'Find a supplier')}</p>
           <div className="flex items-start justify-between gap-3"><div><p className="text-xs text-ink-400">{r.reference} · {when(r.createdAt)}</p><p className="font-medium text-ink-900">{r.product}</p></div><Pill r={r} /></div>
           <p className="mt-2 text-sm text-ink-500">{r.billingMode === 'free' || r.price.total === 0 ? (r.status === 'IN_REVIEW' ? 'Free — in review' : 'Free') : `${inr(r.price.total)} incl. GST`}{r.topup ? ` · top-up ${inr(r.topup.total)} (${r.topup.status.toLowerCase()})` : ''}</p>
         </button></li>))}</ul>
@@ -41,29 +45,42 @@ export function PremiumList({ go }: { go: (h: string) => void }) {
   );
 }
 
-export function PremiumNew({ go }: { go: (h: string) => void }) {
+export function PremiumNew({ go, service }: { go: (h: string) => void; service?: ServiceType }) {
   const [contact, setContact] = useState<{ email: string | null; phone: string }>({ email: null, phone: '' });
   const [info, setInfo] = useState<PremiumInfo | null>(null), [cat, setCat] = useState(''), [urg, setUrg] = useState('STANDARD');
   const [price, setPrice] = useState<(PremiumPrice & { topUpIfNewSourcing: { total: number } }) | null>(null);
   const [files, setFiles] = useState<File[]>([]), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   useEffect(() => { premiumPortal.home().then((d) => { setInfo(d.info); setContact(d.contact); }).catch((e) => setErr((e as Error).message)); }, []);
-  useEffect(() => { if (!info?.enabled) return; const t = setTimeout(() => { premiumPortal.quote(cat, urg).then(setPrice).catch(() => setPrice(null)); }, 250); return () => clearTimeout(t); }, [info, cat, urg]);
+  const svc = serviceOf(info, service ?? 'FIND_SUPPLIER');
+  const isFree = serviceIsFree(svc);
+  useEffect(() => { if (!info || (svc && !svc.enabled)) return; const t = setTimeout(() => { premiumPortal.quote(cat, urg, service ?? 'FIND_SUPPLIER').then(setPrice).catch(() => setPrice(null)); }, 250); return () => clearTimeout(t); }, [info, cat, urg, service]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); if (!isFree && !price) return;
-    const fd = new FormData(e.currentTarget); fd.set('category', cat); fd.set('urgency', urg); fd.set('expectedTotal', String(isFree ? 0 : price!.total));
+    const fd = new FormData(e.currentTarget); fd.set('category', cat); fd.set('urgency', urg); fd.set('expectedTotal', String(isFree ? 0 : price!.total)); fd.set('serviceType', service ?? 'FIND_SUPPLIER');
     fd.delete('files'); for (const f of files) fd.append('files', f);
     setBusy(true); setErr(null);
     try { const r = await premiumPortal.create(fd); if (r.canPay) await payNow(r.id, 'INITIAL'); go(`#/premium/${r.id}`); }
-    catch (x) { setErr(x instanceof ApiError && x.code === 'fee_changed' ? 'The fee was just updated. Please check the new amount and try again.' : (x as Error).message); if (x instanceof ApiError && x.code === 'fee_changed') void premiumPortal.quote(cat, urg).then(setPrice); }
+    catch (x) { setErr(x instanceof ApiError && x.code === 'fee_changed' ? 'The fee was just updated. Please check the new amount and try again.' : (x as Error).message); if (x instanceof ApiError && x.code === 'fee_changed') void premiumPortal.quote(cat, urg, service ?? 'FIND_SUPPLIER').then(setPrice); }
     finally { setBusy(false); }
   };
-  const isFree = info?.billingMode !== 'paid';
-  if (info && !info.enabled) return <div className="space-y-4"><button onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button><p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">This service opens soon.</p></div>;
+  if (!service) return (
+    <div className="space-y-4" data-testid="premium-choose">
+      <button type="button" onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My premium requests</button>
+      <h1 className="text-xl font-semibold text-ink-900">Choose a premium service</h1>
+      <p className="text-sm text-ink-500">Both are premium services, currently free for a limited time.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button type="button" onClick={() => go('#/premium/new/find-supplier')} className="rounded-2xl border border-ink-100 bg-white p-5 text-left shadow-sm hover:border-brand-300" data-testid="choose-find-supplier"><p className="font-semibold text-ink-900">Find a supplier</p><p className="mt-1 text-sm text-ink-500">We match a manufacturer contact from our library, or find a new one.</p></button>
+        <button type="button" onClick={() => go('#/premium/new/source-product')} className="rounded-2xl border border-ink-100 bg-white p-5 text-left shadow-sm hover:border-brand-300" data-testid="choose-source-product"><p className="font-semibold text-ink-900">Source a product</p><p className="mt-1 text-sm text-ink-500">We source and procure a specific product, then quote it in your portal.</p></button>
+      </div>
+    </div>
+  );
+  if (info && svc && !svc.enabled) return <div className="space-y-4"><button onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button><p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">This service opens soon.</p></div>;
+  const source = service === 'SOURCE_PRODUCT';
   return (
-    <form onSubmit={submit} className="space-y-5" data-testid="premium-form">
-      <button type="button" onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My sourcing requests</button>
-      <div><h1 className="text-xl font-semibold text-ink-900">Find a supplier / Source a product</h1><p className="text-sm text-ink-500">We find the right supplier and share their details with you.</p></div>
-      {info && <FreePromo promo={info.promo} />}
+    <form onSubmit={submit} className="space-y-5" data-testid="premium-form" data-service={service}>
+      <button type="button" onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My premium requests</button>
+      <div><h1 className="text-xl font-semibold text-ink-900">{source ? 'Source a product' : 'Find a supplier'}</h1><p className="text-sm text-ink-500">{svc?.pitch || (source ? 'Tell us the product to source and procure. We send a quote through the usual order flow. Supplier identity stays with our team.' : 'We find the right supplier and share their details with you.')}</p></div>
+      {svc && <FreePromo promo={svc.promo} />}
       {info && info.banners.length > 0 && <PremiumBanners banners={info.banners} />}
       <div className="space-y-4 rounded-2xl border border-ink-100 bg-white p-4 sm:p-5">
         <div><Lbl htmlFor="ps-product">Product name *</Lbl><input id="ps-product" name="product" required maxLength={300} placeholder="e.g. 750 ml stainless steel bottle" className={field} /></div>
@@ -79,6 +96,7 @@ export function PremiumNew({ go }: { go: (h: string) => void }) {
           <div><Lbl htmlFor="ps-cur">Currency</Lbl><select id="ps-cur" name="targetCurrency" className={field}><option>INR</option><option>USD</option><option>CNY</option></select></div>
           <div><Lbl htmlFor="ps-dest">Destination</Lbl><input id="ps-dest" name="destination" maxLength={200} placeholder="City, country" className={field} /></div>
         </div>
+        {source && <div><Lbl htmlFor="ps-ref">Reference link</Lbl><input id="ps-ref" name="referenceUrl" type="url" maxLength={500} placeholder="https://example.com/product" className={field} /></div>}
         <div className="grid gap-4 sm:grid-cols-2">
           <div><Lbl htmlFor="ps-time">Timeline</Lbl><input id="ps-time" name="timeline" maxLength={120} placeholder="e.g. Need samples in 3 weeks" className={field} /></div>
           <div><span className="mb-1 block text-xs font-medium text-ink-600">Urgency</span>
@@ -91,7 +109,7 @@ export function PremiumNew({ go }: { go: (h: string) => void }) {
           {files.length > 0 && <ul className="mt-2 flex flex-wrap gap-2">{files.map((f, i) => <li key={i} className="inline-flex items-center gap-1 rounded-lg bg-ink-50 px-2 py-1 text-xs"><FileText size={12} />{f.name}<button type="button" aria-label="Remove" onClick={() => setFiles(files.filter((_, k) => k !== i))}><X size={12} /></button></li>)}</ul>}</div>
       </div>
       <div className="space-y-3 rounded-2xl border border-ink-100 bg-white p-4 sm:p-5">
-        <p className="text-sm font-medium text-ink-800">We will send the supplier details to</p>
+        <p className="text-sm font-medium text-ink-800">{source ? 'We will update you at' : 'We will send the supplier details to'}</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><Lbl htmlFor="ps-email">Email</Lbl><input id="ps-email" name="email" type="email" required key={contact.email ?? ''} defaultValue={contact.email ?? ''} className={field} /></div>
           <div><Lbl htmlFor="ps-phone">Mobile</Lbl><input id="ps-phone" value={contact.phone} readOnly className={`${field} bg-ink-50 text-ink-500`} /></div>
@@ -102,18 +120,18 @@ export function PremiumNew({ go }: { go: (h: string) => void }) {
           <>
             <p className="text-sm font-medium text-ink-800">Fee</p>
             <p className="mt-1 text-2xl font-semibold text-ink-900">Free</p>
-            <p className="mt-1 text-sm text-ink-600">{info?.promo || 'Free for a limited time'}. No payment is needed today.</p>
+            <p className="mt-1 text-sm text-ink-600">{svc?.promo || 'Premium · Free for a limited time'}. No payment is needed today.</p>
           </>
         ) : <>
           <p className="text-sm font-medium text-ink-800">Fee</p>
           {price ? <>
             <dl className="mt-2 space-y-1 text-sm text-ink-700">
-              <div className="flex justify-between"><dt className="flex items-center gap-1.5"><Library size={14} />Supplier search (from our library)</dt><dd>{inr(price.libraryFee)}</dd></div>
+              <div className="flex justify-between"><dt className="flex items-center gap-1.5"><Library size={14} />{source ? 'Sourcing fee' : 'Supplier search (from our library)'}</dt><dd>{inr(price.libraryFee)}</dd></div>
               {price.express > 0 && <div className="flex justify-between"><dt>Express handling</dt><dd>{inr(price.express)}</dd></div>}
               <div className="flex justify-between"><dt>GST {price.gstPct}%</dt><dd>{inr(price.gst)}</dd></div>
               <div className="flex justify-between border-t border-brand-100 pt-1 text-base font-semibold text-ink-900"><dt>Pay now</dt><dd>{inr(price.total)}</dd></div>
             </dl>
-            {price.topUpIfNewSourcing.total > 0 && <p className="mt-2 flex gap-1.5 text-xs text-ink-500"><Sparkles size={14} className="shrink-0" />If no library supplier fits and we source a new one, a top-up of {inr(price.topUpIfNewSourcing.total)} (incl. GST) is asked before we share the details.</p>}
+            {!source && price.topUpIfNewSourcing.total > 0 && <p className="mt-2 flex gap-1.5 text-xs text-ink-500"><Sparkles size={14} className="shrink-0" />If no library supplier fits and we source a new one, a top-up of {inr(price.topUpIfNewSourcing.total)} (incl. GST) is asked before we share the details.</p>}
           </> : <p className="mt-1 text-sm text-ink-500">Calculating…</p>}
         </>}
       </div>
@@ -136,12 +154,12 @@ export function PremiumDetail({ id, go }: { id: string; go: (h: string) => void 
   const row = (k: string, v: string | null | undefined) => v ? <div className="flex justify-between gap-4 py-1.5 text-sm"><dt className="text-ink-500">{k}</dt><dd className="text-right text-ink-800">{v}</dd></div> : null;
   return (
     <div className="space-y-4" data-testid="premium-detail">
-      <button onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My sourcing requests</button>
+      <button onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My premium requests</button>
       {paid && r.paid && <div role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16} />Payment received. Our team is on it.</div>}
       <div className="rounded-2xl border border-ink-100 bg-white p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-3"><div><p className="text-xs text-ink-400">{r.reference} · {when(r.createdAt)}</p><h1 className="text-lg font-semibold text-ink-900">{r.product}</h1></div><Pill r={r} /></div>
+        <div className="flex items-start justify-between gap-3"><div><p className="text-xs text-ink-400">{r.serviceTitle || (r.serviceType === 'SOURCE_PRODUCT' ? 'Source a product' : 'Find a supplier')} · {r.reference} · {when(r.createdAt)}</p><h1 className="text-lg font-semibold text-ink-900">{r.product}</h1></div><Pill r={r} /></div>
         <dl className="mt-3 divide-y divide-ink-50">{row('Category', r.category)}{row('Quantity', r.quantity)}{row('Destination', r.destination)}{row('Timeline', r.deadline)}{row('Urgency', r.urgency === 'EXPRESS' ? 'Express' : 'Standard')}
-          {row('Target price', r.targetPrice ? `${r.targetPrice.currency} ${r.targetPrice.amount}` : null)}{row(r.billingMode === 'free' || r.price.total === 0 ? 'Fee' : 'Paid', r.billingMode === 'free' || r.price.total === 0 ? 'Free for a limited time' : `${inr(r.price.total)} incl. GST${r.paid ? '' : ' (not paid yet)'}`)}
+          {row('Target price', r.targetPrice ? `${r.targetPrice.currency} ${r.targetPrice.amount}` : null)}{row('Reference', r.referenceUrl)}{row('Sourcing request', r.sourcingReference)}{row(r.billingMode === 'free' || r.price.total === 0 ? 'Fee' : 'Paid', r.billingMode === 'free' || r.price.total === 0 ? 'Premium · Free for a limited time' : `${inr(r.price.total)} incl. GST${r.paid ? '' : ' (not paid yet)'}`)}
           {r.topup && row('New-sourcing top-up', `${inr(r.topup.total)} · ${r.topup.status === 'DUE' ? 'due' : r.topup.status.toLowerCase()}`)}</dl>
         {r.specs && <p className="mt-3 whitespace-pre-wrap rounded-xl bg-ink-50 p-3 text-sm text-ink-700">{r.specs}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
@@ -157,7 +175,8 @@ export function PremiumDetail({ id, go }: { id: string; go: (h: string) => void 
           {r.result.notes && <p className="mt-2 whitespace-pre-wrap text-sm text-ink-700">{r.result.notes}</p>}
           <p className="mt-3 text-xs text-ink-500">Shared {when(r.sharedAt)}.</p>
         </div>
-      ) : (r.paid || r.billingMode === 'free') && <div className="rounded-2xl border border-dashed border-ink-200 p-4 text-sm text-ink-500">Supplier details will appear here once our team shares them. We also email you.</div>}
+      ) : (r.paid || r.billingMode === 'free') && r.serviceType !== 'SOURCE_PRODUCT' && <div className="rounded-2xl border border-dashed border-ink-200 p-4 text-sm text-ink-500">Supplier details will appear here once our team shares them. We also email you.</div>}
+      {r.serviceType === 'SOURCE_PRODUCT' && r.sourcingReference && <div className="rounded-2xl border border-brand-100 bg-brand-50/50 p-4 text-sm text-brand-900">Your sourcing request {r.sourcingReference} is on the usual quote and order board. Watch My requests for the quote — supplier identity stays with our team.</div>}
       {!!r.timeline?.length && <div className="rounded-2xl border border-ink-100 bg-white p-4"><p className="mb-2 text-sm font-medium text-ink-800">Timeline</p><ol className="space-y-2">{r.timeline.map((t, i) => <li key={i} className="flex gap-3 text-sm"><span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand-400" /><span><span className="block text-ink-800">{t.text}</span><span className="text-xs text-ink-400">{when(t.at)}</span></span></li>)}</ol></div>}
       {err && <p role="alert" className="text-sm text-rose-600">{err}</p>}
     </div>

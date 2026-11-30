@@ -61,7 +61,8 @@ void main() {
     final opened = <Uri>[];
     await t.pumpWidget(MaterialApp(home: PremiumListScreen(api: api, open: (u) async { opened.add(u); return true; })));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('premium-from')), findsOneWidget);
+    expect(find.byKey(const Key('premium-from-FIND_SUPPLIER')), findsOneWidget);
+    expect(find.byKey(const Key('premium-from-SOURCE_PRODUCT')), findsOneWidget);
     await t.tap(find.byKey(const Key('premium-new')));
     await t.pumpAndSettle();
     expect(find.textContaining('₹590'), findsWidgets);
@@ -81,7 +82,7 @@ void main() {
     expect(s.calls.where((c) => !c.contains('/api/portal/') && !c.contains('/api/public/')), isEmpty);
   });
 
-  testWidgets('free mode: shows Free for a limited time and submits without opening payment', (t) async {
+  testWidgets('free mode: shows Premium · Free for a limited time and submits without opening payment', (t) async {
     t.view.physicalSize = const Size(800, 3000); t.view.devicePixelRatio = 1; addTearDown(t.view.reset);
     final s = FakeServer()..mustChange = false..premiumFree = true;
     final api = PortalApi(baseUrl: 'https://x.test', client: s.client);
@@ -89,8 +90,9 @@ void main() {
     final opened = <Uri>[];
     await t.pumpWidget(MaterialApp(home: PremiumListScreen(api: api, open: (u) async { opened.add(u); return true; })));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('premium-free')), findsOneWidget);
-    expect(find.byKey(const Key('premium-from')), findsNothing);
+    expect(find.byKey(const Key('premium-free-FIND_SUPPLIER')), findsOneWidget);
+    expect(find.byKey(const Key('premium-free-SOURCE_PRODUCT')), findsOneWidget);
+    expect(find.byKey(const Key('premium-from-FIND_SUPPLIER')), findsNothing);
     await t.tap(find.byKey(const Key('premium-new')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('ps-free')), findsOneWidget);
@@ -102,6 +104,6 @@ void main() {
     expect(s.premiumPays, isEmpty);
     expect(opened, isEmpty);
     expect(find.text('In review'), findsOneWidget);
-    expect(find.text('Free for a limited time'), findsWidgets);
+    expect(find.text('Premium · Free for a limited time'), findsWidgets);
   });
 }

@@ -23,7 +23,7 @@ import { SupplierStatus } from './pages/SupplierStatus';
 import { Banners } from './pages/Banners';
 import { TrendingVideos } from './pages/TrendingVideos';
 import { PremiumSourcing } from './pages/PremiumSourcing';
-import { FindSupplierPage, PayCheckoutPage, PayReturnPage } from './premium/FindSupplier';
+import { FindSupplierPage, PayCheckoutPage, PayReturnPage, SourceProductPage } from './premium/FindSupplier';
 import { DownloadPage } from './pages/Download';
 import { Portal } from './portal/Portal';
 import { SupportWidget } from './support/SupportWidget';
@@ -90,6 +90,7 @@ const isDownload = () => /^\/download\/?$/.test(location.pathname);
 // Customer portal at /portal: its own login realm, English only.
 const isPortal = () => /^\/portal(\/|$)/.test(location.pathname);
 const isFindSupplier = () => /^\/find-supplier\/?$/.test(location.pathname);
+const isSourceProduct = () => /^\/source-a-product\/?$/.test(location.pathname);
 const isPayCheckout = () => /^\/pay\/premium\/checkout\/?$/.test(location.pathname);
 const isPayReturn = () => /^\/pay\/premium\/?$/.test(location.pathname);
 const isSupplierPath = () => /^\/supplier(\/|$)/.test(location.pathname);
@@ -106,4 +107,4 @@ function PublicSite() {
   );
 }
 
-export default function App() { if (isPortal()) return <Portal />; if (isPayCheckout()) return <PayCheckoutPage />; if (isPayReturn()) return <PayReturnPage />; if (isFindSupplier()) return <AppProvider><FindSupplierPage /><SupportWidget mode="public" /></AppProvider>; return <AppProvider>{isDownload() ? <DownloadPage /> : isSupplierPath() ? <SupplierAccess /> : isApp() ? <Shell /> : <PublicSite />}</AppProvider>; }
+export default function App() { if (isPortal()) return <Portal />; if (isPayCheckout()) return <PayCheckoutPage />; if (isPayReturn()) return <PayReturnPage />; if (isFindSupplier()) return <AppProvider><FindSupplierPage /><SupportWidget mode="public" /></AppProvider>; if (isSourceProduct()) return <AppProvider><SourceProductPage /><SupportWidget mode="public" /></AppProvider>; return <AppProvider>{isDownload() ? <DownloadPage /> : isSupplierPath() ? <SupplierAccess /> : isApp() ? <Shell /> : <PublicSite />}</AppProvider>; }

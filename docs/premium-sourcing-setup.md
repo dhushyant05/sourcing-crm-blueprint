@@ -1,13 +1,22 @@
-# Premium sourcing ("Find a supplier") — setup
+# Premium sourcing (Find a supplier and Source a product) — setup
 
-Customers raise a **Find a supplier / Source a product** request from the website (`/find-supplier`, linked next to
-"How Source Easy works" and featured on the homepage), the customer portal (`/portal#/premium`) or the customer Android
-app (Requests → *Find a supplier*). Staff work the requests on **Premium sourcing** in the staff app. Raising a request
-needs a customer login.
+Customers raise two distinct premium services, both currently free:
 
-## Billing: Free or Paid
+- **Find a supplier** (`/find-supplier`): a supplier or manufacturer contact match. Staff check the supplier library or
+  find a new supplier, then share details with the customer. India staff still never see supplier identity; only the
+  Marketplace Team, China staff and the super admin do. The customer sees supplier details only after staff share them.
+- **Source a product** (`/source-a-product`): Source Easy sources and procures a specific product (specs, quantity,
+  target price, photos or a reference link). Staff start a normal sourcing request on the quote/order board. Supplier
+  identity is not shared on the premium request itself.
 
-A **super admin** sets the mode in *Premium sourcing → Fees & payment → Find a supplier billing*:
+Both are linked side by side under "How Source Easy works" on the homepage, in the top nav, the customer portal
+(`/portal#/premium`) and the customer Android app (Home and Requests). Staff work them on **Premium sourcing**, with a
+service filter. Raising a request needs a customer login. Existing requests created before the split are Find a supplier.
+
+## Billing: Free or Paid (per service)
+
+A **super admin** sets the mode for each service in *Premium sourcing → Fees & payment*, using the Find a supplier /
+Source a product tabs:
 
 - **Free** (the default): logged-in customers submit a request with no payment step and no Cashfree keys. It goes
   straight to the staff board (In review). Staff fulfil it from the supplier library or by sourcing a new supplier; there
@@ -16,7 +25,8 @@ A **super admin** sets the mode in *Premium sourcing → Fees & payment → Find
   Cashfree keys are saved **and** a fee above ₹0 is switched on. If Paid is selected without keys, customers **stay on
   Free** so the form never breaks; the admin sees a warning.
 
-Existing free requests keep their free snapshot if you later switch to Paid.
+Existing free requests keep their free snapshot if you later switch to Paid. Switching one service to Paid does not
+change the other.
 
 ## 1. Cashfree Payment Gateway (Paid mode)
 

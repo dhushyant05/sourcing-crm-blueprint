@@ -138,8 +138,12 @@ Map<String, dynamic> freightShip() => {
     };
 
 const premiumInfo = {'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'promo': null, 'paymentMode': 'sandbox', 'pitch': null, 'registration': false, 'banners': [],
-  'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}};
-const premiumInfoFree = {'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'promo': 'Free for a limited time', 'paymentMode': null, 'pitch': null, 'registration': false, 'banners': [], 'fee': null};
+  'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}, 'services': {'FIND_SUPPLIER': {'key': 'FIND_SUPPLIER', 'title': 'Find a supplier', 'slug': 'find-supplier', 'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'requestedBillingMode': 'paid', 'promo': null, 'paymentMode': 'sandbox', 'pitch': null, 'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}}, 'SOURCE_PRODUCT': {'key': 'SOURCE_PRODUCT', 'title': 'Source a product', 'slug': 'source-a-product', 'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'requestedBillingMode': 'paid', 'promo': null, 'paymentMode': 'sandbox', 'pitch': null, 'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}}}};
+const premiumInfoFree = {'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'promo': 'Premium · Free for a limited time', 'paymentMode': null, 'pitch': null, 'registration': false, 'banners': [], 'fee': null,
+  'services': {
+    'FIND_SUPPLIER': {'key': 'FIND_SUPPLIER', 'title': 'Find a supplier', 'slug': 'find-supplier', 'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'requestedBillingMode': 'free', 'promo': 'Premium · Free for a limited time', 'paymentMode': null, 'pitch': null, 'fee': null},
+    'SOURCE_PRODUCT': {'key': 'SOURCE_PRODUCT', 'title': 'Source a product', 'slug': 'source-a-product', 'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'requestedBillingMode': 'free', 'promo': 'Premium · Free for a limited time', 'paymentMode': null, 'pitch': null, 'fee': null},
+  }};
 const premiumPrice = {'versionId': 1, 'currency': 'INR', 'libraryFee': 500, 'sourcingFee': 1500, 'express': 0, 'amount': 500, 'gstPct': 18, 'gst': 90, 'total': 590, 'category': null, 'urgency': 'STANDARD',
   'topUpIfNewSourcing': {'amount': 1000, 'gst': 180, 'total': 1180}};
 const premiumPriceFree = {'versionId': 0, 'currency': 'INR', 'libraryFee': 0, 'sourcingFee': 0, 'express': 0, 'amount': 0, 'gstPct': 0, 'gst': 0, 'total': 0, 'category': null, 'urgency': 'STANDARD',

@@ -24,12 +24,14 @@ const btn = 'inline-flex min-h-[48px] items-center justify-center gap-2 rounded-
 const primary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 const ghost = `${btn} border border-ink-200 text-ink-700 hover:bg-ink-50`;
 
-type View = { name: 'premium' } | { name: 'premiumNew' } | { name: 'premiumDetail'; id: string } | { name: 'home' } | { name: 'new' } | { name: 'request'; id: string } | { name: 'newShipping' } | { name: 'shipping'; id: string } | { name: 'alerts' };
+type View = { name: 'premium' } | { name: 'premiumNew'; service?: 'FIND_SUPPLIER' | 'SOURCE_PRODUCT' } | { name: 'premiumDetail'; id: string } | { name: 'home' } | { name: 'new' } | { name: 'request'; id: string } | { name: 'newShipping' } | { name: 'shipping'; id: string } | { name: 'alerts' };
 const fromHash = (): View => {
   const h = location.hash, m = /^#\/r\/([\w-]+)$/.exec(h), s = /^#\/s\/([\w-]+)$/.exec(h), p = /^#\/premium\/([\w-]+)(\?.*)?$/.exec(h);
   if (h === '#/premium') return { name: 'premium' };
   if (h === '#/premium/new') return { name: 'premiumNew' };
-  if (p) return { name: 'premiumDetail', id: p[1] };
+  if (h === '#/premium/new/find-supplier') return { name: 'premiumNew', service: 'FIND_SUPPLIER' };
+  if (h === '#/premium/new/source-product') return { name: 'premiumNew', service: 'SOURCE_PRODUCT' };
+  if (p && p[1] !== 'new') return { name: 'premiumDetail', id: p[1] };
   return h === '#/alerts' ? { name: 'alerts' } : h === '#/s/new' ? { name: 'newShipping' } : s ? { name: 'shipping', id: s[1] } : m ? { name: 'request', id: m[1] } : h === '#/new' ? { name: 'new' } : { name: 'home' };
 };
 
@@ -138,7 +140,8 @@ function Home({ list, ships, go }: { list: PortalRequest[] | null; ships: Portal
         <h1 className="text-xl font-semibold text-ink-900">My requests</h1>
         <div className="flex flex-wrap gap-2"><button onClick={() => go('#/new')} className={primary} data-testid="portal-new"><Plus size={18} />Sourcing</button>
           <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><Truck size={18} />Shipping</button>
-          <button onClick={() => go('#/premium')} className={ghost} data-testid="portal-premium"><Search size={18} />Find a supplier</button></div>
+          <button onClick={() => go('#/premium/new/find-supplier')} className={ghost} data-testid="portal-premium"><Search size={18} />Find a supplier</button>
+          <button onClick={() => go('#/premium/new/source-product')} className={ghost} data-testid="portal-source-product"><Package size={18} />Source a product</button></div>
       </div>
       {(fqWaiting > 0 || info > 0) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-shipping-waiting">{[fqWaiting && `${fqWaiting} freight quote${fqWaiting > 1 ? 's' : ''} waiting for your decision`, info && `${info} shipping request${info > 1 ? 's need' : ' needs'} more information`].filter(Boolean).join(' · ')}.</div>}
       {waiting.length > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-waiting">{waiting.length === 1 ? 'A quote is waiting for your decision.' : `${waiting.length} quotes are waiting for your decision.`}</div>}
@@ -303,9 +306,14 @@ export function Portal() {
     void loop(); return () => { stop = true; ctl.abort(); };
   }, [ready, api, refresh]);
   const go = (h: string) => { location.hash = h; };
-  // ?next=premium (from the public "Find a supplier" page) lands on the request form after sign-in.
-  const afterLogin = () => { const q = new URLSearchParams(location.search); if (q.get('next') === 'premium') { history.replaceState(null, '', '/portal#/premium/new'); setView(fromHash()); } else if (q.has('register')) history.replaceState(null, '', '/portal' + location.hash); };
-  useEffect(() => { if (signedIn && new URLSearchParams(location.search).get('next') === 'premium') afterLogin(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // ?next=find-supplier|source-product|premium lands on the matching request form after sign-in.
+  const afterLogin = () => {
+    const q = new URLSearchParams(location.search); const n = q.get('next');
+    const dest = n === 'source-product' ? '#/premium/new/source-product' : (n === 'find-supplier' || n === 'premium') ? '#/premium/new/find-supplier' : null;
+    if (dest) { history.replaceState(null, '', '/portal' + dest); setView(fromHash()); }
+    else if (q.has('register')) history.replaceState(null, '', '/portal' + location.hash);
+  };
+  useEffect(() => { if (signedIn && /^(premium|find-supplier|source-product)$/.test(new URLSearchParams(location.search).get('next') ?? '')) afterLogin(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!signedIn) return <Login api={api} onIn={() => { setSignedIn(true); afterLogin(); }} />;
   if (!me) return <p className="p-8 text-sm text-ink-400">Loading…</p>;
   if (me.mustChangePassword || pw) return <ChangePassword api={api} forced={me.mustChangePassword} onDone={() => { setPw(false); void api.me().then(setMe); setFlash('Password saved.'); }} onCancel={me.mustChangePassword ? undefined : () => setPw(false)} />;
@@ -327,7 +335,7 @@ export function Portal() {
         {view.name === 'shipping' && <ShippingDetail api={api} id={view.id} reasons={reasons} back={() => go('#/')} />}
         {view.name === 'new' && <NewRequest api={api} cancel={() => go('#/')} done={(r) => { setFlash(`Request ${r.reference} sent. Our team will get back to you.`); void refresh(); go(`#/r/${r.id}`); }} />}
         {view.name === 'premium' && <PremiumList go={go} />}
-        {view.name === 'premiumNew' && <PremiumNew go={go} />}
+        {view.name === 'premiumNew' && <PremiumNew go={go} service={view.service} />}
         {view.name === 'premiumDetail' && <PremiumDetail id={view.id} go={go} />}
         {view.name === 'request' && <Detail api={api} id={view.id} reasons={reasons} back={() => go('#/')} />}
       </main>

@@ -40,6 +40,15 @@ class PremiumPayer with WidgetsBindingObserver {
   void dispose() => WidgetsBinding.instance.removeObserver(this);
 }
 
+Map<String, dynamic>? premiumService(Json? info, String key) {
+  final services = info?['services'];
+  if (services is Map && services[key] is Map) return Map<String, dynamic>.from(services[key] as Map);
+  if (key == 'FIND_SUPPLIER') return info;
+  return null;
+}
+bool premiumIsFree(Json? s) => s?['billingMode'] != 'paid';
+String premiumTitle(String key) => key == 'SOURCE_PRODUCT' ? 'Source a product' : 'Find a supplier';
+
 class PremiumListScreen extends StatefulWidget {
   const PremiumListScreen({super.key, required this.api, this.open = openExternal});
   final PortalApi api;
@@ -60,28 +69,41 @@ class _PremiumListScreenState extends State<PremiumListScreen> {
   }
   Future<void> _go(Widget w) async { await Navigator.of(context).push(MaterialPageRoute<Object?>(builder: (_) => w)); _load(); }
 
+  Widget _introCard(Json info, String key, String fallbackPitch) {
+    final s = premiumService(info, key);
+    final free = premiumIsFree(s);
+    return Card(color: brand.withValues(alpha: .06), elevation: 0, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(free ? '${premiumTitle(key)} · Free' : premiumTitle(key), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      const SizedBox(height: 6),
+      Text('${s?['pitch'] ?? fallbackPitch}'),
+      const SizedBox(height: 8),
+      if (!free && s?['fee'] is Map) Text('From ${inr((s!['fee'] as Map)['from'])} + ${(s['fee'] as Map)['gstPct']}% GST', key: Key('premium-from-$key'), style: const TextStyle(fontWeight: FontWeight.w600, color: brand))
+      else if (_d != null) Text(s?['promo'] as String? ?? 'Premium · Free for a limited time — no payment today.', key: Key('premium-free-$key'), style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF047857))),
+    ])));
+  }
+
   @override
   Widget build(BuildContext context) {
     final info = (_d?['info'] as Json?) ?? const {};
     final list = ((_d?['requests'] as List?) ?? const []).cast<Json>();
     final enabled = info['enabled'] == true;
     return Scaffold(
-      appBar: AppBar(title: const Text('My sourcing requests')),
-      floatingActionButton: enabled ? FloatingActionButton.extended(key: const Key('premium-new'), icon: const Icon(Icons.search), label: const Text('Find a supplier'),
-          onPressed: () => _go(PremiumNewScreen(api: widget.api, open: widget.open))) : null,
+      appBar: AppBar(title: const Text('My premium requests')),
+      floatingActionButton: enabled ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+        FloatingActionButton.extended(heroTag: 'premium-new-source', key: const Key('premium-new-source'), icon: const Icon(Icons.inventory_2_outlined), label: const Text('Source a product'),
+          onPressed: () => _go(PremiumNewScreen(api: widget.api, open: widget.open, serviceType: 'SOURCE_PRODUCT'))),
+        const SizedBox(height: 10),
+        FloatingActionButton.extended(heroTag: 'premium-new-find', key: const Key('premium-new'), icon: const Icon(Icons.search), label: const Text('Find a supplier'),
+          onPressed: () => _go(PremiumNewScreen(api: widget.api, open: widget.open, serviceType: 'FIND_SUPPLIER'))),
+      ]) : null,
       body: RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
-        Card(color: brand.withValues(alpha: .06), elevation: 0, child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(info['billingMode'] == 'paid' ? 'Find a supplier' : 'Find a supplier · Free', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-          const SizedBox(height: 6),
-          Text('${info['pitch'] ?? 'Tell us what you want to buy. If we already have a trusted supplier we share them right away; if not, our China team sources one for you.'}'),
-          const SizedBox(height: 8),
-          if (info['billingMode'] == 'paid' && info['fee'] is Map) Text('From ${inr((info['fee'] as Map)['from'])} + ${(info['fee'] as Map)['gstPct']}% GST', key: const Key('premium-from'), style: const TextStyle(fontWeight: FontWeight.w600, color: brand))
-          else if (_d != null) Text(info['promo'] as String? ?? 'Free for a limited time — no payment today.', key: const Key('premium-free'), style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF047857))),
-        ]))),
+        _introCard(info, 'FIND_SUPPLIER', 'Tell us what you want to buy. If we already have a trusted supplier we share them right away; if not, our China team sources one for you.'),
+        const SizedBox(height: 8),
+        _introCard(info, 'SOURCE_PRODUCT', 'Tell us the product, specifications, quantity and a reference. We source and quote it through the usual order flow.'),
         const SizedBox(height: 8),
         if (_err != null && _d == null) ErrorRetry(_err!, _load)
         else if (_d == null) const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
-        else if (list.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Text('No sourcing requests yet.', textAlign: TextAlign.center))
+        else if (list.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Text('No premium requests yet.', textAlign: TextAlign.center))
         else ...list.map((r) => Card(child: ListTile(
           key: Key('premium-${r['id']}'),
           title: Text('${r['product']}', maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -96,15 +118,16 @@ class _PremiumListScreenState extends State<PremiumListScreen> {
 }
 
 class PremiumNewScreen extends StatefulWidget {
-  const PremiumNewScreen({super.key, required this.api, this.open = openExternal});
+  const PremiumNewScreen({super.key, required this.api, this.open = openExternal, this.serviceType = 'FIND_SUPPLIER'});
   final PortalApi api;
   final UrlOpener open;
+  final String serviceType;
   @override
   State<PremiumNewScreen> createState() => _PremiumNewScreenState();
 }
 
 class _PremiumNewScreenState extends State<PremiumNewScreen> {
-  final _c = {for (final k in ['product', 'description', 'category', 'specs', 'targetPrice', 'quantity', 'destination', 'timeline', 'email']) k: TextEditingController()};
+  final _c = {for (final k in ['product', 'description', 'category', 'specs', 'targetPrice', 'quantity', 'destination', 'timeline', 'referenceUrl', 'email']) k: TextEditingController()};
   String _cur = 'INR', _urg = 'STANDARD', _phone = '';
   List<UploadFile> _files = [];
   Json? _price, _info;
@@ -119,16 +142,16 @@ class _PremiumNewScreenState extends State<PremiumNewScreen> {
   }
   @override
   void dispose() { _deb?.cancel(); super.dispose(); }
-  Future<void> _quote() async { try { final p = await widget.api.premiumQuote(_c['category']!.text.trim(), _urg); if (mounted) setState(() => _price = p); } catch (_) { if (mounted) setState(() => _price = null); } }
+  Future<void> _quote() async { try { final p = await widget.api.premiumQuote(_c['category']!.text.trim(), _urg, widget.serviceType); if (mounted) setState(() => _price = p); } catch (_) { if (mounted) setState(() => _price = null); } }
 
   Future<void> _submit() async {
     if (_c['product']!.text.trim().isEmpty) return setState(() => _err = 'Tell us the product you need');
-    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(_c['email']!.text.trim())) return setState(() => _err = 'Add an email so we can send you the supplier details');
-    final free = _info?['billingMode'] != 'paid';
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(_c['email']!.text.trim())) return setState(() => _err = 'Add an email so we can reach you');
+    final free = premiumIsFree(premiumService(_info, widget.serviceType));
     final p = _price; if (!free && p == null) return;
     setState(() { _busy = true; _err = null; });
     try {
-      final r = await widget.api.premiumCreate({for (final e in _c.entries) if (e.value.text.trim().isNotEmpty) e.key: e.value.text.trim(), 'targetCurrency': _cur, 'urgency': _urg, 'expectedTotal': '${free ? 0 : p!['total']}'}, _files);
+      final r = await widget.api.premiumCreate({for (final e in _c.entries) if (e.value.text.trim().isNotEmpty) e.key: e.value.text.trim(), 'targetCurrency': _cur, 'urgency': _urg, 'serviceType': widget.serviceType, 'expectedTotal': '${free ? 0 : p!['total']}'}, _files);
       if (!mounted) return;
       // Paid mode opens Cashfree; Free mode goes straight to the request (canPay is false).
       await Navigator.of(context).pushReplacement(MaterialPageRoute<Object?>(builder: (_) => PremiumDetailScreen(api: widget.api, id: '${r['id']}', open: widget.open, payNow: r['canPay'] == true)));
@@ -144,9 +167,12 @@ class _PremiumNewScreenState extends State<PremiumNewScreen> {
   @override
   Widget build(BuildContext context) {
     final p = _price, fee = _info?['fee'] as Json?;
-    if (_info != null && _info!['enabled'] != true) return Scaffold(appBar: AppBar(title: const Text('Find a supplier')), body: const Padding(padding: EdgeInsets.all(24), child: Text('This service opens soon.')));
+    final svc = premiumService(_info, widget.serviceType);
+    final freeUi = premiumIsFree(svc);
+    final title = premiumTitle(widget.serviceType);
+    if (svc != null && svc['enabled'] != true) return Scaffold(appBar: AppBar(title: Text(title)), body: const Padding(padding: EdgeInsets.all(24), child: Text('This service opens soon.')));
     return Scaffold(
-      appBar: AppBar(title: const Text('Find a supplier')),
+      appBar: AppBar(title: Text(title)),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         TextField(key: const Key('ps-product'), controller: _c['product'], maxLength: 300, decoration: _d('Product name *', 'e.g. 750 ml steel bottle')),
         TextField(controller: _c['description'], maxLines: 3, maxLength: 3000, decoration: _d('Description')),
@@ -163,14 +189,16 @@ class _PremiumNewScreenState extends State<PremiumNewScreen> {
             selected: {_urg}, onSelectionChanged: (s) { setState(() => _urg = s.first); _quote(); }), _gap(),
         const Text('Reference photos (up to 5)'),
         MediaPicker(files: _files, onChanged: (f) => setState(() => _files = f)), _gap(),
-        TextField(key: const Key('ps-email'), controller: _c['email'], keyboardType: TextInputType.emailAddress, decoration: _d('Email for the supplier details *')), _gap(),
+        if (widget.serviceType == 'SOURCE_PRODUCT') TextField(key: const Key('ps-ref'), controller: _c['referenceUrl'], keyboardType: TextInputType.url, decoration: _d('Reference link', 'https://example.com/product')),
+        if (widget.serviceType == 'SOURCE_PRODUCT') _gap(),
+        TextField(key: const Key('ps-email'), controller: _c['email'], keyboardType: TextInputType.emailAddress, decoration: _d(widget.serviceType == 'SOURCE_PRODUCT' ? 'Email *' : 'Email for the supplier details *')), _gap(),
         InputDecorator(decoration: _d('Mobile'), child: Text(_phone.isEmpty ? '—' : _phone)), _gap(),
-        Card(key: const Key('ps-fee'), color: brand.withValues(alpha: .06), elevation: 0, child: Padding(padding: const EdgeInsets.all(16), child: _info?['billingMode'] != 'paid'
+        Card(key: const Key('ps-fee'), color: brand.withValues(alpha: .06), elevation: 0, child: Padding(padding: const EdgeInsets.all(16), child: freeUi
           ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const Text('Fee', style: TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
               const Text('Free', key: Key('ps-free'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-              Text(_info?['promo'] as String? ?? 'Free for a limited time. No payment is needed today.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              Text(svc?['promo'] as String? ?? 'Premium · Free for a limited time. No payment is needed today.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ])
           : p == null ? const Text('Calculating the fee…') : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _row('Supplier search (library)', inr(p['libraryFee'])),
@@ -182,7 +210,7 @@ class _PremiumNewScreenState extends State<PremiumNewScreen> {
         ]))),
         if (_err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_err!, key: const Key('ps-error'), style: const TextStyle(color: Colors.red))),
         const SizedBox(height: 12),
-        FilledButton.icon(key: const Key('ps-pay'), onPressed: _busy || (_info?['billingMode'] == 'paid' && p == null) ? null : _submit,
+        FilledButton.icon(key: const Key('ps-pay'), onPressed: _busy || (!freeUi && p == null) ? null : _submit,
           icon: Icon(_info?['billingMode'] == 'paid' ? Icons.lock_outline : Icons.search),
           label: Text(_busy ? 'Sending…' : _info?['billingMode'] != 'paid' ? 'Submit request' : p == null ? 'Pay' : 'Pay ${inr(p['total'])} securely'),
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52))),
@@ -241,7 +269,7 @@ class _PremiumDetailScreenState extends State<PremiumDetailScreen> {
         Row(children: [Expanded(child: Text('${r['product']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))), Pill('${r['statusLabel']}', color: premiumStatusColor[r['status']] ?? brand)]),
         const SizedBox(height: 8),
         for (final e in [('Category', r['category']), ('Quantity', r['quantity']), ('Destination', r['destination']), ('Timeline', r['deadline']), ('Urgency', r['urgency'] == 'EXPRESS' ? 'Express' : 'Standard'),
-            ('Fee', r['billingMode'] == 'free' || ((r['price'] as Map?)?['total'] ?? 0) == 0 ? 'Free for a limited time' : '${inr((r['price'] as Map?)?['total'])} incl. GST${r['paid'] == true ? ' · paid' : ''}'), if (r['topup'] is Map) ('Top-up', '${inr((r['topup'] as Map)['total'])} · ${'${(r['topup'] as Map)['status']}'.toLowerCase()}')])
+            ('Fee', r['billingMode'] == 'free' || ((r['price'] as Map?)?['total'] ?? 0) == 0 ? 'Premium · Free for a limited time' : '${inr((r['price'] as Map?)?['total'])} incl. GST${r['paid'] == true ? ' · paid' : ''}'), if (r['topup'] is Map) ('Top-up', '${inr((r['topup'] as Map)['total'])} · ${'${(r['topup'] as Map)['status']}'.toLowerCase()}')])
           if (e.$2 != null && '${e.$2}'.isNotEmpty) _row(e.$1, '${e.$2}'),
         if (r['specs'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${r['specs']}')),
         const SizedBox(height: 12),

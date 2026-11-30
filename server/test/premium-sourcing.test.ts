@@ -174,7 +174,9 @@ describe('premium sourcing requests', () => {
   it('defaults to Free (open, no Cashfree) and only goes Paid when the super admin switches it on with keys and a fee', async () => {
     const e = await setup();
     const pub = (await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data;
-    expect(pub).toMatchObject({ enabled: true, comingSoon: false, billingMode: 'free', promo: 'Free for a limited time', fee: null });
+    expect(pub).toMatchObject({ enabled: true, comingSoon: false, billingMode: 'free', promo: 'Premium · Free for a limited time', fee: null });
+    expect(pub.services.FIND_SUPPLIER).toMatchObject({ billingMode: 'free', title: 'Find a supplier', comingSoon: false, promo: 'Premium · Free for a limited time' });
+    expect(pub.services.SOURCE_PRODUCT).toMatchObject({ billingMode: 'free', title: 'Source a product', comingSoon: false, promo: 'Premium · Free for a limited time' });
     // Marketplace Team may manage fees, not the Free/Paid switch.
     await e.call('sa', 'POST', '/api/users', { email: 'mt@x.in', name: 'Market', role: 'MARKETPLACE_TEAM', password: PW });
     const mtTok = (await e.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'mt@x.in', password: PW } })).json().token;
@@ -325,5 +327,44 @@ describe('premium sourcing requests', () => {
     expect((await e.app.inject({ method: 'GET', url: pub[0].imageUrl })).statusCode).toBe(404);
     expect((await e.app.inject({ method: 'GET', url: b.imageUrl })).statusCode).toBe(200); // signed staff preview
     expect((await e.call('cs', 'GET', '/api/premium-sourcing/banners')).statusCode).toBe(403);
+  });
+
+  it('splits Find a supplier and Source a product, keeps billing independent, and starts a sourcing lead without sharing supplier identity', async () => {
+    const e = await setup();
+    const pub = (await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data;
+    expect(pub.services.FIND_SUPPLIER.billingMode).toBe('free');
+    expect(pub.services.SOURCE_PRODUCT.billingMode).toBe('free');
+    const cust = await e.customer('Asha Buyer', '9811122233', 'AshaCo');
+    // Existing-style create (no serviceType) is Find a supplier.
+    const find = (await e.as(cust.token, 'POST', '/api/portal/premium/requests', { product: 'LED bulbs', email: 'asha@co.in' })).json().data;
+    expect(find).toMatchObject({ serviceType: 'FIND_SUPPLIER', status: 'IN_REVIEW', billingMode: 'free', canPay: false });
+    const src = (await e.as(cust.token, 'POST', '/api/portal/premium/requests', { serviceType: 'SOURCE_PRODUCT', product: 'Zero-gravity car seat', specs: 'PU leather', quantity: '200 pcs', targetPrice: '45', targetCurrency: 'USD', referenceUrl: 'https://example.com/seat', email: 'asha@co.in' })).json().data;
+    expect(src).toMatchObject({ serviceType: 'SOURCE_PRODUCT', serviceTitle: 'Source a product', status: 'IN_REVIEW', billingMode: 'free', canPay: false, referenceUrl: 'https://example.com/seat', statusLabel: 'In review' });
+    const board = (await e.call('sa', 'GET', '/api/premium-sourcing?serviceType=SOURCE_PRODUCT')).json();
+    expect(board.data.every((r: any) => r.serviceType === 'SOURCE_PRODUCT')).toBe(true);
+    expect(board.serviceCounts.SOURCE_PRODUCT).toBeGreaterThanOrEqual(1);
+    // Staff start a normal sourcing request; supplier result/share are refused.
+    const started = await e.call('sa', 'POST', `/api/premium-sourcing/requests/${src.id}/start-sourcing`);
+    expect(started.statusCode).toBe(200);
+    expect(started.json().data).toMatchObject({ status: 'SOURCING', leadRef: expect.stringMatching(/^SE-/), serviceType: 'SOURCE_PRODUCT' });
+    expect((await e.call('cs', 'PUT', `/api/premium-sourcing/requests/${src.id}/result`, { name: 'Secret Co' })).statusCode).toBe(409);
+    expect((await e.call('ia', 'POST', `/api/premium-sourcing/requests/${src.id}/share`)).statusCode).toBe(409);
+    const mine = (await e.as(cust.token, 'GET', `/api/portal/premium/requests/${src.id}`)).json().data;
+    expect(mine.result).toBe(null);
+    expect(mine.sourcingReference).toMatch(/^SE-/);
+    expect(mine.statusLabel).toBe('Sourcing your product');
+    // India staff can close a source-a-product request without sharing a supplier.
+    expect((await e.call('ia', 'POST', `/api/premium-sourcing/requests/${src.id}/close`)).json().data.status).toBe('CLOSED');
+    // Paid on Find a supplier does not flip Source a product, and vice versa.
+    await e.call('sa', 'PUT', '/api/premium-sourcing/settings', { serviceType: 'FIND_SUPPLIER', enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 0, gstPct: 18 });
+    await e.call('sa', 'PUT', '/api/premium-sourcing/billing', { serviceType: 'FIND_SUPPLIER', billingMode: 'paid' });
+    const after = (await e.app.inject({ method: 'GET', url: '/api/public/premium' })).json().data;
+    expect(after.services.FIND_SUPPLIER.billingMode).toBe('free'); // still no Cashfree keys
+    expect(after.services.SOURCE_PRODUCT.billingMode).toBe('free');
+    await e.call('sa', 'PUT', '/api/premium-sourcing/billing', { serviceType: 'SOURCE_PRODUCT', billingMode: 'paid', promoText: 'Source a product promo' });
+    const srcSet = (await e.call('sa', 'GET', '/api/premium-sourcing/settings')).json().services.SOURCE_PRODUCT;
+    expect(srcSet.billing).toMatchObject({ requested: 'paid', effective: 'free', promoText: 'Source a product promo' });
+    expect(srcSet.billing.warning).toMatch(/Cashfree keys/);
+    expect((await e.as(cust.token, 'GET', `/api/portal/premium/requests/${find.id}`)).json().data.serviceType).toBe('FIND_SUPPLIER');
   });
 });
