@@ -5,6 +5,10 @@ export type Breadcrumb = { id: string; slug: string; name: string };
 export type CatalogSupplier = { company: string; region?: string | null; years?: number | null; verified?: boolean; about?: string | null };
 export type PriceTier = { minQty: number; maxQty: number | null; amounts: Record<string, number | null> };
 export type ProductImage = { id: string; kind?: string; altText?: string | null; url: string; cardUrl?: string | null; cover?: boolean; fileIds?: string[]; sort?: number };
+/** Live trending video linked to a published product. Public media fields only. */
+export type ProductVideo = {
+  id: string; title: string; durationSec: number | null; mime: string; videoUrl: string; posterUrl: string | null;
+};
 export type TrustItem = { title: string; text: string };
 
 export type VariationOption = { label: string; hex?: string | null };
@@ -42,7 +46,7 @@ export type Product = {
   moq?: number | null; unit?: string | null; leadTime?: string | null;
   capacity?: string | null; packaging?: string | null; customization?: string | null; samplePolicy?: string | null;
   price: Price; tiers?: PriceTier[];
-  images: ProductImage[]; isSample?: boolean; pinned?: boolean; trending?: boolean; trendingScore?: number; viewCount?: number; enquiryCount?: number; tags?: string[];
+  images: ProductImage[]; videos?: ProductVideo[]; isSample?: boolean; pinned?: boolean; trending?: boolean; trendingScore?: number; viewCount?: number; enquiryCount?: number; tags?: string[];
   clearance?: boolean; clearancePrice?: Price | number | null; clearanceDiscountPct?: number | null; clearanceEndsAt?: string | null; clearanceStockLeft?: number | null;
   pinStartsAt?: string | null; pinEndsAt?: string | null;
   status?: string; categoryId?: string | null; categoryName?: string | null; categorySlug?: string | null; extraCategories?: { id: string; slug: string; name: string }[];

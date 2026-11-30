@@ -42,6 +42,43 @@ class Reel {
 
 String absUrl(PortalApi api, String url) => url.startsWith('http') ? url : api.base.resolve(url).toString();
 
+/// Live reels from a public product payload (`videos` on the product page API).
+List<Reel> reelsOnProduct(Json p) {
+  final videos = ((p['videos'] as List?) ?? []).whereType<Json>();
+  final images = ((p['images'] as List?) ?? []).whereType<Json>();
+  Json? cover;
+  for (final im in images) {
+    if (im['cover'] == true) { cover = im; break; }
+  }
+  cover ??= images.isEmpty ? null : images.first;
+  final product = <String, dynamic>{
+    'id': p['id'],
+    'slug': p['slug'],
+    'title': p['title'],
+    'price': p['price'],
+    'moq': p['moq'],
+    'unit': p['unit'],
+    'clearance': p['clearance'],
+    'clearancePrice': p['clearancePrice'],
+    'clearanceDiscountPct': p['clearanceDiscountPct'],
+    'isSample': p['isSample'],
+    'image': cover == null ? null : {'id': cover['id'], 'url': cover['url'], 'cardUrl': cover['cardUrl']},
+  };
+  return [
+    for (final v in videos)
+      Reel({
+        'id': v['id'],
+        'title': v['title'] ?? p['title'],
+        'videoUrl': v['videoUrl'],
+        'posterUrl': v['posterUrl'],
+        'durationSec': v['durationSec'],
+        'mime': v['mime'],
+        'product': product,
+      }),
+  ];
+}
+
+
 const _ringColors = [Color(0xFFF97316), Color(0xFFEC4899), Color(0xFF8B5CF6), Color(0xFFF59E0B), Color(0xFFF97316)];
 
 class _Header extends StatelessWidget {
@@ -173,10 +210,11 @@ class _SkeletonState extends State<_Skeleton> with SingleTickerProviderStateMixi
 
 /// One 9:16 card. The video controller only exists while the card is the active one (muted, looping).
 class ReelCard extends StatefulWidget {
-  const ReelCard({super.key, required this.api, required this.reel, required this.active, required this.onTap, required this.onViewProduct});
+  const ReelCard({super.key, required this.api, required this.reel, required this.active, required this.onTap, required this.onViewProduct, this.showProductLink = true});
   final PortalApi api;
   final Reel reel;
   final bool active;
+  final bool showProductLink;
   final VoidCallback onTap, onViewProduct;
   @override
   State<ReelCard> createState() => _ReelCardState();
@@ -237,16 +275,18 @@ class _ReelCardState extends State<ReelCard> {
               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13, height: 1.25, shadows: [Shadow(blurRadius: 6, color: Colors.black54)])),
             if (r.price != null) Padding(padding: const EdgeInsets.only(top: 2),
               child: Text(r.price!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13))),
-            const SizedBox(height: 8),
-            GestureDetector(
-              onTap: widget.onViewProduct,
-              child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.95), borderRadius: BorderRadius.circular(99)),
-                child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.shopping_bag_outlined, size: 13, color: Color(0xFF0F172A)), SizedBox(width: 4),
-                  Text('View product', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
-                ])),
-            ),
+            if (widget.showProductLink) ...[
+              const SizedBox(height: 8),
+              GestureDetector(
+                onTap: widget.onViewProduct,
+                child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.95), borderRadius: BorderRadius.circular(99)),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.shopping_bag_outlined, size: 13, color: Color(0xFF0F172A)), SizedBox(width: 4),
+                    Text('View product', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
+                  ])),
+              ),
+            ],
           ])),
         ]),
       ),

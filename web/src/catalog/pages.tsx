@@ -13,7 +13,7 @@ import { priceLabel, useCurrency } from './currency';
 import { type Banner, type BannerSettings, type Breadcrumb, type Category, type Merchandising, type Product, type TrustItem } from './types';
 import { breadcrumbOf, childrenOf, categoryBySlug, topLevel } from './tree';
 import { openSupportWidget } from '../support/open-support';
-import { ReelsStrip } from './reels';
+import { productReels, ReelsStrip, ReelsViewer } from './reels';
 
 const CAT_ICON: Record<string, typeof Factory> = {
   Hardware: Wrench, Housewares: Home, Kitchenware: UtensilsCrossed, Lighting: Lamp, Packaging: Package, Textiles: Shirt,
@@ -232,6 +232,7 @@ export function ProductPage({ slug }: { slug: string }) {
   const [quoteKind, setQuoteKind] = useState<'SOURCING' | 'SHIPPING'>('SOURCING');
   const [qty, setQty] = useState('');
   const [selected, setSelected] = useState<Record<string, string>>({});
+  const [openReel, setOpenReel] = useState<number | null>(null);
   useEffect(() => {
     let on = true; setP(null); setErr(null); setQuoteKind('SOURCING'); setSelected({});
     publicCatalog.product(slug).then((d) => {
@@ -292,7 +293,7 @@ export function ProductPage({ slug }: { slug: string }) {
         <CatalogBreadcrumbs items={[{ href: '/', label: 'Home' }, { href: '/products', label: 'Products' }, ...crumbs.map((c) => ({ href: `/c/${c.slug}`, label: c.name })), { label: p.title }]} />
 
         <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-          <Gallery product={p} />
+          <Gallery product={p} onOpenReel={setOpenReel} />
           <div>
             {p.isSample && <span className="inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700">Sample</span>}
             {p.clearance && <span data-testid="clearance-badge" className="ml-2 inline-flex rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">Clearance</span>}
@@ -610,6 +611,10 @@ export function ProductPage({ slug }: { slug: string }) {
           </button>
         </div>
       </div>
+      {openReel != null && productReels(p).length > 0 && (
+        <ReelsViewer reels={productReels(p)} start={openReel} onClose={() => setOpenReel(null)}
+          onShop={() => setOpenReel(null)} shopLabel="Back to this product" />
+      )}
     </div>
   );
 }

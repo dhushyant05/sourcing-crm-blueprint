@@ -18,6 +18,7 @@ import {
   relatedProducts, removeFavorite, scoreJoin, scoresFor, tagsOf, windowDays,
 } from './catalog-engagement.js';
 import { normalizeMerchandising, parseMerchandising, publicMerchandising } from './merchandising.js';
+import { liveReelsForProduct } from './trending-videos.js';
 
 export const PRODUCT_STATUSES = ['DRAFT', 'READY_FOR_PRICE', 'PENDING_REVIEW', 'PUBLISHED', 'UNPUBLISHED', 'DELETED'] as const;
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
@@ -1234,7 +1235,8 @@ export function registerPublicCatalog(app: FastifyInstance, deps: CatalogDeps) {
     const sc = (await scoresFor(store.db, [row.id], 7)).get(row.id);
     const paidMember = deps.isPaidMember ? await deps.isPaidMember(req) : false;
     const data = await publicView(store, { ...row, trending_score: sc?.score ?? 0, view_count: sc?.views ?? 0, enquiry_count: sc?.enquiries ?? 0 }, rates, { paidMember });
-    return reply.header('cache-control', 'no-store').send({ data });
+    const videos = await liveReelsForProduct(deps.db, row.id);
+    return reply.header('cache-control', 'no-store').send({ data: { ...data, videos } });
   });
 
   app.get('/api/public/catalog/banners', async () => {
