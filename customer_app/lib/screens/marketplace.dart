@@ -7,6 +7,7 @@ import '../api.dart';
 import '../reels.dart';
 import '../widgets.dart';
 import 'support_chat.dart';
+import 'premium.dart';
 
 class MarketplaceTab extends StatefulWidget {
   const MarketplaceTab({super.key, required this.api, this.onSignIn, this.signedIn = false});
@@ -22,6 +23,7 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
   List<Json> _banners = [];
   String? _err;
   bool _loading = true;
+  Json? _premium;
   final _q = TextEditingController();
   final _focus = FocusNode();
   // AI search (shown only when the server reports it enabled; otherwise the search bar is exactly the plain one).
@@ -38,6 +40,7 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
   void initState() {
     super.initState();
     _load();
+    widget.api.premiumPublic().then((d) { if (mounted) setState(() => _premium = d); }).catchError((Object _) {});
     _focus.addListener(() { if (mounted) setState(() { if (!_focus.hasFocus) _sugg = []; }); });
     widget.api.aiSearchStatus().then((s) {
       if (!mounted || s['enabled'] != true) return;
@@ -165,6 +168,8 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
         if (_aiRes != null) _aiCard(),
         if (_aiNote != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_aiNote!, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
         ReelsStrip(api: widget.api, openProduct: (ctx, slug) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ProductDetailScreen(api: widget.api, slug: slug, signedIn: widget.signedIn, onSignIn: widget.onSignIn)))),
+        const SizedBox(height: 12),
+        _premiumHomeCards(),
         CatalogGreetingBanner(api: widget.api),
         if (_banners.isNotEmpty) ...[
           const SizedBox(height: 12),
@@ -186,6 +191,40 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
         if (!_loading && _products.isEmpty && _err == null) const SeEmpty(icon: Icons.storefront_outlined, message: 'No products published yet.'),
       ]),
     );
+  }
+
+
+  Json? _svc(String key) {
+    final services = _premium?['services'];
+    if (services is Map && services[key] is Map) return Map<String, dynamic>.from(services[key] as Map);
+    if (key == 'FIND_SUPPLIER') return _premium;
+    return null;
+  }
+
+  Widget _premiumHomeCards() {
+    Widget card(String key, String title, String body, IconData icon, {Key? widgetKey}) {
+      final s = _svc(key);
+      final free = s?['billingMode'] != 'paid';
+      final promo = '${s?['promo'] ?? 'Premium · Free for a limited time'}';
+      return Expanded(child: Card(key: widgetKey, color: brand.withValues(alpha: .08), elevation: 0, child: InkWell(
+        onTap: () {
+          if (!widget.signedIn) { widget.onSignIn?.call(); return; }
+          Navigator.push(context, MaterialPageRoute<void>(builder: (_) => PremiumNewScreen(api: widget.api, serviceType: key)));
+        },
+        child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: accent, size: 22),
+          const SizedBox(height: 8),
+          Text(free ? '$title · Free' : title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(free ? promo : body, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis),
+        ])),
+      )));
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      card('FIND_SUPPLIER', 'Find a supplier', 'Match a manufacturer contact', Icons.manage_search, widgetKey: const Key('home-find-supplier')),
+      const SizedBox(width: 8),
+      card('SOURCE_PRODUCT', 'Source a product', 'We source and quote it for you', Icons.inventory_2_outlined, widgetKey: const Key('home-source-product')),
+    ]);
   }
 
   Widget _banner(Json b) {

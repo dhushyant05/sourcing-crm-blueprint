@@ -1,19 +1,20 @@
 /**
- * "Find a supplier / Source a product" requests for signed-in portal customers.
+ * Two premium services for signed-in portal customers: Find a supplier, and Source a product.
  *
- * Billing: a super-admin setting chooses Free (default) or Paid. In Free mode the request goes straight to staff
- * fulfilment with no Cashfree keys, no payment step and no top-up. Paid mode keeps the Cashfree flow: the fee comes
- * ONLY from the current admin fee version (versioned rows), is snapshotted on the request, and the Cashfree order is
- * created server-side for that snapshot. A request becomes PAID only after Cashfree itself reports the order PAID with
- * the same amount (webhook with a valid signature, or the customer's return, both re-checked with GET /orders/{id});
- * marking paid is idempotent. Upfront = "from our library" fee (+ express surcharge); when staff move a request to new
- * sourcing and the sourcing fee is higher, the difference becomes a top-up the customer pays before the supplier is
- * shared (staff with sourcing.premium.manage may waive it). If Paid is selected without Cashfree keys (or without an
- * enabled fee), customers stay on Free so the form never breaks; the admin sees a warning.
+ * Find a supplier: staff match a supplier from the library or source a new one, and share details with the customer
+ * only after they mark them shared. Source a product: staff start a normal sourcing request (quote/order pipeline);
+ * supplier identity is never shared on the premium request itself.
+ *
+ * Each service has its own Free/Paid switch, fee versions and promo text. In Free mode the request goes straight to
+ * staff with no Cashfree keys, no payment step and no top-up. Paid mode keeps the Cashfree flow: the fee comes ONLY
+ * from that service's current admin fee version, is snapshotted on the request, and the Cashfree order is created
+ * server-side. A request becomes PAID only after Cashfree reports the order PAID with the same amount. If Paid is
+ * selected without Cashfree keys (or without an enabled fee), customers stay on Free so the form never breaks; the
+ * admin sees a warning. Existing requests keep the billing mode and service type they were created under.
  *
  * Privacy: China staff never see the customer's identity or contact (masked request). India staff never see supplier
  * identity; only the Marketplace Team, China staff and the super admin do. The customer sees supplier details only
- * after staff mark them shared.
+ * after staff mark them shared, and only on Find a supplier requests.
  */
 import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -65,7 +66,24 @@ export function billingState(requested: BillingMode, opts: { cashfreeEnabled: bo
   if (!opts.feeEnabled) return { requested: 'paid', effective: 'free', warning: 'Paid mode needs a fee above ₹0 with the service switched on. Customers stay on Free until then.' };
   return { requested: 'paid', effective: 'paid', warning: null };
 }
-export const FREE_PROMO = 'Free for a limited time';
+export const SERVICE_TYPES = ['FIND_SUPPLIER', 'SOURCE_PRODUCT'] as const;
+export type ServiceType = (typeof SERVICE_TYPES)[number];
+export const SERVICE_META: Record<ServiceType, { title: string; slug: string; pitch: string }> = {
+  FIND_SUPPLIER: { title: 'Find a supplier', slug: 'find-supplier', pitch: 'Tell us what you want to buy. If we already have a trusted supplier in our library we share them right away; if not, our team in China sources one for you.' },
+  SOURCE_PRODUCT: { title: 'Source a product', slug: 'source-a-product', pitch: 'Tell us the product, specifications, quantity, target price and a reference link or photos. We source and procure it for you, then send a Source Easy quote through the usual order flow.' },
+};
+export function parseService(v: unknown, fallback: ServiceType | null = 'FIND_SUPPLIER'): ServiceType {
+  const s = String(v ?? '');
+  if ((SERVICE_TYPES as readonly string[]).includes(s)) return s as ServiceType;
+  if (fallback) return fallback;
+  return bad('Choose Find a supplier or Source a product', 400, 'serviceType');
+}
+export const FREE_PROMO = 'Premium · Free for a limited time';
+export function promoOf(billing: BillingState, custom?: string | null) {
+  if (billing.effective !== 'free') return null;
+  const t = clip(custom, 160);
+  return t || FREE_PROMO;
+}
 export function freePrice(category: string | null | undefined, urgency: Urgency, versionId = 0): PriceSnapshot {
   return { versionId, currency: 'INR', libraryFee: 0, sourcingFee: 0, express: 0, amount: 0, gstPct: 0, gst: 0, total: 0, category: clip(category, 120) || null, urgency };
 }
@@ -89,6 +107,20 @@ const NEXT: Record<string, Status[]> = {
   SUPPLIER_SHARED: ['CLOSED'],
 };
 export const CUSTOMER_STATUS: Record<string, string> = { AWAITING_PAYMENT: 'Awaiting payment', PAID: 'Paid — in queue', IN_REVIEW: 'In review', FOUND_IN_LIBRARY: 'Supplier found', SOURCING: 'Sourcing a supplier', SUPPLIER_SHARED: 'Supplier shared', CLOSED: 'Closed', REFUNDED: 'Refunded', CANCELLED: 'Cancelled' };
+export function customerStatusLabel(service: ServiceType, status: string) {
+  if (service === 'SOURCE_PRODUCT') {
+    const src: Record<string, string> = { AWAITING_PAYMENT: 'Awaiting payment', PAID: 'Paid — in queue', IN_REVIEW: 'In review', SOURCING: 'Sourcing your product', FOUND_IN_LIBRARY: 'In progress', SUPPLIER_SHARED: 'In progress', CLOSED: 'Closed', REFUNDED: 'Refunded', CANCELLED: 'Cancelled' };
+    return src[status] ?? status;
+  }
+  return CUSTOMER_STATUS[status] ?? status;
+}
+function nextOf(service: ServiceType, status: string): Status[] {
+  if (service === 'SOURCE_PRODUCT') {
+    const map: Record<string, Status[]> = { PAID: ['IN_REVIEW', 'SOURCING'], IN_REVIEW: ['SOURCING'], SOURCING: [] };
+    return map[status] ?? [];
+  }
+  return NEXT[status] ?? [];
+}
 
 // ---------------------------------------------------------------- viewer rules
 export interface Viewer { seeCustomer: boolean; seeSupplier: boolean; canShare: boolean; canManage: boolean; canEditResult: boolean }
@@ -120,32 +152,59 @@ export interface PremiumDeps {
   /** Staff live refresh. */
   live?: (id: string) => Promise<void>;
   log?: { info: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
+  /** Start a normal sourcing lead (quote/order pipeline) from a Source a product request. */
+  startSourcingLead?: (input: {
+    customerId: string; customerUserId: string | null; product: string; quantity: string | null;
+    targetPrice: number | null; targetCurrency: string | null; destination: string | null;
+    description: string | null; specs: string | null; referenceUrl: string | null;
+    premiumId: string; reference: string;
+  }) => Promise<{ leadId: string; leadRef: string }>;
 }
 
 export class PremiumStore {
   constructor(private db: Db) {}
-  async fee(): Promise<FeeVersion | null> { const r = await this.db.get('SELECT * FROM premium_fee_versions ORDER BY id DESC LIMIT 1'); return r ? fv(r) : null; }
-  async feeHistory() { return (await this.db.all('SELECT * FROM premium_fee_versions ORDER BY id DESC LIMIT 50')).map(fv); }
-  async saveFee(v: ReturnType<typeof cleanFeeInput>, by: string) {
-    await this.db.run('INSERT INTO premium_fee_versions (enabled, library_fee, sourcing_fee, express_surcharge, gst_pct, category_rules, pitch, created_by) VALUES (?,?,?,?,?,?,?,?)',
-      v.enabled, v.libraryFee, v.sourcingFee, v.expressSurcharge, v.gstPct, JSON.stringify(v.categoryRules), v.pitch, by);
-    return (await this.fee())!;
+  async fee(service: ServiceType = 'FIND_SUPPLIER'): Promise<FeeVersion | null> { const r = await this.db.get('SELECT * FROM premium_fee_versions WHERE service_type = ? ORDER BY id DESC LIMIT 1', service); return r ? fv(r) : null; }
+  async feeHistory(service: ServiceType = 'FIND_SUPPLIER') { return (await this.db.all('SELECT * FROM premium_fee_versions WHERE service_type = ? ORDER BY id DESC LIMIT 50', service)).map(fv); }
+  async saveFee(v: ReturnType<typeof cleanFeeInput>, by: string, service: ServiceType = 'FIND_SUPPLIER') {
+    await this.db.run('INSERT INTO premium_fee_versions (enabled, library_fee, sourcing_fee, express_surcharge, gst_pct, category_rules, pitch, created_by, service_type) VALUES (?,?,?,?,?,?,?,?,?)',
+      v.enabled, v.libraryFee, v.sourcingFee, v.expressSurcharge, v.gstPct, JSON.stringify(v.categoryRules), v.pitch, by, service);
+    return (await this.fee(service))!;
   }
-  async requestedBilling(): Promise<BillingMode> {
-    const r = await this.db.get<{ billing_mode: string }>('SELECT billing_mode FROM premium_service_settings WHERE id = 1');
+  async requestedBilling(service: ServiceType = 'FIND_SUPPLIER'): Promise<BillingMode> {
+    const r = await this.db.get<{ billing_mode: string }>('SELECT billing_mode FROM premium_service_settings WHERE service_type = ?', service);
     return r?.billing_mode === 'paid' ? 'paid' : 'free';
   }
-  async billingOf(deps: Pick<PremiumDeps, 'cashfree'>): Promise<BillingState> {
-    const fee = await this.fee();
-    return billingState(await this.requestedBilling(), { cashfreeEnabled: deps.cashfree.enabled, feeEnabled: !!fee?.enabled });
+  async billingOf(deps: Pick<PremiumDeps, 'cashfree'>, service: ServiceType = 'FIND_SUPPLIER'): Promise<BillingState> {
+    const fee = await this.fee(service);
+    return billingState(await this.requestedBilling(service), { cashfreeEnabled: deps.cashfree.enabled, feeEnabled: !!fee?.enabled });
   }
-  async saveBilling(mode: BillingMode, by: string) {
-    await this.db.run(`INSERT INTO premium_service_settings (id, billing_mode, updated_by, updated_at) VALUES (1,?,?,now())
-      ON CONFLICT (id) DO UPDATE SET billing_mode = EXCLUDED.billing_mode, updated_by = EXCLUDED.updated_by, updated_at = now()`, mode, by);
+  async saveBilling(mode: BillingMode, by: string, service: ServiceType = 'FIND_SUPPLIER', promoText?: string | null) {
+    const promo = promoText === undefined ? undefined : (clip(promoText, 160) || null);
+    if (promo === undefined) {
+      await this.db.run(`INSERT INTO premium_service_settings (service_type, billing_mode, updated_by, updated_at) VALUES (?,?,?,now())
+        ON CONFLICT (service_type) DO UPDATE SET billing_mode = EXCLUDED.billing_mode, updated_by = EXCLUDED.updated_by, updated_at = now()`, service, mode, by);
+    } else {
+      await this.db.run(`INSERT INTO premium_service_settings (service_type, billing_mode, promo_text, updated_by, updated_at) VALUES (?,?,?,?,now())
+        ON CONFLICT (service_type) DO UPDATE SET billing_mode = EXCLUDED.billing_mode, promo_text = EXCLUDED.promo_text, updated_by = EXCLUDED.updated_by, updated_at = now()`, service, mode, promo, by);
+    }
     return mode;
   }
-  async billingMeta() {
-    return this.db.get<{ billing_mode: BillingMode; updated_by: string | null; updated_at: string }>('SELECT billing_mode, updated_by, updated_at FROM premium_service_settings WHERE id = 1');
+  async billingMeta(service: ServiceType = 'FIND_SUPPLIER') {
+    return this.db.get<{ billing_mode: BillingMode; promo_text: string | null; updated_by: string | null; updated_at: string }>('SELECT billing_mode, promo_text, updated_by, updated_at FROM premium_service_settings WHERE service_type = ?', service);
+  }
+  async servicePublic(deps: Pick<PremiumDeps, 'cashfree'>, service: ServiceType) {
+    const v = await this.fee(service);
+    const billing = await this.billingOf(deps, service);
+    const meta = await this.billingMeta(service);
+    const paid = billing.effective === 'paid';
+    return {
+      key: service, title: SERVICE_META[service].title, slug: SERVICE_META[service].slug,
+      enabled: true, comingSoon: false, billingMode: billing.effective, requestedBillingMode: billing.requested,
+      promo: promoOf(billing, meta?.promo_text ?? null),
+      paymentMode: paid ? deps.cashfree.cfg.env : null,
+      fee: v && paid ? { currency: 'INR' as const, from: v.libraryFee, sourcingFee: v.sourcingFee, expressSurcharge: v.expressSurcharge, gstPct: v.gstPct, categories: v.categoryRules.map((r) => r.category) } : null,
+      pitch: v?.pitch ?? SERVICE_META[service].pitch,
+    };
   }
   async get(id: string) { return this.db.get<any>('SELECT * FROM premium_requests WHERE id = ?', clip(id, 80)); }
   async event(requestId: string, kind: string, actor: { kind: 'STAFF' | 'CUSTOMER' | 'SYSTEM'; id: string | null }, data: Record<string, unknown> = {}, db: Db = this.db) {
@@ -174,18 +233,16 @@ async function processBanner(path: string, w: number, h: number) {
   catch { return bad('The banner image could not be read. Use a JPG, PNG or WebP image.', 400, 'image'); }
 }
 
-/** Customer-facing public facts: is the service open, billing mode, from-price and banners. Never internal data. */
+/** Customer-facing public facts for both premium services. Top-level fields stay Find a supplier for older apps. Never internal data. */
 async function publicInfo(store: PremiumStore, deps: PremiumDeps, extra: { registration: boolean }) {
-  const v = await store.fee();
-  const billing = await store.billingOf(deps);
-  const paid = billing.effective === 'paid';
   const banners = (await deps.db.all<any>(LIVE_BANNERS)).map(bannerPublic);
+  const FIND_SUPPLIER = await store.servicePublic(deps, 'FIND_SUPPLIER');
+  const SOURCE_PRODUCT = await store.servicePublic(deps, 'SOURCE_PRODUCT');
   return {
-    enabled: true, comingSoon: false, billingMode: billing.effective, requestedBillingMode: billing.requested,
-    promo: billing.effective === 'free' ? FREE_PROMO : null,
-    paymentMode: paid ? deps.cashfree.cfg.env : null,
-    fee: v && paid ? { currency: 'INR', from: v.libraryFee, sourcingFee: v.sourcingFee, expressSurcharge: v.expressSurcharge, gstPct: v.gstPct, categories: v.categoryRules.map((r) => r.category) } : null,
-    pitch: v?.pitch ?? null, banners, registration: extra.registration,
+    enabled: true, comingSoon: false, billingMode: FIND_SUPPLIER.billingMode, requestedBillingMode: FIND_SUPPLIER.requestedBillingMode,
+    promo: FIND_SUPPLIER.promo, paymentMode: FIND_SUPPLIER.paymentMode, fee: FIND_SUPPLIER.fee, pitch: FIND_SUPPLIER.pitch,
+    banners, registration: extra.registration,
+    services: { FIND_SUPPLIER, SOURCE_PRODUCT },
   };
 }
 
@@ -275,11 +332,11 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
   const own = async (c: CustomerUser, id: string) => { const r = await store.get(id); if (!r || r.customer_id !== c.customerId) bad('Not found', 404, 'not_found'); return r; };
   const shared = (r: any) => !!r.shared_at && ['SUPPLIER_SHARED', 'CLOSED'].includes(r.status);
   const CUSTOMER_EVENTS: Record<string, string> = { CREATED: 'Request created', PAID: 'Payment received', IN_REVIEW: 'Our team is reviewing your request', FOUND_IN_LIBRARY: 'A matching supplier was found in our library',
-    SOURCING: 'We are sourcing a new supplier for you', TOPUP_DUE: 'Top-up payment requested for new sourcing', TOPUP_PAID: 'Top-up received', TOPUP_WAIVED: 'Top-up waived', SUPPLIER_SHARED: 'Supplier details shared', CLOSED: 'Request closed', REFUNDED: 'Payment refunded', CANCELLED: 'Request cancelled' };
+    SOURCING: 'We are sourcing a new supplier for you', SOURCING_STARTED: 'We opened a sourcing request for your product', TOPUP_DUE: 'Top-up payment requested for new sourcing', TOPUP_PAID: 'Top-up received', TOPUP_WAIVED: 'Top-up waived', SUPPLIER_SHARED: 'Supplier details shared', CLOSED: 'Request closed', REFUNDED: 'Payment refunded', CANCELLED: 'Request cancelled' };
   const dto = async (r: any, full: boolean) => {
     const pays = await deps.db.all<any>('SELECT purpose, status, total, paid_at, created_at FROM premium_payments WHERE request_id = ? ORDER BY created_at', r.id);
     const base = {
-      id: r.id, reference: r.ref, product: r.product, category: r.category, urgency: r.urgency, status: r.status, statusLabel: CUSTOMER_STATUS[r.status] ?? r.status,
+      id: r.id, reference: r.ref, serviceType: r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER', serviceTitle: SERVICE_META[r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER'].title, product: r.product, category: r.category, urgency: r.urgency, status: r.status, statusLabel: customerStatusLabel(r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER', r.status),
       price: r.price, topup: r.topup ?? null, createdAt: r.created_at, updatedAt: r.updated_at, billingMode: r.billing_mode === 'free' ? 'free' : 'paid',
       paid: r.billing_mode === 'free' || pays.some((p) => p.purpose === 'INITIAL' && p.status === 'PAID'),
       canPay: r.status === 'AWAITING_PAYMENT' && r.billing_mode !== 'free' && deps.cashfree.enabled, canPayTopup: r.topup?.status === 'DUE' && r.billing_mode !== 'free' && deps.cashfree.enabled,
@@ -288,7 +345,7 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     };
     if (!full) return base;
     return { ...base, description: r.description, specs: r.specs, targetPrice: r.target_price != null ? { amount: Number(r.target_price), currency: r.target_currency ?? 'INR' } : null,
-      quantity: r.quantity, destination: r.destination, contactEmail: r.contact_email, contactPhone: r.contact_phone, deadline: r.timeline,
+      quantity: r.quantity, destination: r.destination, referenceUrl: r.reference_url ?? null, sourcingReference: r.lead_ref ?? null, contactEmail: r.contact_email, contactPhone: r.contact_phone, deadline: r.timeline,
       files: deps.uploads.list(psKey(r.id)).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })),
       payments: pays.map((p) => ({ purpose: p.purpose, status: p.status, total: Number(p.total), paidAt: p.paid_at, createdAt: p.created_at })),
       timeline: (await store.events(r.id)).filter((e) => CUSTOMER_EVENTS[e.kind]).map((e) => ({ at: e.at, kind: e.kind, text: CUSTOMER_EVENTS[e.kind] })) };
@@ -300,17 +357,18 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     const list = []; for (const r of rows) list.push(await dto(r, false));
     return { data: { info: await publicInfo(store, deps, { registration: opts.registration() }), requests: list, contact: { email: c.email, phone: c.phone } } };
   });
-  api.post<{ Body: { category?: string; urgency?: string } }>('/api/portal/premium/quote', async (req) => {
-    const billing = await store.billingOf(deps);
-    const v = await store.fee();
+  api.post<{ Body: { category?: string; urgency?: string; serviceType?: string } }>('/api/portal/premium/quote', async (req) => {
+    const service = parseService(req.body?.serviceType);
+    const billing = await store.billingOf(deps, service);
+    const v = await store.fee(service);
     const u = (URGENCIES as readonly string[]).includes(String(req.body?.urgency)) ? (req.body!.urgency as Urgency) : 'STANDARD';
     if (billing.effective === 'free') {
       const p = freePrice(req.body?.category, u, v?.id ?? 0);
-      return { data: { ...p, topUpIfNewSourcing: { amount: 0, gst: 0, total: 0 } } };
+      return { data: { ...p, serviceType: service, topUpIfNewSourcing: { amount: 0, gst: 0, total: 0 } } };
     }
     if (!v?.enabled) bad('This service is coming soon', 503, 'disabled');
     const p = priceFor(v!, req.body?.category, u);
-    return { data: { ...p, topUpIfNewSourcing: topUpFor(p) } };
+    return { data: { ...p, serviceType: service, topUpIfNewSourcing: service === 'FIND_SUPPLIER' ? topUpFor(p) : { amount: 0, gst: 0, total: 0 } } };
   });
   api.post('/api/portal/premium/requests', async (req, reply) => {
     const c = req.customer!;
@@ -318,8 +376,9 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     if (req.isMultipart()) { const m = await deps.readMultipart(req, 5); if (m.err) return reply.code(m.err.status).send({ error: m.err.error, code: m.err.code }); Object.assign(b, m.fields); files = m.files; }
     else Object.assign(b, Object.fromEntries(Object.entries((req.body ?? {}) as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')])));
     try {
-      const billing = await store.billingOf(deps);
-      const v = await store.fee();
+      const service = parseService(b.serviceType);
+      const billing = await store.billingOf(deps, service);
+      const v = await store.fee(service);
       const product = clip(b.product, 300) || bad('Tell us the product you need', 400, 'product');
       const u: Urgency = b.urgency === 'EXPRESS' ? 'EXPRESS' : 'STANDARD';
       const free = billing.effective === 'free';
@@ -328,9 +387,11 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
       // Fee check (paid only): the client echoes the total it showed; a changed fee is refused so nobody pays an unseen price.
       if (!free && b.expectedTotal !== undefined && b.expectedTotal !== '' && Math.abs(Number(b.expectedTotal) - price.total) > 0.009) bad('The fee changed. Please review the new fee.', 409, 'fee_changed');
       const target = b.targetPrice ? money(b.targetPrice) : null;
+      const referenceUrl = clip(b.referenceUrl, 500) || null;
+      if (referenceUrl && !/^https?:\/\/[^\s]+$/i.test(referenceUrl)) bad('Reference link must start with http:// or https://', 400, 'url');
       // Contact = the account's own email and mobile (no extra verification for existing customers).
       const email = clip(b.email, 160) || c.email; const phone = c.phone;
-      if (!email || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email)) bad('Add an email address so we can send you the supplier details', 400, 'email');
+      if (!email || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email)) bad('Add an email address so we can reach you', 400, 'email');
       const day = `ps:day:${c.id}:${new Date().toISOString().slice(0, 10)}`;
       const n = Number((await deps.db.get<{ n: number }>("SELECT count(*)::int AS n FROM premium_requests WHERE customer_user_id = ? AND created_at > now() - interval '1 day'", c.id))?.n ?? 0);
       if (n >= 10) bad('Too many requests today. Please contact Source Easy.', 429, day);
@@ -339,14 +400,14 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
       for (let i = 0; i < 5; i++) {
         try {
           ref = await store.nextRef();
-          await deps.db.run(`INSERT INTO premium_requests (id, ref, customer_id, customer_user_id, product, description, category, specs, target_price, target_currency, quantity, destination, timeline, urgency, contact_email, contact_phone, status, fee_version_id, price, billing_mode)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, ref, c.customerId, c.id, product, clip(b.description, 3000) || null, price.category, clip(b.specs, 3000) || null, target, target != null ? (['INR', 'USD', 'CNY'].includes(b.targetCurrency) ? b.targetCurrency : 'INR') : null,
-            clip(b.quantity, 80) || null, clip(b.destination, 200) || null, clip(b.timeline, 120) || null, u, email, phone, free ? 'IN_REVIEW' : 'AWAITING_PAYMENT', v?.id ?? null, JSON.stringify(price), free ? 'free' : 'paid');
+          await deps.db.run(`INSERT INTO premium_requests (id, ref, customer_id, customer_user_id, product, description, category, specs, target_price, target_currency, quantity, destination, timeline, urgency, contact_email, contact_phone, status, fee_version_id, price, billing_mode, service_type, reference_url)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, ref, c.customerId, c.id, product, clip(b.description, 3000) || null, price.category, clip(b.specs, 3000) || null, target, target != null ? (['INR', 'USD', 'CNY'].includes(b.targetCurrency) ? b.targetCurrency : 'INR') : null,
+            clip(b.quantity, 80) || null, clip(b.destination, 200) || null, clip(b.timeline, 120) || null, u, email, phone, free ? 'IN_REVIEW' : 'AWAITING_PAYMENT', v?.id ?? null, JSON.stringify(price), free ? 'free' : 'paid', service, referenceUrl);
           break;
         } catch (e: any) { if (!/unique|duplicate/i.test(String(e?.message)) || i === 4) throw e; }
       }
       if (files.length) { const list = deps.uploads.commit(psKey(id), files); files = []; await deps.mediaSync?.(psKey(id), list); }
-      await store.event(id, 'CREATED', { kind: 'CUSTOMER', id: c.id }, { total: price.total, version: v?.id ?? null, billingMode: free ? 'free' : 'paid' });
+      await store.event(id, 'CREATED', { kind: 'CUSTOMER', id: c.id }, { total: price.total, version: v?.id ?? null, billingMode: free ? 'free' : 'paid', serviceType: service });
       return reply.code(201).send({ data: await dto(await store.get(id), true) });
     } finally { if (files.length) deps.uploads.discard(files); }
   });
@@ -395,9 +456,9 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     const cust = v.seeCustomer ? await deps.db.get<any>('SELECT name, company FROM customers WHERE id = ?', r.customer_id) : null;
     const result = r.result ? (v.seeSupplier ? r.result : { source: r.result.source, hidden: true }) : null;
     const base = {
-      id: r.id, reference: r.ref, product: r.product, category: r.category, urgency: r.urgency, status: r.status, outcome: r.outcome, price: r.price, topup: r.topup ?? null,
+      id: r.id, reference: r.ref, serviceType: r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER', serviceTitle: SERVICE_META[r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER'].title, product: r.product, category: r.category, urgency: r.urgency, status: r.status, outcome: r.outcome, price: r.price, topup: r.topup ?? null,
       billingMode: r.billing_mode === 'free' ? 'free' : 'paid',
-      createdAt: r.created_at, updatedAt: r.updated_at, sharedAt: r.shared_at, assignedTo: r.assigned_to, assignedToName: nameOf(r.assigned_to), hasResult: !!r.result,
+      createdAt: r.created_at, updatedAt: r.updated_at, sharedAt: r.shared_at, assignedTo: r.assigned_to, assignedToName: nameOf(r.assigned_to), hasResult: !!r.result, leadId: r.lead_id ?? null, leadRef: r.lead_ref ?? null,
       customer: v.seeCustomer ? { id: r.customer_id, name: cust?.name ?? null, company: cust?.company ?? null, email: r.contact_email, phone: r.contact_phone }
         : { id: null, name: 'Customer (hidden)', company: null, email: maskEmail(r.contact_email), phone: maskPhone(r.contact_phone), masked: true },
       result,
@@ -405,7 +466,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     if (!full) return base;
     const pays = await deps.db.all<any>('SELECT purpose, status, total, order_id, cf_payment_id, paid_at, created_at, refund FROM premium_payments WHERE request_id = ? ORDER BY created_at', r.id);
     return { ...base, description: r.description, specs: r.specs, targetPrice: r.target_price != null ? { amount: Number(r.target_price), currency: r.target_currency } : null,
-      quantity: r.quantity, destination: r.destination, deadline: r.timeline,
+      quantity: r.quantity, destination: r.destination, referenceUrl: r.reference_url ?? null, deadline: r.timeline,
       files: deps.uploads.list(psKey(r.id)).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })),
       payments: v.seeCustomer ? pays.map((p) => ({ purpose: p.purpose, status: p.status, total: Number(p.total), orderId: p.order_id, paymentId: p.cf_payment_id, paidAt: p.paid_at, createdAt: p.created_at, refund: p.refund })) : pays.map((p) => ({ purpose: p.purpose, status: p.status })),
       events: (await store.events(r.id)).map((e) => ({ at: e.at, kind: e.kind, by: e.actor_kind === 'STAFF' ? nameOf(e.actor_id) : e.actor_kind === 'CUSTOMER' ? (v.seeCustomer ? 'Customer' : 'Customer') : 'System' })),
@@ -413,14 +474,19 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
   };
   const done = async (u: User, id: string) => { await deps.live?.(id).catch(() => undefined); return { data: await dto(await rowOf(id), who(u), true) }; };
 
-  api.get<{ Querystring: { status?: string } }>('/api/premium-sourcing', async (req) => {
+  api.get<{ Querystring: { status?: string; serviceType?: string } }>('/api/premium-sourcing', async (req) => {
     const v = who(req.user!);
     const st = (STATUSES as readonly string[]).includes(String(req.query.status)) ? String(req.query.status) : null;
-    const rows = await deps.db.all<any>(`SELECT * FROM premium_requests ${st ? 'WHERE status = ?' : "WHERE status <> 'AWAITING_PAYMENT' AND status <> 'CANCELLED'"} ORDER BY created_at DESC LIMIT 500`, ...(st ? [st] : []));
+    const svc = (SERVICE_TYPES as readonly string[]).includes(String(req.query.serviceType)) ? String(req.query.serviceType) : null;
+    const where = [st ? 'status = ?' : "status <> 'AWAITING_PAYMENT' AND status <> 'CANCELLED'", svc ? 'service_type = ?' : null].filter(Boolean).join(' AND ');
+    const args = [...(st ? [st] : []), ...(svc ? [svc] : [])];
+    const rows = await deps.db.all<any>(`SELECT * FROM premium_requests WHERE ${where} ORDER BY created_at DESC LIMIT 500`, ...args);
     const data = []; for (const r of rows) data.push(await dto(r, v, false));
     const counts = Object.fromEntries((await deps.db.all<any>('SELECT status, count(*)::int AS n FROM premium_requests GROUP BY status')).map((x) => [x.status, Number(x.n)]));
-    const billing = await store.billingOf(deps);
-    return { data, counts, viewer: v, paymentConfigured: deps.cashfree.enabled, billing };
+    const serviceCounts = Object.fromEntries((await deps.db.all<any>("SELECT service_type, count(*)::int AS n FROM premium_requests WHERE status <> 'AWAITING_PAYMENT' AND status <> 'CANCELLED' GROUP BY service_type")).map((x) => [x.service_type, Number(x.n)]));
+    const billing = await store.billingOf(deps, 'FIND_SUPPLIER');
+    const sourceBilling = await store.billingOf(deps, 'SOURCE_PRODUCT');
+    return { data, counts, serviceCounts, viewer: v, paymentConfigured: deps.cashfree.enabled, billing, services: { FIND_SUPPLIER: billing, SOURCE_PRODUCT: sourceBilling } };
   });
   api.get<{ Params: { id: string } }>('/api/premium-sourcing/requests/:id', async (req) => ({ data: await dto(await rowOf(req.params.id), who(req.user!), true) }));
   api.get<{ Params: { id: string; fid: string } }>('/api/premium-sourcing/requests/:id/files/:fid', async (req, reply) => {
@@ -431,12 +497,13 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
   api.post<{ Params: { id: string }; Body: { status?: string; note?: string } }>('/api/premium-sourcing/requests/:id/status', async (req) => {
     const u = req.user!; who(u); const r = await rowOf(req.params.id);
     const to = String(req.body?.status ?? '') as Status;
-    if (!(NEXT[r.status] ?? []).includes(to)) bad(`Cannot move from ${r.status} to ${to}`, 409, 'transition');
+    const service = (r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER') as ServiceType;
+    if (!nextOf(service, r.status).includes(to)) bad(`Cannot move from ${r.status} to ${to}`, 409, 'transition');
     const set: Record<string, unknown> = { status: to };
     if (to === 'FOUND_IN_LIBRARY') { set.outcome = 'LIBRARY'; if (r.topup?.status === 'DUE') set.topup = null; }
     if (to === 'SOURCING') {
       set.outcome = 'SOURCING';
-      if (r.billing_mode !== 'free') {
+      if (service === 'FIND_SUPPLIER' && r.billing_mode !== 'free') {
         const t = topUpFor(r.price);
         if (t.total > 0 && !r.topup) set.topup = JSON.stringify({ ...t, status: 'DUE' });
       }
@@ -468,6 +535,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
   api.put<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/premium-sourcing/requests/:id/result', async (req) => {
     const u = req.user!; const v = who(u); if (!v.canEditResult) bad('Your role cannot see or edit supplier details', 403, 'forbidden');
     const r = await rowOf(req.params.id);
+    if (r.service_type === 'SOURCE_PRODUCT') bad('Source a product requests use the normal sourcing pipeline, not a shared supplier result', 409, 'service');
     if (['AWAITING_PAYMENT', 'CANCELLED', 'REFUNDED', 'CLOSED'].includes(r.status)) bad('This request is not open', 409, 'closed');
     const b = req.body ?? {};
     let result: SupplierResult;
@@ -487,6 +555,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
   api.post<{ Params: { id: string } }>('/api/premium-sourcing/requests/:id/share', async (req) => {
     const u = req.user!; const v = who(u); if (!v.canShare) bad('Your role cannot share results with customers', 403, 'forbidden');
     const r = await rowOf(req.params.id);
+    if (r.service_type === 'SOURCE_PRODUCT') bad('Source a product requests do not share supplier details with the customer', 409, 'service');
     if (!['FOUND_IN_LIBRARY', 'SOURCING'].includes(r.status)) bad('Mark the request "Found in library" or "Sourcing" first', 409, 'transition');
     if (!r.result) bad('Add the supplier details first', 409, 'no_result');
     if (r.topup?.status === 'DUE') bad('The customer has not paid the new-sourcing top-up yet', 409, 'topup_due');
@@ -499,7 +568,8 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
   });
   api.post<{ Params: { id: string } }>('/api/premium-sourcing/requests/:id/close', async (req) => {
     const u = req.user!; who(u); const r = await rowOf(req.params.id);
-    if (r.status !== 'SUPPLIER_SHARED') bad('Share the supplier before closing', 409, 'transition');
+    const closable = r.service_type === 'SOURCE_PRODUCT' ? ['IN_REVIEW', 'SOURCING'].includes(r.status) : r.status === 'SUPPLIER_SHARED';
+    if (!closable) bad(r.service_type === 'SOURCE_PRODUCT' ? 'This request cannot be closed yet' : 'Share the supplier before closing', 409, 'transition');
     await deps.db.run("UPDATE premium_requests SET status = 'CLOSED', closed_at = now(), updated_at = now() WHERE id = ?", r.id);
     await store.event(r.id, 'CLOSED', { kind: 'STAFF', id: u.id });
     return done(u, r.id);
@@ -530,33 +600,62 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     return done(u, r.id);
   });
 
+  api.post<{ Params: { id: string } }>('/api/premium-sourcing/requests/:id/start-sourcing', async (req) => {
+    const u = req.user!; who(u);
+    const r = await rowOf(req.params.id);
+    if (r.service_type !== 'SOURCE_PRODUCT') bad('Only Source a product requests can be opened as a sourcing request', 409, 'service');
+    if (['AWAITING_PAYMENT', 'CANCELLED', 'REFUNDED'].includes(r.status)) bad('This request is not ready to start sourcing', 409, 'transition');
+    if (r.lead_id) return done(u, r.id);
+    const start = deps.startSourcingLead; if (!start) return bad('Sourcing hand-off is not available', 503, 'disabled');
+    const out = await start({
+      customerId: r.customer_id, customerUserId: r.customer_user_id, product: r.product, quantity: r.quantity,
+      targetPrice: r.target_price != null ? Number(r.target_price) : null, targetCurrency: r.target_currency,
+      destination: r.destination, description: r.description, specs: r.specs, referenceUrl: r.reference_url,
+      premiumId: r.id, reference: r.ref,
+    });
+    const setStatus = r.status === 'IN_REVIEW' || r.status === 'PAID' ? ", status = 'SOURCING', outcome = 'SOURCING'" : '';
+    await deps.db.run(`UPDATE premium_requests SET lead_id = ?, lead_ref = ?${setStatus}, updated_at = now() WHERE id = ? AND lead_id IS NULL`, out.leadId, out.leadRef, r.id);
+    await store.event(r.id, 'SOURCING_STARTED', { kind: 'STAFF', id: u.id }, { leadRef: out.leadRef });
+    if (setStatus) await store.event(r.id, 'SOURCING', { kind: 'STAFF', id: u.id }, { leadRef: out.leadRef });
+    return done(u, r.id);
+  });
+
   // ---- settings (versioned) ----
+  const billingDto = async (service: ServiceType) => {
+    const billing = await store.billingOf(deps, service);
+    const meta = await store.billingMeta(service);
+    return { serviceType: service, title: SERVICE_META[service].title, ...billing, promoText: meta?.promo_text ?? null, updatedBy: nameOf(meta?.updated_by ?? null), updatedAt: meta?.updated_at ?? null };
+  };
+  const serviceSettings = async (service: ServiceType) => {
+    const history = await store.feeHistory(service);
+    return { billing: await billingDto(service), data: history[0] ?? null, history: history.map((h) => ({ ...h, createdByName: nameOf(h.createdBy) })) };
+  };
   api.get('/api/premium-sourcing/settings', async (req) => {
     manage(req.user!);
-    const history = await store.feeHistory();
-    const billing = await store.billingOf(deps);
-    const meta = await store.billingMeta();
+    const find = await serviceSettings('FIND_SUPPLIER');
+    const source = await serviceSettings('SOURCE_PRODUCT');
     return {
-      data: history[0] ?? null, history: history.map((h) => ({ ...h, createdByName: nameOf(h.createdBy) })),
+      data: find.data, history: find.history,
       payment: { configured: deps.cashfree.enabled, mode: deps.cashfree.cfg.env, webhookUrl: deps.cashfree.cfg.notifyUrl },
-      billing: { ...billing, updatedBy: nameOf(meta?.updated_by ?? null), updatedAt: meta?.updated_at ?? null },
+      billing: find.billing,
+      services: { FIND_SUPPLIER: find, SOURCE_PRODUCT: source },
     };
   });
   api.put<{ Body: Record<string, unknown> }>('/api/premium-sourcing/settings', async (req) => {
     const u = req.user!; manage(u);
-    const v = await store.saveFee(cleanFeeInput(req.body ?? {}), u.id);
-    deps.log?.info({ by: u.id, version: v.id, enabled: v.enabled }, 'premium sourcing fee saved');
-    return { data: v, billing: await store.billingOf(deps) };
+    const service = parseService((req.body ?? {}).serviceType);
+    const v = await store.saveFee(cleanFeeInput(req.body ?? {}), u.id, service);
+    deps.log?.info({ by: u.id, version: v.id, enabled: v.enabled, serviceType: service }, 'premium sourcing fee saved');
+    return { data: v, billing: await store.billingOf(deps, service), serviceType: service };
   });
-  api.put<{ Body: { billingMode?: string } }>('/api/premium-sourcing/billing', async (req) => {
+  api.put<{ Body: { billingMode?: string; serviceType?: string; promoText?: string | null } }>('/api/premium-sourcing/billing', async (req) => {
     const u = req.user!;
     if (u.role !== 'SUPER_ADMIN') bad('Only the super admin can switch Free and Paid mode', 403, 'forbidden');
+    const service = parseService(req.body?.serviceType);
     const mode: BillingMode = req.body?.billingMode === 'paid' ? 'paid' : req.body?.billingMode === 'free' ? 'free' : bad('Choose Free or Paid', 400, 'billingMode');
-    await store.saveBilling(mode, u.id);
-    deps.log?.info({ by: u.id, billingMode: mode }, 'premium sourcing billing mode saved');
-    const billing = await store.billingOf(deps);
-    const meta = await store.billingMeta();
-    return { data: { ...billing, updatedBy: nameOf(meta?.updated_by ?? null), updatedAt: meta?.updated_at ?? null } };
+    await store.saveBilling(mode, u.id, service, req.body?.promoText);
+    deps.log?.info({ by: u.id, billingMode: mode, serviceType: service }, 'premium sourcing billing mode saved');
+    return { data: await billingDto(service) };
   });
 
   // ---- banners ----

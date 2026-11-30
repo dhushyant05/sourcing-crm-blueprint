@@ -8,8 +8,9 @@ import { staffReq, staffToken } from '../catalog/api';
 // Staff board for premium "Find a supplier" requests. The server masks per role (China: no customer identity; India: no supplier identity).
 type Viewer = { seeCustomer: boolean; seeSupplier: boolean; canShare: boolean; canManage: boolean; canEditResult: boolean };
 type Result = { source: 'LIBRARY' | 'NEW'; supplierId?: string | null; name?: string; contact?: string | null; phone?: string | null; email?: string | null; wechat?: string | null; website?: string | null; city?: string | null; address?: string | null; products?: string | null; notes?: string | null; hidden?: boolean };
+type ServiceType = 'FIND_SUPPLIER' | 'SOURCE_PRODUCT';
 type Row = {
-  id: string; reference: string; product: string; category: string | null; urgency: string; status: string; outcome: string | null; price: { total: number; libraryFee: number; sourcingFee: number; gstPct: number }; topup: { total: number; status: string } | null;
+  id: string; reference: string; serviceType?: ServiceType; serviceTitle?: string; leadId?: string | null; leadRef?: string | null; referenceUrl?: string | null; product: string; category: string | null; urgency: string; status: string; outcome: string | null; price: { total: number; libraryFee: number; sourcingFee: number; gstPct: number }; topup: { total: number; status: string } | null;
   createdAt: string; sharedAt: string | null; assignedToName: string | null; hasResult: boolean; billingMode?: 'free' | 'paid'; customer: { name: string | null; company: string | null; email: string | null; phone: string | null; masked?: boolean }; result: Result | null;
   description?: string | null; specs?: string | null; targetPrice?: { amount: number; currency: string } | null; quantity?: string | null; destination?: string | null; deadline?: string | null;
   files?: { id: string; name: string; mime: string; size: number }[]; payments?: { purpose: string; status: string; total?: number; orderId?: string; paymentId?: string | null; paidAt?: string | null }[]; events?: { at: string; kind: string; by: string | null }[]; viewer?: Viewer;
@@ -28,25 +29,33 @@ const fromLocal = (s: string) => (s ? new Date(`${s}:00+05:30`).toISOString() : 
 export function PremiumSourcing() {
   const [tab, setTab] = useState<'board' | 'settings' | 'banners'>('board');
   const [rows, setRows] = useState<Row[] | null>(null), [counts, setCounts] = useState<Record<string, number>>({}), [viewer, setViewer] = useState<Viewer | null>(null);
-  const [filter, setFilter] = useState(''), [open, setOpen] = useState<string | null>(null), [err, setErr] = useState<string | null>(null);
+  const [filter, setFilter] = useState(''), [service, setService] = useState<'' | ServiceType>(''), [open, setOpen] = useState<string | null>(null), [err, setErr] = useState<string | null>(null);
   const [billing, setBilling] = useState<{ requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null } | null>(null);
-  const load = useCallback(() => staffReq<{ data: Row[]; counts: Record<string, number>; viewer: Viewer; paymentConfigured: boolean; billing?: { requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null } }>('GET', `/api/premium-sourcing${filter ? `?status=${filter}` : ''}`)
-    .then((r) => { setRows(r.data); setCounts(r.counts); setViewer(r.viewer); if (r.billing) setBilling(r.billing); }).catch((e) => setErr(e.message)), [filter]);
+  const [serviceCounts, setServiceCounts] = useState<Record<string, number>>({});
+  const load = useCallback(() => {
+    const q = new URLSearchParams(); if (filter) q.set('status', filter); if (service) q.set('serviceType', service);
+    return staffReq<{ data: Row[]; counts: Record<string, number>; serviceCounts?: Record<string, number>; viewer: Viewer; paymentConfigured: boolean; billing?: { requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null } }>('GET', `/api/premium-sourcing${q.toString() ? `?${q}` : ''}`)
+    .then((r) => { setRows(r.data); setCounts(r.counts); setViewer(r.viewer); if (r.billing) setBilling(r.billing); if (r.serviceCounts) setServiceCounts(r.serviceCounts); }).catch((e) => setErr(e.message));
+  }, [filter, service]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const h = (e: Event) => { if ((e as CustomEvent).detail?.type === 'premium') void load(); }; addEventListener('se:data', h); return () => removeEventListener('se:data', h); }, [load]);
   return (
     <div data-testid="premium-staff">
-      <PageHeader title="Premium sourcing" subtitle="“Find a supplier” requests from customers." actions={<button className="btn-outline" onClick={() => void load()}><RefreshCw size={16} />Refresh</button>} />
+      <PageHeader title="Premium sourcing" subtitle="Find a supplier and Source a product requests from customers." actions={<button className="btn-outline" onClick={() => void load()}><RefreshCw size={16} />Refresh</button>} />
       <div className="mb-4 flex flex-wrap gap-2">
         {([['board', 'Board'], ...(viewer?.canManage ? [['settings', 'Fees & payment'], ['banners', 'Banners']] : [])] as [typeof tab, string][]).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={tab === k ? 'btn-primary' : 'btn-outline'}>{l}</button>))}
       </div>
       {billing?.warning && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="billing-warning">{billing.warning}</p>}
-      {billing?.effective === 'free' && !billing.warning && <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">Customers can raise Find a supplier requests for free. Switch to Paid in Fees &amp; payment when Cashfree keys are ready.</p>}
+      {billing?.effective === 'free' && !billing.warning && <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">Customers can raise Find a supplier and Source a product requests for free. Switch either service to Paid in Fees &amp; payment when Cashfree keys are ready.</p>}
       {err && <p role="alert" className="mb-4 text-sm text-rose-600">{err}</p>}
       {tab === 'board' && <>
         {viewer && !viewer.seeCustomer && <p className="mb-3 text-xs text-ink-500">Customer identity and contacts are hidden for your role.</p>}
         {viewer && !viewer.seeSupplier && <p className="mb-3 text-xs text-ink-500">Supplier identity is hidden for your role; you can still share results with the customer.</p>}
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {([['', 'All services'], ['FIND_SUPPLIER', 'Find a supplier'], ['SOURCE_PRODUCT', 'Source a product']] as const).map(([k, l]) => (
+            <button key={k || 'all'} onClick={() => setService(k)} className={`rounded-full px-3 py-1 text-xs ${service === k ? 'bg-ink-800 text-white' : 'bg-ink-100 text-ink-600 dark:bg-ink-800'}`}>{l}{k && serviceCounts[k] ? ` (${serviceCounts[k]})` : ''}</button>))}
+        </div>
         <div className="mb-4 flex flex-wrap gap-1.5">
           <button onClick={() => setFilter('')} className={`rounded-full px-3 py-1 text-xs ${!filter ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-600 dark:bg-ink-800'}`}>Open</button>
           {Object.keys(LABEL).map((s) => <button key={s} onClick={() => setFilter(s)} className={`rounded-full px-3 py-1 text-xs ${filter === s ? 'bg-brand-600 text-white' : 'bg-ink-100 text-ink-600 dark:bg-ink-800'}`}>{LABEL[s]} {counts[s] ? `(${counts[s]})` : ''}</button>)}
@@ -72,6 +81,7 @@ function List({ rows, onOpen, compact }: { rows: Row[]; onOpen: (id: string) => 
   return <ul className="space-y-2">{rows.map((r) => (
     <li key={r.id}><button onClick={() => onOpen(r.id)} className="card w-full p-3 text-left hover:border-brand-300" data-testid="premium-card">
       <div className="flex items-center justify-between gap-2"><span className="font-mono text-xs font-semibold text-brand-700">{r.reference}</span><span className="flex gap-1">{r.billingMode === 'free' && <span className="rounded bg-emerald-50 px-1.5 text-[10px] font-semibold text-emerald-700">FREE</span>}{r.urgency === 'EXPRESS' && <span className="rounded bg-warm-50 px-1.5 text-[10px] font-semibold text-warm-600">EXPRESS</span>}</span></div>
+      <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-400">{r.serviceTitle || (r.serviceType === 'SOURCE_PRODUCT' ? 'Source a product' : 'Find a supplier')}</p>
       <p className="mt-1 line-clamp-2 text-sm font-medium text-ink-900 dark:text-white">{r.product}</p>
       <p className="mt-1 text-xs text-ink-500">{r.customer.masked ? r.customer.name : r.customer.company || r.customer.name}{!compact && ` · ${LABEL[r.status]}`}</p>
       <p className="mt-1 text-xs text-ink-400">{r.billingMode === 'free' || r.price.total === 0 ? 'Free' : inr(r.price.total)}{r.topup ? ` · top-up ${r.topup.status.toLowerCase()}` : ''} · {when(r.createdAt)}</p>
@@ -91,10 +101,10 @@ function Drawer({ id, onClose, onChange }: { id: string; onClose: () => void; on
       <aside className="h-full w-full max-w-xl overflow-y-auto bg-white p-5 shadow-xl dark:bg-ink-950" onClick={(e) => e.stopPropagation()} data-testid="premium-drawer">
         <div className="flex items-start justify-between gap-3"><div><p className="font-mono text-xs text-brand-700">{r?.reference}</p><h2 className="text-lg font-semibold text-ink-900 dark:text-white">{r?.product ?? 'Loading…'}</h2></div><button onClick={onClose} aria-label="Close" className="btn-ghost"><X size={18} /></button></div>
         {r && <>
-          <span className="mt-2 inline-block rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">{LABEL[r.status]}</span>
+          <div className="mt-2 flex flex-wrap gap-1.5"><span className="inline-block rounded-full bg-ink-100 px-2.5 py-0.5 text-xs font-medium text-ink-700">{r.serviceTitle || (r.serviceType === 'SOURCE_PRODUCT' ? 'Source a product' : 'Find a supplier')}</span><span className="inline-block rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">{LABEL[r.status]}</span></div>
           <dl className="mt-4 divide-y divide-ink-100 dark:divide-ink-800">
             {row('Customer', r.customer.masked ? 'Hidden for your role' : [r.customer.name, r.customer.company].filter(Boolean).join(' · '))}{row('Email', r.customer.email)}{row('Mobile', r.customer.phone)}
-            {row('Category', r.category)}{row('Quantity', r.quantity)}{row('Destination', r.destination)}{row('Timeline', r.deadline)}{row('Urgency', r.urgency)}
+            {row('Category', r.category)}{row('Quantity', r.quantity)}{row('Destination', r.destination)}{row('Timeline', r.deadline)}{row('Urgency', r.urgency)}{row('Reference', r.referenceUrl)}{row('Sourcing request', r.leadRef)}
             {row('Target price', r.targetPrice ? `${r.targetPrice.currency} ${r.targetPrice.amount}` : null)}{row(r.billingMode === 'free' || r.price.total === 0 ? 'Fee' : 'Paid', r.billingMode === 'free' || r.price.total === 0 ? 'Free (no payment)' : `${inr(r.price.total)} (library fee ${inr(r.price.libraryFee)}, sourcing ${inr(r.price.sourcingFee)}, GST ${r.price.gstPct}%)`)}
             {r.topup && row('Top-up', `${inr(r.topup.total)} · ${r.topup.status}`)}{row('Assigned', r.assignedToName)}
           </dl>
@@ -102,23 +112,25 @@ function Drawer({ id, onClose, onChange }: { id: string; onClose: () => void; on
           {r.specs && <p className="mt-2 whitespace-pre-wrap rounded-xl bg-ink-50 p-3 text-sm dark:bg-ink-900">{r.specs}</p>}
           {!!r.files?.length && <div className="mt-3 flex flex-wrap gap-2">{r.files.map((f) => <button key={f.id} onClick={() => void openFile(f.id)} className="btn-outline text-xs"><FileText size={14} />{f.name}</button>)}</div>}
           <div className="mt-4 flex flex-wrap gap-2">
-            {(NEXT[r.status] ?? []).map((s) => <button key={s} disabled={busy} onClick={() => void act('POST', '/status', { status: s })} className="btn-outline">{s === 'FOUND_IN_LIBRARY' ? <Library size={16} /> : s === 'SOURCING' ? <Sparkles size={16} /> : <Search size={16} />}{LABEL[s]}</button>)}
-            {v?.canShare && ['FOUND_IN_LIBRARY', 'SOURCING'].includes(r.status) && <button disabled={busy || !r.hasResult || r.topup?.status === 'DUE'} onClick={() => void act('POST', '/share')} className="btn-primary" title={r.topup?.status === 'DUE' ? 'Waiting for the top-up payment' : !r.hasResult ? 'Add supplier details first' : ''}><Share2 size={16} />Share with customer</button>}
-            {r.status === 'SUPPLIER_SHARED' && <button disabled={busy} onClick={() => void act('POST', '/close')} className="btn-outline">Close</button>}
+            {r.serviceType === 'SOURCE_PRODUCT' && !r.leadId && !['AWAITING_PAYMENT', 'CANCELLED', 'REFUNDED', 'CLOSED'].includes(r.status) && <button disabled={busy} onClick={() => void act('POST', '/start-sourcing')} className="btn-primary" data-testid="start-sourcing"><Sparkles size={16} />Start sourcing request</button>}
+            {r.leadId && <a href={`#/leads?id=${r.leadId}`} className="btn-outline" data-testid="open-sourcing-lead">Open {r.leadRef || 'sourcing request'}</a>}
+            {((r.serviceType === 'SOURCE_PRODUCT' ? { PAID: ['IN_REVIEW', 'SOURCING'], IN_REVIEW: ['SOURCING'], SOURCING: [] } : NEXT)[r.status] ?? []).map((s) => <button key={s} disabled={busy} onClick={() => void act('POST', '/status', { status: s })} className="btn-outline">{s === 'FOUND_IN_LIBRARY' ? <Library size={16} /> : s === 'SOURCING' ? <Sparkles size={16} /> : <Search size={16} />}{LABEL[s]}</button>)}
+            {r.serviceType !== 'SOURCE_PRODUCT' && v?.canShare && ['FOUND_IN_LIBRARY', 'SOURCING'].includes(r.status) && <button disabled={busy || !r.hasResult || r.topup?.status === 'DUE'} onClick={() => void act('POST', '/share')} className="btn-primary" title={r.topup?.status === 'DUE' ? 'Waiting for the top-up payment' : !r.hasResult ? 'Add supplier details first' : ''}><Share2 size={16} />Share with customer</button>}
+            {((r.serviceType === 'SOURCE_PRODUCT' && ['IN_REVIEW', 'SOURCING'].includes(r.status)) || r.status === 'SUPPLIER_SHARED') && <button disabled={busy} onClick={() => void act('POST', '/close')} className="btn-outline">Close</button>}
             {v?.canManage && r.topup?.status === 'DUE' && <button disabled={busy} onClick={() => void act('POST', '/topup/waive')} className="btn-outline">Waive top-up</button>}
             {r.payments?.some((p) => p.status === 'CREATED') && <button disabled={busy} onClick={() => void act('POST', '/recheck-payment')} className="btn-outline"><CreditCard size={16} />Re-check payment</button>}
             {v?.canManage && !['AWAITING_PAYMENT', 'CANCELLED', 'REFUNDED'].includes(r.status) && <>
               <button disabled={busy} onClick={() => { const note = prompt('Refund note (shown in the log)') ?? ''; if (confirm('Mark as refunded? Use this when you returned the money outside Cashfree.')) void act('POST', '/refund', { mode: 'manual', note, confirm: true }); }} className="btn-ghost text-rose-600">Mark refunded</button>
               <button disabled={busy} onClick={() => { if (confirm(`Refund ${inr(r.price.total)} through Cashfree now? This cannot be undone.`)) void act('POST', '/refund', { mode: 'cashfree', confirm: true }); }} className="btn-ghost text-rose-600">Refund via Cashfree</button></>}
           </div>
-          <section className="mt-6">
+          {r.serviceType !== 'SOURCE_PRODUCT' && <section className="mt-6">
             <div className="flex items-center justify-between"><h3 className="font-semibold">Supplier result</h3>{v?.canEditResult && !['AWAITING_PAYMENT', 'CANCELLED', 'REFUNDED', 'CLOSED'].includes(r.status) && <button className="btn-ghost text-sm" onClick={() => setEdit(!edit)}>{edit ? 'Cancel' : r.result ? 'Edit' : 'Add supplier'}</button>}</div>
             {edit ? <ResultForm initial={r.result} onSave={async (b) => { if (await act('PUT', '/result', b)) setEdit(false); }} busy={busy} />
               : r.result ? (r.result.hidden ? <p className="mt-2 text-sm text-ink-500">A {r.result.source === 'LIBRARY' ? 'library' : 'newly sourced'} supplier is attached. Details are hidden for your role.</p>
                 : <dl className="mt-2 divide-y divide-ink-100 dark:divide-ink-800">{row('Source', r.result.source === 'LIBRARY' ? 'Our library' : 'Newly sourced')}{row('Company', r.result.name)}{row('Contact', r.result.contact)}{row('Phone', r.result.phone)}{row('Email', r.result.email)}{row('WeChat', r.result.wechat)}{row('Website', r.result.website)}{row('City', r.result.city)}{row('Products', r.result.products)}{row('Notes', r.result.notes)}</dl>)
               : <p className="mt-2 text-sm text-ink-400">No supplier attached yet.</p>}
             {r.sharedAt && <p className="mt-2 flex items-center gap-1 text-xs text-emerald-700"><BadgeCheck size={14} />Shared {when(r.sharedAt)}</p>}
-          </section>
+          </section>}
           {!!r.payments?.length && <section className="mt-6"><h3 className="font-semibold">Payments</h3><ul className="mt-2 space-y-1 text-sm">{r.payments.map((p, i) => <li key={i} className="flex justify-between gap-2"><span>{p.purpose === 'TOPUP' ? 'Top-up' : 'Fee'} · {p.status}{p.orderId ? ` · ${p.orderId}` : ''}</span><span>{p.total != null ? inr(p.total) : ''} {when(p.paidAt)}</span></li>)}</ul></section>}
           {!!r.events?.length && <section className="mt-6"><h3 className="font-semibold">Activity</h3><ol className="mt-2 space-y-1 text-xs text-ink-500">{r.events.map((e, i) => <li key={i}>{when(e.at)} · {e.kind.replace(/_/g, ' ').toLowerCase()}{e.by ? ` · ${e.by}` : ''}</li>)}</ol></section>}
         </>}
@@ -151,26 +163,37 @@ function ResultForm({ initial, onSave, busy }: { initial: Result | null; onSave:
   );
 }
 
-type Billing = { requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null; updatedBy: string | null; updatedAt: string | null };
+type Billing = { requested: 'free' | 'paid'; effective: 'free' | 'paid'; warning: string | null; promoText?: string | null; updatedBy: string | null; updatedAt: string | null };
 
 function FeeSettings() {
   const { session } = useApp(); const isSa = session?.role === 'SUPER_ADMIN';
-  const [d, setD] = useState<{ data: Fee | null; history: Fee[]; payment: { configured: boolean; mode: string; webhookUrl: string }; billing?: Billing } | null>(null);
+  const [svc, setSvc] = useState<ServiceType>('FIND_SUPPLIER');
+  const [d, setD] = useState<{ data: Fee | null; history: Fee[]; payment: { configured: boolean; mode: string; webhookUrl: string }; billing?: Billing; services?: Record<ServiceType, { data: Fee | null; history: Fee[]; billing: Billing }> } | null>(null);
   const [f, setF] = useState({ enabled: false, libraryFee: '', sourcingFee: '', expressSurcharge: '0', gstPct: '18', pitch: '' }), [rules, setRules] = useState<{ category: string; libraryFee: string; sourcingFee: string }[]>([]);
   const [msg, setMsg] = useState<string | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const load = () => staffReq<NonNullable<typeof d>>('GET', '/api/premium-sourcing/settings').then((x) => {
-    setD(x); const v = x.data; if (v) { setF({ enabled: v.enabled, libraryFee: String(v.libraryFee), sourcingFee: String(v.sourcingFee), expressSurcharge: String(v.expressSurcharge), gstPct: String(v.gstPct), pitch: v.pitch ?? '' }); setRules(v.categoryRules.map((r) => ({ category: r.category, libraryFee: r.libraryFee == null ? '' : String(r.libraryFee), sourcingFee: r.sourcingFee == null ? '' : String(r.sourcingFee) }))); }
+  const applyFee = (v: Fee | null | undefined) => {
+    if (v) { setF({ enabled: v.enabled, libraryFee: String(v.libraryFee), sourcingFee: String(v.sourcingFee), expressSurcharge: String(v.expressSurcharge), gstPct: String(v.gstPct), pitch: v.pitch ?? '' }); setRules(v.categoryRules.map((r) => ({ category: r.category, libraryFee: r.libraryFee == null ? '' : String(r.libraryFee), sourcingFee: r.sourcingFee == null ? '' : String(r.sourcingFee) }))); }
+    else { setF({ enabled: false, libraryFee: '', sourcingFee: '', expressSurcharge: '0', gstPct: '18', pitch: '' }); setRules([]); }
+  };
+  const load = (which: ServiceType = svc) => staffReq<NonNullable<typeof d>>('GET', '/api/premium-sourcing/settings').then((x) => {
+    setD(x); applyFee(x.services?.[which]?.data ?? (which === 'FIND_SUPPLIER' ? x.data : null));
   }).catch((e) => setErr(e.message));
-  useEffect(() => { void load(); }, []);
-  const save = async () => { setBusy(true); setErr(null); setMsg(null); try { const x = await staffReq<{ data: Fee }>('PUT', '/api/premium-sourcing/settings', { ...f, categoryRules: rules }); setMsg(`Saved as version ${x.data.id}. New requests use it; existing requests keep the price they were charged.`); void load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
-  const setMode = async (billingMode: 'free' | 'paid') => { setBusy(true); setErr(null); setMsg(null); try { await staffReq('PUT', '/api/premium-sourcing/billing', { billingMode }); setMsg(billingMode === 'free' ? 'Customers now raise requests for free, with no payment step.' : 'Paid mode selected. It takes effect once Cashfree keys and a fee are in place; until then customers stay on Free.'); void load(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  useEffect(() => { void load(svc); }, [svc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => { setBusy(true); setErr(null); setMsg(null); try { const x = await staffReq<{ data: Fee }>('PUT', '/api/premium-sourcing/settings', { ...f, sourcingFee: svc === 'SOURCE_PRODUCT' ? (f.sourcingFee || f.libraryFee || '0') : f.sourcingFee, categoryRules: rules, serviceType: svc }); setMsg(`Saved as version ${x.data.id}. New requests use it; existing requests keep the price they were charged.`); void load(svc); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
+  const setMode = async (billingMode: 'free' | 'paid') => { setBusy(true); setErr(null); setMsg(null); try { await staffReq('PUT', '/api/premium-sourcing/billing', { billingMode, serviceType: svc }); setMsg(billingMode === 'free' ? 'Customers now raise this service for free, with no payment step.' : 'Paid mode selected. It takes effect once Cashfree keys and a fee are in place; until then customers stay on Free.'); void load(svc); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
   const lib = Number(f.libraryFee) || 0, gst = Number(f.gstPct) || 0;
-  const b = d?.billing;
+  const b = d?.services?.[svc]?.billing ?? (svc === 'FIND_SUPPLIER' ? d?.billing : undefined);
+  const history = d?.services?.[svc]?.history ?? (svc === 'FIND_SUPPLIER' ? d?.history : []);
+  const title = svc === 'SOURCE_PRODUCT' ? 'Source a product' : 'Find a supplier';
   return (
     <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]" data-testid="premium-settings">
       <div className="card space-y-4 p-5">
+        <div className="flex flex-wrap gap-2" data-testid="settings-service-tabs">
+          {([['FIND_SUPPLIER', 'Find a supplier'], ['SOURCE_PRODUCT', 'Source a product']] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setSvc(k)} className={svc === k ? 'btn-primary' : 'btn-outline'}>{l}</button>))}
+        </div>
         <div data-testid="billing-mode">
-          <p className="font-medium">Find a supplier billing</p>
+          <p className="font-medium">{title} billing</p>
           <p className="mt-1 text-xs text-ink-500">Free is the default. Paid uses Cashfree and only goes live when keys are saved and a fee is switched on. If Paid is selected without keys, customers stay on Free.</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             {([
@@ -185,17 +208,17 @@ function FeeSettings() {
           </div>
           {!isSa && <p className="mt-2 text-xs text-ink-500">Only the super admin can switch Free and Paid. You can still edit fees and banners.</p>}
           {b?.warning && <p role="alert" className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900" data-testid="billing-mode-warning">{b.warning}</p>}
-          {b?.effective === 'free' && <p className="mt-2 text-xs text-emerald-700">Customers currently see “Free for a limited time” and can raise a request without paying.</p>}
+          {b?.effective === 'free' && <p className="mt-2 text-xs text-emerald-700">Customers currently see “Premium · Free for a limited time” and can raise a request without paying.</p>}
         </div>
         <label className="flex items-center justify-between gap-3"><span><span className="font-medium">Paid service on</span><span className="block text-xs text-ink-500">Needed only for Paid mode, together with Cashfree keys and a fee above ₹0. Until then customers stay on Free.</span></span>
           <input type="checkbox" className="h-5 w-5" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} data-testid="premium-enabled" /></label>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label><span className="label">Library fee (₹, charged upfront)</span><input className="input" inputMode="decimal" value={f.libraryFee} onChange={(e) => setF({ ...f, libraryFee: e.target.value })} /></label>
-          <label><span className="label">New-sourcing fee (₹, total)</span><input className="input" inputMode="decimal" value={f.sourcingFee} onChange={(e) => setF({ ...f, sourcingFee: e.target.value })} /></label>
+          <label><span className="label">{svc === 'SOURCE_PRODUCT' ? 'Service fee (₹, charged in Paid mode)' : 'Library fee (₹, charged upfront)'}</span><input className="input" inputMode="decimal" value={f.libraryFee} onChange={(e) => setF({ ...f, libraryFee: e.target.value })} /></label>
+          {svc === 'FIND_SUPPLIER' && <label><span className="label">New-sourcing fee (₹, total)</span><input className="input" inputMode="decimal" value={f.sourcingFee} onChange={(e) => setF({ ...f, sourcingFee: e.target.value })} /></label>}
           <label><span className="label">Express surcharge (₹)</span><input className="input" inputMode="decimal" value={f.expressSurcharge} onChange={(e) => setF({ ...f, expressSurcharge: e.target.value })} /></label>
           <label><span className="label">GST %</span><input className="input" inputMode="decimal" value={f.gstPct} onChange={(e) => setF({ ...f, gstPct: e.target.value })} /></label>
         </div>
-        <p className="text-xs text-ink-500">Currency: INR. Customers pay the library fee (+ express, + GST) upfront. If you mark a request “Sourcing”, the difference to the new-sourcing fee (+ GST) becomes a top-up the customer pays before you share. Example now: {inr(lib + (lib * gst) / 100)} incl. GST.</p>
+        <p className="text-xs text-ink-500">{svc === 'SOURCE_PRODUCT' ? `Currency: INR. In Paid mode customers pay this service fee (+ express, + GST). Example now: ${inr(lib + (lib * gst) / 100)} incl. GST.` : `Currency: INR. Customers pay the library fee (+ express, + GST) upfront. If you mark a request “Sourcing”, the difference to the new-sourcing fee (+ GST) becomes a top-up the customer pays before you share. Example now: ${inr(lib + (lib * gst) / 100)} incl. GST.`}</p>
         <div>
           <div className="flex items-center justify-between"><span className="label">Category tiers (optional; blank = base fee)</span><button className="btn-ghost text-xs" onClick={() => setRules([...rules, { category: '', libraryFee: '', sourcingFee: '' }])}>+ Add category</button></div>
           {rules.map((r, i) => <div key={i} className="mt-2 grid grid-cols-[1fr_7rem_7rem_auto] gap-2">
@@ -213,8 +236,8 @@ function FeeSettings() {
           <p className="mt-2">Status: {d?.payment.configured ? <span className="text-emerald-700">keys set ({d.payment.mode})</span> : <span className="text-amber-700">not configured — the super admin adds the keys here</span>}</p>
           <p className="mt-2 text-xs text-ink-500">Webhook URL for the Cashfree dashboard:</p><code className="mt-1 block break-all rounded bg-ink-50 p-2 text-xs dark:bg-ink-900">{d?.payment.webhookUrl}</code></div>}
         <div className="card p-5"><p className="font-medium">Fee history</p>
-          <ul className="mt-2 space-y-2 text-xs">{d?.history.map((h) => <li key={h.id} className="rounded-lg bg-ink-50 p-2 dark:bg-ink-900"><b>v{h.id}</b> · {h.enabled ? 'on' : 'off'} · library {inr(h.libraryFee)} · sourcing {inr(h.sourcingFee)} · express {inr(h.expressSurcharge)} · GST {h.gstPct}%{h.categoryRules.length ? ` · ${h.categoryRules.length} tiers` : ''}<br /><span className="text-ink-500">{when(h.createdAt)}{h.createdByName ? ` · ${h.createdByName}` : ''}</span></li>)}
-            {d && !d.history.length && <li className="text-ink-400">No fee saved yet.</li>}</ul></div>
+          <ul className="mt-2 space-y-2 text-xs">{(history ?? []).map((h) => <li key={h.id} className="rounded-lg bg-ink-50 p-2 dark:bg-ink-900"><b>v{h.id}</b> · {h.enabled ? 'on' : 'off'} · library {inr(h.libraryFee)} · sourcing {inr(h.sourcingFee)} · express {inr(h.expressSurcharge)} · GST {h.gstPct}%{h.categoryRules.length ? ` · ${h.categoryRules.length} tiers` : ''}<br /><span className="text-ink-500">{when(h.createdAt)}{h.createdByName ? ` · ${h.createdByName}` : ''}</span></li>)}
+            {d && !(history ?? []).length && <li className="text-ink-400">No fee saved yet.</li>}</ul></div>
       </div>
     </div>
   );

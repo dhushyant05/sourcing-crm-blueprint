@@ -816,9 +816,48 @@ export async function buildApp(o: AppOptions) {
     else if (baseEmailSender) emailChannel.setConfig(baseEmailConfig, baseEmailSender);
   });
   await integrations.loadAll();
+  const startSourcingLead: PremiumDeps['startSourcingLead'] = async (input) => {
+    const cust = await customers.get(input.customerId);
+    const leadRef = await nextRef();
+    const product = input.product.slice(0, 1000);
+    const qty = Number(String(input.quantity ?? '').replace(/,/g, '').match(/[0-9]+(?:\.[0-9]+)?/)?.[0] ?? '');
+    const currency = ['USD', 'CNY', 'INR'].includes(String(input.targetCurrency ?? '')) ? String(input.targetCurrency) : 'INR';
+    const msg = [input.specs, input.description, input.referenceUrl ? `Reference: ${input.referenceUrl}` : null, `Opened from premium request ${input.reference}.`]
+      .filter(Boolean).join('\n').slice(0, 2000);
+    const rec: Rec = {
+      name: `${(cust?.company || cust?.name || 'Customer')} — ${product}`.slice(0, 200),
+      clientName: cust?.company || cust?.name || 'Customer',
+      contactName: cust?.name || 'Customer',
+      productInterest: product,
+      leadRef,
+      sourceChannel: 'PORTAL',
+      status: 'NEW',
+      assignedOffice: 'INDIA',
+      office: 'INDIA',
+      ...(qty > 0 ? { quantity: qty, unit: 'pcs' } : {}),
+      ...(input.targetPrice && input.targetPrice > 0 ? { targetPrice: { amountMicros: Math.round(input.targetPrice * 1e6), currencyCode: currency } } : {}),
+      ...(input.destination ? { deliveryCity: String(input.destination).slice(0, 120) } : {}),
+      ...(input.referenceUrl ? { referenceUrl: { primaryLinkUrl: input.referenceUrl } } : {}),
+      ...(msg ? { enquiryMessage: msg } : {}),
+    };
+    const phone = String(cust?.phone ?? '').replace(/[^\d+]/g, '');
+    if (phone) rec.contactPhone = { primaryPhoneNumber: phone };
+    if (cust?.email) rec.contactEmail = { primaryEmail: cust.email };
+    const lead = await leadDb.create(rec);
+    const lid = String(lead.id);
+    await o.db.run('UPDATE leads SET customer_id = ?, portal_customer_id = ?, portal_user_id = ?, portal_shared_at = now() WHERE id = ?', input.customerId, input.customerId, input.customerUserId, lid);
+    await ev(lid, 'CREATED', null, { channel: 'PREMIUM', premiumRef: input.reference });
+    await handoff({ ...lead, leadRef, productInterest: product }, null, 'INDIA', null);
+    const admins = new Set(queueWatchers('INDIA'));
+    const staff = o.users.list().filter((u) => u.active && officeOf(u.role) === 'INDIA' && !admins.has(u.id)).map((u) => u.id);
+    if (staff.length) await assign.notify(staff, { leadId: lid, leadRef, product, kind: 'PORTAL_REQUEST', office: 'INDIA', byName: null });
+    await liveData({ type: 'lead', id: lid, leadId: lid, created: true, at: Date.now() });
+    return { leadId: lid, leadRef };
+  };
   const premiumDeps: PremiumDeps = { db: o.db, uploads, perms, secret: o.jwtSecret, cashfree, readMultipart, mediaSync, log: app.log,
     notify: (cid, t, vars, dedupe) => notifyCustomer(cid, t, vars, dedupe),
-    live: async (id) => { await liveData({ type: 'premium', id, leadId: null, at: Date.now() } as any); } };
+    live: async (id) => { await liveData({ type: 'premium', id, leadId: null, at: Date.now() } as any); },
+    startSourcingLead };
   const premiumPay = paymentsFor(premiumDeps);
   registerPublicPremium(app, premiumDeps, { registration: () => signupEnabled(otp), markPaid: premiumPay.markPaid });
   registerPublicSupplier(app, supplierAccounts);

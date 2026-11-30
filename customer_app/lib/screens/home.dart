@@ -101,14 +101,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _refresh();
   }
 
+
+  Map<String, dynamic>? _svc(String key) {
+    final services = _premium?['services'];
+    if (services is Map && services[key] is Map) return Map<String, dynamic>.from(services[key] as Map);
+    if (key == 'FIND_SUPPLIER') return _premium;
+    return null;
+  }
+
+  List<Widget> _premiumTiles() {
+    Widget tile(String key, String title, String paidSub, IconData icon, {Key? widgetKey}) {
+      final s = _svc(key);
+      final free = s?['billingMode'] != 'paid';
+      final promo = '${s?['promo'] ?? 'Premium · Free for a limited time'}';
+      return Card(key: widgetKey, color: accent.withValues(alpha: .08), elevation: 0, child: ListTile(
+        leading: Icon(icon, color: accent),
+        title: Text(free ? '$title · Free' : title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(free ? '$promo — raise a request, no payment today' : paidSub),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _open(PremiumListScreen(api: api)),
+      ));
+    }
+    return [
+      tile('FIND_SUPPLIER', 'Find a supplier', 'We find the right supplier for you', Icons.manage_search, widgetKey: const Key('premium-entry')),
+      const SizedBox(height: 8),
+      tile('SOURCE_PRODUCT', 'Source a product', 'We source and quote the product for you', Icons.inventory_2_outlined, widgetKey: const Key('premium-source-entry')),
+    ];
+  }
+
   Widget _list(List<Json>? items, Widget Function(Json) tile, String empty) => RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
           if (_tab == 1) GreetingBanner(api: api, store: widget.session.store),
-          if (_tab == 1) Card(key: const Key('premium-entry'), color: accent.withValues(alpha: .08), elevation: 0, child: ListTile(leading: const Icon(Icons.manage_search, color: accent),
-              title: Text(_premium?['billingMode'] == 'paid' ? 'Find a supplier' : 'Find a supplier · Free', style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(_premium?['billingMode'] == 'paid' ? 'My sourcing requests — we find the right supplier for you' : '${_premium?['promo'] ?? 'Free for a limited time'} — raise a request, no payment today'),
-              trailing: const Icon(Icons.chevron_right), onTap: () => _open(PremiumListScreen(api: api)))),
+          if (_tab == 1) ..._premiumTiles(),
           if (_err != null && items == null) ErrorRetry(_err!, _refresh)
           else if (items == null) const SizedBox(height: 240, child: SeSkeletonList(rows: 4))
           else if (items.isEmpty) SeEmpty(icon: Icons.inbox_outlined, message: empty)

@@ -3,14 +3,21 @@ import { useEffect, useState } from 'react';
 import { portalToken } from '../portal/api';
 
 export interface PremiumBanner { id: string; title: string; link: string | null; imageUrl: string; mobileUrl: string | null }
+export type ServiceType = 'FIND_SUPPLIER' | 'SOURCE_PRODUCT';
+export interface PremiumFee { currency: 'INR'; from: number; sourcingFee: number; expressSurcharge: number; gstPct: number; categories: string[] }
+export interface PremiumServiceInfo {
+  key: ServiceType; title: string; slug: string; enabled: boolean; comingSoon: boolean; billingMode: 'free' | 'paid'; requestedBillingMode: 'free' | 'paid';
+  promo: string | null; paymentMode: 'sandbox' | 'production' | null; pitch: string | null; fee: PremiumFee | null;
+}
 export interface PremiumInfo {
   enabled: boolean; comingSoon: boolean; billingMode: 'free' | 'paid'; promo: string | null; paymentMode: 'sandbox' | 'production' | null; pitch: string | null; registration: boolean; banners: PremiumBanner[];
-  fee: { currency: 'INR'; from: number; sourcingFee: number; expressSurcharge: number; gstPct: number; categories: string[] } | null;
+  fee: PremiumFee | null;
+  services?: { FIND_SUPPLIER: PremiumServiceInfo; SOURCE_PRODUCT: PremiumServiceInfo };
 }
 export interface PremiumPrice { versionId: number; currency: 'INR'; libraryFee: number; sourcingFee: number; express: number; amount: number; gstPct: number; gst: number; total: number; category: string | null; urgency: 'STANDARD' | 'EXPRESS' }
 export interface SupplierResult { source: 'LIBRARY' | 'NEW'; supplierId?: string | null; name: string; contact: string | null; phone: string | null; email: string | null; wechat: string | null; website: string | null; city: string | null; address: string | null; products: string | null; notes: string | null }
 export interface PremiumRequest {
-  id: string; reference: string; product: string; category: string | null; urgency: string; status: string; statusLabel: string; price: PremiumPrice;
+  id: string; reference: string; serviceType?: ServiceType; serviceTitle?: string; sourcingReference?: string | null; referenceUrl?: string | null; product: string; category: string | null; urgency: string; status: string; statusLabel: string; price: PremiumPrice;
   topup: { amount: number; gst: number; total: number; status: 'DUE' | 'PAID' | 'WAIVED' } | null; createdAt: string; updatedAt: string; billingMode: 'free' | 'paid'; paid: boolean;
   canPay: boolean; canPayTopup: boolean; canCancel: boolean; result: SupplierResult | null; sharedAt: string | null;
   description?: string | null; specs?: string | null; targetPrice?: { amount: number; currency: string } | null; quantity?: string | null; destination?: string | null; deadline?: string | null;
@@ -40,7 +47,7 @@ export const signup = {
 };
 export const premiumPortal = {
   home: () => req<{ data: { info: PremiumInfo; requests: PremiumRequest[]; contact: { email: string | null; phone: string } } }>('GET', '/api/portal/premium', undefined, true).then((r) => r.data),
-  quote: (category: string, urgency: string) => req<{ data: PremiumPrice & { topUpIfNewSourcing: { amount: number; gst: number; total: number } } }>('POST', '/api/portal/premium/quote', { category, urgency }, true).then((r) => r.data),
+  quote: (category: string, urgency: string, serviceType: ServiceType = 'FIND_SUPPLIER') => req<{ data: PremiumPrice & { serviceType?: ServiceType; topUpIfNewSourcing: { amount: number; gst: number; total: number } } }>('POST', '/api/portal/premium/quote', { category, urgency, serviceType }, true).then((r) => r.data),
   create: (fd: FormData) => req<{ data: PremiumRequest }>('POST', '/api/portal/premium/requests', fd, true).then((r) => r.data),
   get: (id: string) => req<{ data: PremiumRequest }>('GET', `/api/portal/premium/requests/${encodeURIComponent(id)}`, undefined, true).then((r) => r.data),
   pay: (id: string, purpose: 'INITIAL' | 'TOPUP') => req<{ data: { orderId: string; paymentSessionId: string; mode: 'sandbox' | 'production'; total: number } }>('POST', `/api/portal/premium/requests/${encodeURIComponent(id)}/pay`, { purpose }, true).then((r) => r.data),
@@ -57,9 +64,14 @@ export async function cashfreeCheckout(paymentSessionId: string, mode: 'sandbox'
 }
 export const inr = (n: number | null | undefined) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
 
-/** Shared public facts for the homepage, nav and Find a supplier page. */
+/** Shared public facts for the homepage, nav and premium service pages. */
 export function usePremiumInfo() {
   const [info, setInfo] = useState<PremiumInfo | null>(null);
   useEffect(() => { premiumPublic.info().then(setInfo).catch(() => setInfo(null)); }, []);
   return info;
 }
+export function serviceOf(info: PremiumInfo | null | undefined, key: ServiceType): PremiumServiceInfo | null {
+  return info?.services?.[key] ?? (key === 'FIND_SUPPLIER' && info ? { key, title: 'Find a supplier', slug: 'find-supplier', enabled: info.enabled, comingSoon: info.comingSoon, billingMode: info.billingMode, requestedBillingMode: info.billingMode, promo: info.promo, paymentMode: info.paymentMode, pitch: info.pitch, fee: info.fee } : null);
+}
+export const isFree = (s: { billingMode?: string } | null | undefined) => s?.billingMode !== 'paid';
+
