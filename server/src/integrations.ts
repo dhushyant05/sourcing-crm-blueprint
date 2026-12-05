@@ -18,8 +18,10 @@ import { otpEmail, smsOtpFromEnv, normPhone, type OtpSender, type OtpConfig } fr
 import type { EmailAdapter } from './notify.js';
 import type { AiSettingsOverride } from './ai-search.js';
 
-export type ProviderId = 'ai_search' | 'email' | 'support_email' | 'sms';
-export const PROVIDER_IDS: ProviderId[] = ['ai_search', 'email', 'support_email', 'sms'];
+export type ProviderId = 'ai_search' | 'email' | 'support_email' | 'sms' | 'mail_server';
+export const PROVIDER_IDS: ProviderId[] = ['mail_server', 'ai_search', 'email', 'support_email', 'sms'];
+/** SMTP presets for "Email sending" (same hosts as the in-app mailbox presets). */
+export const SMTP_PRESETS: Record<string, { host: string; port: number; security: 'ssl' | 'starttls' }> = { zoho_in: { host: 'smtp.zoho.in', port: 465, security: 'ssl' }, google: { host: 'smtp.gmail.com', port: 465, security: 'ssl' } };
 type Kind = 'text' | 'url' | 'number' | 'select' | 'email' | 'host';
 export interface FieldDef {
   name: string; label: string; kind: Kind; secret?: boolean; options?: string[]; default?: string | number; placeholder?: string; help?: string;
@@ -49,16 +51,17 @@ export const DEFS: Record<ProviderId, ProviderDef> = {
     id: 'email', title: 'Email sending', requiresTest: true, defaultEnabled: true,
     description: 'Outgoing mail for registration codes and customer notifications. Registration email codes switch on automatically after a successful test email.',
     fields: [
-      { name: 'provider', label: 'Provider', kind: 'select', options: ['smtp', 'postmark', 'http'], default: 'smtp' },
-      { name: 'fromAddress', label: 'From address', kind: 'email', placeholder: 'no-reply@sourceeasy.in' },
+      { name: 'provider', label: 'Provider', kind: 'select', options: ['smtp', 'http'], default: 'smtp' },
+      { name: 'fromAddress', label: 'From address', kind: 'email', placeholder: 'support@sourceeasy.in' },
       { name: 'fromName', label: 'From name', kind: 'text', default: 'Source Easy' },
-      { name: 'smtpHost', label: 'SMTP host', kind: 'host', placeholder: 'smtp.gmail.com', showIf: { field: 'provider', in: ['smtp'] } },
-      { name: 'smtpPort', label: 'SMTP port', kind: 'number', default: 465, min: 1, max: 65535, showIf: { field: 'provider', in: ['smtp'] } },
+      { name: 'smtpPreset', label: 'Mail service', kind: 'select', options: ['zoho_in', 'google', 'custom'], default: 'zoho_in', help: 'zoho_in = Zoho Mail India (smtp.zoho.in:465 SSL), google = Gmail / Workspace (smtp.gmail.com:465 SSL, App Password), custom = enter the host below.', showIf: { field: 'provider', in: ['smtp'] } },
+      { name: 'smtpHost', label: 'SMTP host', kind: 'host', placeholder: 'leave blank to use the mail service above', showIf: { field: 'provider', in: ['smtp'] } },
+      { name: 'smtpPort', label: 'SMTP port', kind: 'number', min: 1, max: 65535, placeholder: '465', showIf: { field: 'provider', in: ['smtp'] } },
       { name: 'smtpSecurity', label: 'Security', kind: 'select', options: ['auto', 'ssl', 'starttls'], default: 'auto', help: 'auto = SSL on port 465, STARTTLS otherwise.', showIf: { field: 'provider', in: ['smtp'] } },
       { name: 'smtpUser', label: 'SMTP user', kind: 'text', showIf: { field: 'provider', in: ['smtp'] } },
-      { name: 'smtpPass', label: 'SMTP password', kind: 'text', secret: true, help: 'Gmail: use an App Password.', showIf: { field: 'provider', in: ['smtp'] } },
+      { name: 'smtpPass', label: 'SMTP password', kind: 'text', secret: true, help: 'Zoho and Google: use an App Password, not the normal sign-in password.', showIf: { field: 'provider', in: ['smtp'] } },
       { name: 'apiUrl', label: 'API URL', kind: 'url', help: 'HTTPS endpoint that accepts {from,to,subject,text,html}.', showIf: { field: 'provider', in: ['http'] } },
-      { name: 'apiKey', label: 'API key / server token', kind: 'text', secret: true, showIf: { field: 'provider', in: ['postmark', 'http'] } },
+      { name: 'apiKey', label: 'API key', kind: 'text', secret: true, showIf: { field: 'provider', in: ['http'] } },
     ],
   },
   support_email: {
@@ -73,6 +76,17 @@ export const DEFS: Record<ProviderId, ProviderDef> = {
       { name: 'supplierAddress', label: 'Supplier address', kind: 'email', placeholder: 'suppliers@sourceeasy.in' },
       { name: 'notifyFrom', label: 'Notification “from” address', kind: 'email', help: 'Defaults to the customer address.' },
       { name: 'fromName', label: 'From name', kind: 'text', default: 'Source Easy' },
+    ],
+  },
+  mail_server: {
+    id: 'mail_server', title: 'Mail server (own email)', requiresTest: false, defaultEnabled: false,
+    description: 'The in-app mailbox: staff read and send @sourceeasy.in mail inside Source Easy. Mail stays in real mailboxes at Zoho Mail (India, default) or Google; each mailbox login and app password is added under Settings → Mailboxes. When on, login details and customer notification emails are also sent from the mailbox below (copy in its Sent folder).',
+    fields: [
+      { name: 'domain', label: 'Email domain', kind: 'host', default: 'sourceeasy.in' },
+      { name: 'notifyMailbox', label: 'Send login details and customer emails from', kind: 'email', placeholder: 'support@sourceeasy.in', help: 'One of the mailboxes in Settings → Mailboxes (a Gmail address works too). Blank = support@ your domain, else the shared catch-all mailbox.' },
+      { name: 'fromName', label: 'Sender name for those emails', kind: 'text', default: 'Source Easy' },
+      { name: 'pollSeconds', label: 'Check for new mail every (seconds)', kind: 'number', default: 60, min: 20, max: 3600 },
+      { name: 'initialDays', label: 'On first connect, import the last (days)', kind: 'number', default: 30, min: 1, max: 365 },
     ],
   },
   sms: {
@@ -105,6 +119,7 @@ export type SmtpFactory = (o: { host: string; port: number; secure: boolean; req
 export interface IntegrationDeps { fetch?: typeof fetch; smtp?: SmtpFactory; env?: NodeJS.ProcessEnv; appUrl?: string; log?: { warn: (o: unknown, m?: string) => void } }
 export interface Hooks {
   aiTest?: () => Promise<{ ok: boolean; message: string; details?: unknown }>;
+  mailTest?: () => Promise<{ ok: boolean; message: string; details?: unknown }>;
   envConfigured?: (p: ProviderId) => boolean;
 }
 
@@ -138,8 +153,7 @@ export function missing(p: ProviderId, v: Record<string, string>, s: Record<stri
   if (p === 'email') {
     need(val('fromAddress'), 'From address');
     const pr = val('provider', 'smtp');
-    if (pr === 'smtp') { need(v.smtpHost, 'SMTP host'); need(v.smtpUser, 'SMTP user'); need(s.smtpPass, 'SMTP password'); }
-    if (pr === 'postmark') need(s.apiKey, 'API key');
+    if (pr === 'smtp') { if ((v.smtpPreset || (v.smtpHost ? 'custom' : 'zoho_in')) === 'custom') need(v.smtpHost, 'SMTP host'); need(v.smtpUser, 'SMTP user'); need(s.smtpPass, 'SMTP password'); }
     if (pr === 'http') { need(v.apiUrl, 'API URL'); need(s.apiKey, 'API key'); }
   }
   if (p === 'support_email') {
@@ -171,19 +185,21 @@ export function buildMailer(e: Effective, d: { fetch: typeof fetch; smtp?: SmtpF
   const fmt = `"${name}" <${from}>`;
   const pr = v.provider || 'smtp';
   if (pr === 'smtp') {
-    if (!v.smtpHost || !v.smtpUser || !s.smtpPass) return null;
-    const port = Number(v.smtpPort || 465), sec = v.smtpSecurity || 'auto';
+    const preset = SMTP_PRESETS[v.smtpPreset || (v.smtpHost ? 'custom' : 'zoho_in')];
+    const host = v.smtpHost || preset?.host;
+    if (!host || !v.smtpUser || !s.smtpPass) return null;
+    const port = Number(v.smtpPort || preset?.port || 465), sec = v.smtpSecurity || 'auto';
     const secure = sec === 'ssl' || (sec === 'auto' && port === 465);
     let tx: ReturnType<SmtpFactory> | null = null;
     return { name: 'smtp', async send(m) {
       if (!tx) {
-        const o = { host: v.smtpHost!, port, secure, requireTLS: !secure && sec !== 'auto' ? true : false, auth: { user: v.smtpUser!, pass: s.smtpPass! } };
+        const o = { host, port, secure, requireTLS: !secure && sec !== 'auto' ? true : false, auth: { user: v.smtpUser!, pass: s.smtpPass! } };
         tx = d.smtp ? d.smtp(o) : (((await import('nodemailer' as string)) as any).default ?? (await import('nodemailer' as string))).createTransport({ ...o, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 });
       }
       await tx!.sendMail({ from: fmt, to: m.to, subject: m.subject.replace(/[\r\n]+/g, ' '), text: m.text, ...(m.html ? { html: m.html } : {}) });
     } };
   }
-  if (pr === 'postmark') {
+  if (pr === 'postmark') { // legacy saved rows only (no longer offered in Settings)
     if (!s.apiKey) return null;
     return { name: 'postmark', async send(m) {
       const r = await d.fetch('https://api.postmarkapp.com/email', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'x-postmark-server-token': s.apiKey! },
@@ -271,6 +287,7 @@ export class IntegrationSettings {
     const hist = await this.db.all<any>('SELECT action, actor_id, detail, at FROM integration_audit WHERE provider = ? ORDER BY at DESC, id DESC LIMIT 12', p);
     const envConfigured = this.hooks.envConfigured?.(p) ?? false;
     const extra: Record<string, unknown> = {};
+    if (p === 'mail_server') { const base = (this.deps.appUrl ?? 'https://sourceeasy.in').replace(/\/$/, ''); extra.readonly = { manageUrl: `${base}/app#/settings?section=mailboxes`, presets: 'Zoho Mail (India): imap.zoho.in:993 SSL, smtp.zoho.in:465 SSL · Google: imap.gmail.com:993 SSL, smtp.gmail.com:465 SSL' }; }
     if (p === 'support_email') { const base = (this.deps.appUrl ?? 'https://sourceeasy.in').replace(/\/$/, ''); extra.readonly = { webhookUrl: `${base}/api/email/inbound` }; }
     return {
       provider: p, title: def.title, description: def.description, requiresTest: def.requiresTest, enabled: r ? r.enabled : def.defaultEnabled && false,
@@ -336,6 +353,9 @@ export class IntegrationSettings {
       if (p === 'ai_search') {
         if (!this.hooks.aiTest) throw new Error('AI test is not available');
         res = await this.hooks.aiTest();
+      } else if (p === 'mail_server') {
+        if (!this.hooks.mailTest) throw new Error('Mail test is not available');
+        res = await this.hooks.mailTest();
       } else if (p === 'email') {
         const to = clip(b.to, 160).toLowerCase(); if (!EMAIL_RE.test(to)) return { ok: false, message: 'Enter the email address to send the test to.' };
         const m = buildMailer(e, { fetch: this.fetch, smtp: this.deps.smtp });

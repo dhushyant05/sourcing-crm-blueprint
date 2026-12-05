@@ -1,15 +1,16 @@
 import { clsx } from 'clsx';
 import { NotificationBell } from './NotificationBell';
 import { ChatDock } from './ChatDock';
-import { Menu, X, ChevronsLeft, ChevronsRight, FileText, LayoutDashboard, LogOut, Moon, Search, Settings, Ship, Sun, Users, Contact, Factory, UserCog, Package, PartyPopper, ShoppingBag, Images, Clapperboard, ClipboardList, MessageSquare, Gem } from 'lucide-react';
+import { Menu, X, ChevronsLeft, ChevronsRight, FileText, LayoutDashboard, LogOut, Moon, Search, Settings, Ship, Sun, Users, Contact, Factory, UserCog, Package, PartyPopper, ShoppingBag, Images, Clapperboard, ClipboardList, MessageSquare, Gem, Mail } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../lib/store';
 import { ROLES, type Role } from '../lib/roles';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitch } from './LanguageSwitch';
 import { Avatar } from './ui';
+import { staffReq } from '../catalog/api';
 
-export type Route = 'dashboard' | 'leads' | 'quotations' | 'orders' | 'shipping' | 'customers' | 'suppliers' | 'greetings' | 'products' | 'banners' | 'videos' | 'premium' | 'applications' | 'chat' | 'users' | 'settings';
+export type Route = 'dashboard' | 'leads' | 'quotations' | 'orders' | 'shipping' | 'customers' | 'suppliers' | 'greetings' | 'products' | 'banners' | 'videos' | 'premium' | 'applications' | 'chat' | 'mail' | 'users' | 'settings';
 
 export function Layout({ route, go, search, setSearch, children, openLeadId }: {
   route: Route; go: (r: Route) => void; search: string; setSearch: (s: string) => void; children: ReactNode; openLeadId: (id: string) => void;
@@ -30,6 +31,17 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
   const mt = session?.role === 'MARKETPLACE_TEAM';
   const catalogOnly = session?.role === 'SUPPLIER';
   const canReviewSuppliers = session?.role === 'SUPER_ADMIN' || session?.role === 'MARKETPLACE_TEAM';
+  // Own email: shown once the super admin has switched it on (and always to the super admin, who sets it up).
+  const [mail, setMail] = useState({ show: false, unread: 0 });
+  useEffect(() => {
+    if (!session || session.role === 'SUPPLIER') return;
+    let live = true;
+    const load = () => void staffReq<{ data: { enabled: boolean; configured: boolean; unread: number; isSuperAdmin: boolean } }>('GET', '/api/mail/status')
+      .then((r) => live && setMail({ show: r.data.configured || r.data.isSuperAdmin, unread: r.data.unread })).catch(() => undefined);
+    load(); const i = setInterval(load, 60_000); addEventListener('se-mail', load); addEventListener('se-mail-read', load);
+    return () => { live = false; clearInterval(i); removeEventListener('se-mail', load); removeEventListener('se-mail-read', load); };
+  }, [session?.id, session?.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  const badge = (id: Route) => (id === 'mail' && mail.unread > 0 ? <span className="ml-auto rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold leading-5 text-white" data-testid="mail-unread">{mail.unread > 99 ? '99+' : mail.unread}</span> : null);
   const nav: { id: Route; icon: typeof Users; show: boolean }[] = [
     { id: 'dashboard', icon: LayoutDashboard, show: !catalogOnly && !mt },
     { id: 'leads', icon: Users, show: !catalogOnly },
@@ -45,6 +57,7 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
     { id: 'applications', icon: ClipboardList, show: canReviewSuppliers },
     { id: 'greetings', icon: PartyPopper, show: !catalogOnly && !mt && perms.can('greetings.manage') },
     { id: 'chat', icon: MessageSquare, show: session?.role !== 'SUPPLIER' && (perms.can('chat.view_own') || perms.can('chat.view_team') || perms.can('chat.view_all')) },
+    { id: 'mail', icon: Mail, show: session?.role !== 'SUPPLIER' && mail.show },
     { id: 'users', icon: UserCog, show: !catalogOnly && !mt && perms.manageUsers },
     { id: 'settings', icon: Settings, show: true },
   ];
@@ -68,7 +81,7 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
               {shown.map(({ id, icon: I }) => (
                 <button key={id} onClick={() => goto(id)} className={clsx('flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-[15px] font-medium',
                   route === id ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-200' : 'text-ink-700 dark:text-ink-300')}>
-                  <I size={20} />{t(`nav.${id}`)}
+                  <I size={20} />{t(`nav.${id}`)}{badge(id)}
                 </button>
               ))}
             </nav>
@@ -91,7 +104,7 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
               className={clsx('group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors',
                 route === id ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-200' : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900 dark:text-ink-400 dark:hover:bg-ink-800 dark:hover:text-ink-100')}>
               <I size={18} className={clsx('shrink-0', route === id ? 'text-brand-600 dark:text-brand-400' : 'text-ink-400 group-hover:text-ink-600')} />
-              {!collapsed && label}
+              {!collapsed && label}{!collapsed && badge(id)}
             </button>
           ); })}
         </nav>
@@ -131,7 +144,7 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
         <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 grid border-t border-ink-200 bg-white/95 backdrop-blur md:hidden dark:border-ink-800 dark:bg-ink-900/95" style={{ gridTemplateColumns: `repeat(${bottom.length + 1}, 1fr)` }}>
           {bottom.map(({ id, icon: I }) => (
             <button key={id} onClick={() => goto(id)} className={clsx('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium', route === id ? 'text-brand-600 dark:text-brand-300' : 'text-ink-500')}>
-              <I size={20} />{t(`nav.${id}`)}
+              <I size={20} />{t(`nav.${id}`)}{badge(id)}
             </button>
           ))}
           <button onClick={() => setDrawer(true)} className={clsx('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium', bottom.some((b) => b.id === route) ? 'text-ink-500' : 'text-brand-600')}>

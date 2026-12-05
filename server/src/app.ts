@@ -38,6 +38,11 @@ import { ShippingStore, SrError, cleanFields, CUSTOMER_FIELDS, SR_OPEN, SR_STAGE
 import { ShipmentStore, SHIP_CHINA_KEYS, SHIP_INDIA_KEYS, CHINA_SHIP_STATUS, INDIA_SHIP_STATUS, shipRank, type Shipment } from './shipments.js';
 import { PushStore } from './push.js';
 import { PushSettings, registerPushSettings } from './push-settings.js';
+import { MailStore, DEFAULT_SETTINGS as MAIL_DEFAULTS, type MailSettings } from './mail.js';
+import { MailService, loginEmailHtml } from './mail-service.js';
+import { registerMail } from './mail-routes.js';
+import type { ImapFactory, MailSmtpFactory } from './mail-providers.js';
+import { otpEmail } from './otp.js';
 import { AssignStore, type Assignment, type Office, type NotifKind } from './assign.js';
 import { WorkflowStore, warnAt, type LeadEvent, type EventKind, type Vis } from './workflow.js';
 import { PortalStore, PortalError, loginView, tempPassword, customerStage, sourcingFlow, freightFlow, PORTAL_MIN_PASSWORD, type CustomerUser } from './portal.js';
@@ -95,6 +100,8 @@ export interface AppOptions {
   otp?: OtpService;
   /** Super-admin Integrations (email/SMS/support email/AI). Tests inject a mocked fetch and a fake SMTP transport. */
   integrations?: Pick<IntegrationDeps, 'fetch' | 'smtp'>;
+  /** In-app mailbox (tests inject fake IMAP / SMTP). `worker: false` = no background polling (call app.mailService.tick()). */
+  mail?: { imap?: ImapFactory; smtp?: MailSmtpFactory; worker?: boolean; sentCheckDelayMs?: number };
   /** Cashfree payment gateway (tests inject a mocked fetch). Default: from env, disabled without keys. */
   cashfree?: Cashfree;
   /** Razorpay payment gateway (tests inject a mocked fetch). Default: from env, disabled without keys. */
@@ -488,11 +495,31 @@ export async function buildApp(o: AppOptions) {
   // ---- Super-admin Integrations: saved settings (encrypted) override env with no restart; env stays the fallback ----
   const integrations = new IntegrationSettings(o.db, o.jwtSecret, { ...(o.integrations ?? {}), appUrl: process.env.APP_URL, log: app.log });
   const baseOtpEmail = otp.email, baseOtpSms = otp.sms, baseMobileEnabled = otp.cfg.mobileEnabled, baseNotifyEmail = notifier.email;
+  // Outgoing customer mail: the in-app mailbox (Zoho / Google, "Mail server" integration) when it is ready, else "Email sending", else env.
+  let smtpOtp = baseOtpEmail, smtpNotify = baseNotifyEmail, mailReady = false;
+  let mailSvc: MailService | null = null;
+  const mailSettings = (): MailSettings => {
+    const e = integrations.get('mail_server'); if (!e) return { ...MAIL_DEFAULTS };
+    const v = e.values, n = (k: string, dflt: number) => (v[k] ? Number(v[k]) : dflt);
+    return { enabled: e.enabled, domain: v.domain || MAIL_DEFAULTS.domain, pollSeconds: n('pollSeconds', 60), initialDays: n('initialDays', 30), notifyMailbox: v.notifyMailbox || null, fromName: v.fromName || 'Source Easy' };
+  };
+  notifier.email = {
+    get enabled() { return mailReady || smtpNotify.enabled; },
+    async send(m) { if (mailReady && mailSvc) return mailSvc.sendSystem(m); return smtpNotify.send(m); },
+  };
+  otp.email = {
+    get enabled() { return mailReady || smtpOtp.enabled; },
+    get name() { return mailReady ? 'mailbox' : smtpOtp.name; },
+    async send(to, code, cfg) {
+      if (mailReady && mailSvc) { const x = otpEmail(code, cfg.organization, cfg.validityMin); return mailSvc.sendSystem({ to, subject: x.subject, text: x.text, html: x.html, sensitive: true }); }
+      return smtpOtp.send(to, code, cfg);
+    },
+  };
   integrations.onApply((p, e) => {
     if (p === 'email') {
       const m = e && e.active ? buildMailer(e, { fetch: integrations.fetch, smtp: o.integrations?.smtp }) : null;
-      otp.email = m ? otpSenderFromMailer(m) : baseOtpEmail;
-      notifier.email = m ? emailAdapterFromMailer(m) : baseNotifyEmail;
+      smtpOtp = m ? otpSenderFromMailer(m) : baseOtpEmail;
+      smtpNotify = m ? emailAdapterFromMailer(m) : baseNotifyEmail;
     } else if (p === 'sms') {
       const on = !!e && e.active;
       otp.sms = on ? smsSenderFrom(e!, integrations.fetch) : baseOtpSms;
@@ -578,6 +605,27 @@ export async function buildApp(o: AppOptions) {
     }
     return { fields, files, err: null };
   };
+  // ---- In-app mailbox ("own email"): IMAP sync + SMTP send through Zoho Mail (default) or Google ----
+  const mailStore = new MailStore(o.db, o.jwtSecret);
+  const mailService = new MailService({
+    db: o.db, store: mailStore, uploads, settings: mailSettings, users: () => o.users.list(),
+    notify: async (ids, n) => { await assign.notify(ids, { leadId: n.leadId, leadRef: null, product: n.product, kind: 'MAIL', office: 'INDIA', byName: n.byName, detail: n.detail }); },
+    live: (d) => { void liveData({ ...d, leadId: null }); },
+    imap: o.mail?.imap, smtp: o.mail?.smtp, sentCheckDelayMs: o.mail?.sentCheckDelayMs, log: app.log, now: o.now,
+  });
+  mailSvc = mailService;
+  const refreshMailReady = async () => { mailReady = await mailService.systemReady().catch(() => false); };
+  integrations.onApply((p) => { if (p === 'mail_server') void refreshMailReady(); });
+  integrations.hooks.mailTest = async () => {
+    const accts = (await mailStore.accounts()).filter((a) => a.enabled && a.hasPassword);
+    if (!accts.length) return { ok: false, message: 'No mailbox logins yet. Add them in Settings → Mailboxes.' };
+    const res = []; for (const a of accts) res.push({ login: a.login, ...(await mailService.testAccount(a.id)) });
+    const bad = res.filter((r) => !r.ok);
+    return { ok: !bad.length, message: bad.length ? `${bad.length} of ${res.length} logins failed: ${bad.map((b) => `${b.login} (${b.imap}; ${b.smtp})`).join(' · ')}`.slice(0, 400) : `All ${res.length} mailbox logins signed in (IMAP and SMTP). Nothing was sent.`, details: res };
+  };
+  await integrations.load('mail_server'); await refreshMailReady();
+  if (o.mail?.worker !== false) { mailService.start(); app.addHook('onClose', async () => mailService.stop()); }
+  app.decorate('mailService', mailService);
   const UNITS = ['pcs', 'kg', 'ton', 'm', 'sqm', 'sets', 'cartons', 'containers'];
   /** Anonymous sourcing / shipping / quote requests are closed: customers register, get approved, then raise requests when signed in. */
   const LOGIN_REQUIRED = { error: 'Please log in or register to raise a request.', code: 'login_required' };
@@ -923,6 +971,11 @@ export async function buildApp(o: AppOptions) {
     registerGatewayAdmin(api, paymentSettings, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     registerIntegrationsAdmin(api, integrations, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     registerPushSettings(api, pushSettings, push, (id) => (id ? o.users.byId(id)?.name ?? null : null));
+    registerMail(api, { mail: mailService, uploads, settings: mailSettings, users: () => o.users.list(), userById: (id) => o.users.byId(id) ?? undefined,
+      readMultipart, leadRef: async (id) => ((await o.db.get('SELECT lead_ref FROM leads WHERE id = ?', id))?.lead_ref ?? null),
+      customerName: async (id) => { const c = await o.db.get('SELECT name, company FROM customers WHERE id = ?', id); return c ? (c.company ? `${c.name} · ${c.company}` : c.name) : null; } });
+    // Mailbox / login changes can change which mailbox sends system mail.
+    api.addHook('onResponse', async (req) => { if (req.method !== 'GET' && String(req.routeOptions.url ?? '').startsWith('/api/mail/admin')) await refreshMailReady(); });
     api.post<{ Body: { dryRun?: boolean | string; confirm?: unknown } }>('/api/catalog/sourcing-drafts/backfill', async (req, reply) => {
       if (req.user!.role !== 'SUPER_ADMIN') throw new Forbidden('Super admin only');
       const dryRun = req.body?.dryRun === true || req.body?.dryRun === 'true';
@@ -2488,7 +2541,8 @@ export async function buildApp(o: AppOptions) {
       const pw = String(req.body?.password ?? '').slice(0, 200), to = l?.email ?? r.email;
       if (!l || !to || !l.mustChangePassword || !pw || !(await portal.checkPassword(l.id, pw))) throw bad('This temporary password is no longer valid. Reset the password to get a new one.', 409);
       const m = loginEmail({ name: r.name, email: to, phone: l.phone }, pw);
-      await notifier.email.send({ to, subject: m.subject, text: m.text });
+      // Sent only on this click; marked sensitive so no local copy keeps the password (the mail host's Sent folder does).
+      await notifier.email.send({ to, subject: m.subject, text: m.text, html: loginEmailHtml({ name: r.name, loginUrl: loginUrl(), login: to || l.phone, phone: l.phone, password: pw }), sensitive: true });
       await portal.audit(staffActor(u), 'LOGIN_EMAILED', r.customerId, { requestId: r.id });
       return { data: { sent: true } };
     });

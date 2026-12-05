@@ -14,6 +14,7 @@ import { openChatDock } from '../lib/chat-dock';
 export function notifText(t: (k: string, o?: any) => string, n: AppNotification) {
   const ref = n.leadRef ?? '—', office = n.office === 'CHINA' ? t('leads.officeChina') : t('leads.officeIndia');
   if (n.kind === 'CUSTOMER_REGISTRATION') return t('notif.customerRegistration', { name: n.product ?? '', defaultValue: 'New customer registration: {{name}}' });
+  if (n.kind === 'MAIL') return t('notif.mail', { what: n.product ?? '', defaultValue: 'New email · {{what}}' });
   if (n.kind === 'QUEUE') return n.byName ? t('notif.QUEUE', { ref, office }) : t('notif.newEnquiry', { ref });
   const base = t(n.byName ? `notif.${n.kind}` : `notif.${n.kind}_nobody`, { by: n.byName, ref });
   const d = n.detail ? String(n.detail) : '';
@@ -33,6 +34,7 @@ export function NotificationBell({ openLead }: { openLead: (id: string) => void 
   const dropToast = (id: string) => setToasts((x) => x.filter((y) => y.id !== id));
   const toastRef = useRef((n: AppNotification) => {
     setToasts((x) => [n, ...x.filter((y) => y.id !== n.id)].slice(0, 4));
+    if (n.kind === 'MAIL') dispatchEvent(new CustomEvent('se-mail'));
     if (n.kind !== 'SLA_WARN' && n.kind !== 'SLA_BREACH') setTimeout(() => setToasts((x) => x.filter((y) => y.id !== n.id)), 10_000);
   });
   const seen = useRef<Set<string> | null>(null);
@@ -98,6 +100,7 @@ export function NotificationBell({ openLead }: { openLead: (id: string) => void 
     if (n.kind === 'SHIP_READY' && n.leadId) { sessionStorage.openChinaShippingRequest = n.leadId; location.hash = '/shipping'; dispatchEvent(new CustomEvent('open-china-shipping-request', { detail: n.leadId })); return; }
     if ((n.kind === 'SHIP_REQUEST' || n.kind === 'SHIP_REQUEST_UPDATE' || n.kind === 'SHIP_SLA_WARN' || n.kind === 'SHIP_SLA_BREACH') && n.leadId) { sessionStorage.openShippingRequest = n.leadId; location.hash = '/shipping'; dispatchEvent(new CustomEvent('open-shipping-request', { detail: n.leadId })); return; }
     if (n.kind === 'CUSTOMER_REGISTRATION') { location.hash = '/customers'; return; }
+    if (n.kind === 'MAIL') { const [, mb, th] = String(n.detail ?? '').split(':'); location.hash = `/mail?mailbox=${encodeURIComponent(mb ?? '')}&thread=${encodeURIComponent(th ?? '')}`; return; }
     if (n.kind === 'CHAT_MESSAGE' && n.conversationId && !n.leadId) { openChatDock({ conversationId: n.conversationId }); return; }
     if (n.kind === 'CHAT_MESSAGE' && n.conversationId && n.leadId) { openChatDock({ leadId: n.leadId, conversationId: n.conversationId }); return; }
     if (n.leadId) openLead(n.leadId);

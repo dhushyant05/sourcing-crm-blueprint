@@ -49,7 +49,7 @@ export function safeVars(x: Partial<Record<string, unknown>>): V {
 }
 export function render(t: TemplateKey, vars: V) { const T = TEMPLATES[t]; return { subject: T.subject(vars), body: T.body(vars) }; }
 
-export interface EmailMsg { to: string; subject: string; text: string }
+export interface EmailMsg { to: string; subject: string; text: string; html?: string; /** carries a password: never stored locally */ sensitive?: boolean }
 export interface EmailAdapter { readonly enabled: boolean; send(m: EmailMsg): Promise<void> }
 export interface PushAdapter { readonly enabled: boolean; send(token: string, m: { title: string; body: string; data: Record<string, string> }): Promise<'ok' | 'gone'> }
 export const disabledEmail: EmailAdapter = { enabled: false, async send() { throw new Error('email not configured'); } };

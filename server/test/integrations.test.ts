@@ -64,7 +64,7 @@ describe('access control', () => {
     }
     expect((await t.app.inject({ method: 'GET', url: '/api/integrations' })).statusCode).toBe(401);
     const all = (await t.call('sa', 'GET', '/api/integrations')).json();
-    expect(all.data.map((x: any) => x.provider)).toEqual(['ai_search', 'email', 'support_email', 'sms']);
+    expect(all.data.map((x: any) => x.provider)).toEqual(['mail_server', 'ai_search', 'email', 'support_email', 'sms']);
     expect(all.links[0].href).toBe('#/premium');
     expect((await t.call('sa', 'GET', '/api/integrations/nope')).statusCode).toBe(404);
   });
@@ -191,17 +191,23 @@ describe('Email sending (registration codes + notifications)', () => {
     expect(r.ok).toBe(false); expect(r.message).toContain('Authentication failed'); noSecrets(r, 'app-pass-WXYZ');
     expect(r.view.tested.ok).toBe(false); expect((await t.regStatus()).email).toBe(false);
   });
-  it('Postmark: server token header, from, and activation after test; HTTP error → off', async () => {
-    const bad = httpMock(() => 422);
-    const t0 = await env({}, aiMock(), bad);
-    await t0.put('email', { values: { provider: 'postmark', fromAddress: 'hello@sourceeasy.in', fromName: 'Source Easy' }, secrets: { apiKey: 'pm-token-1111' } });
-    const r0 = (await t0.test('email', { to: 'a@b.in' })).json().data; expect(r0.ok).toBe(false); expect(r0.message).toContain('422'); expect((await t0.regStatus()).email).toBe(false);
-    const h = httpMock(); const t = await env({}, aiMock(), h);
-    await t.put('email', { values: { provider: 'postmark', fromAddress: 'hello@sourceeasy.in' }, secrets: { apiKey: 'pm-token-1111' } });
+  it('Postmark is no longer offered for Email sending', async () => {
+    const t = await env();
+    expect((await t.put('email', { values: { provider: 'postmark', fromAddress: 'hello@sourceeasy.in' }, secrets: { apiKey: 'pm-token-1111' } })).statusCode).toBe(400);
+    const v = await t.view('email'); expect(v.fields.find((f: any) => f.name === 'provider').options).toEqual(['smtp', 'http']);
+  });
+  it('SMTP presets: Zoho Mail (India) by default, Google on request, custom needs a host', async () => {
+    const sm = fakeSmtp(); const t = await env({}, aiMock(), httpMock(), sm);
+    await t.put('email', { values: { provider: 'smtp', fromAddress: 'support@sourceeasy.in', smtpUser: 'support@sourceeasy.in' }, secrets: { smtpPass: 'zoho-app-pass-1' } });
     expect((await t.test('email', { to: 'a@b.in' })).json().data.ok).toBe(true);
-    expect(h.calls[0]!.url).toBe('https://api.postmarkapp.com/email'); expect(h.calls[0]!.init.headers['x-postmark-server-token']).toBe('pm-token-1111');
-    expect(JSON.parse(h.calls[0]!.body)).toMatchObject({ To: 'a@b.in', From: '"Source Easy" <hello@sourceeasy.in>' });
-    expect((await t.regStatus()).email).toBe(true);
+    expect(sm.opts.at(-1)).toMatchObject({ host: 'smtp.zoho.in', port: 465, secure: true });
+    await t.put('email', { values: { smtpPreset: 'google', smtpUser: 'team@gmail.com', fromAddress: 'team@gmail.com' }, secrets: { smtpPass: 'abcd efgh ijkl mnop' } });
+    expect((await t.test('email', { to: 'a@b.in' })).json().data.ok).toBe(true);
+    expect(sm.opts.at(-1)).toMatchObject({ host: 'smtp.gmail.com', port: 465, secure: true });
+    await t.put('email', { values: { smtpPreset: 'google', smtpPort: 587, smtpSecurity: 'starttls' } });
+    await t.test('email', { to: 'a@b.in' });
+    expect(sm.opts.at(-1)).toMatchObject({ host: 'smtp.gmail.com', port: 587, secure: false, requireTLS: true });
+    expect((await t.put('email', { enabled: true, values: { smtpPreset: 'custom', smtpHost: '' } })).statusCode).toBe(400);
   });
   it('HTTP API provider: bearer + JSON; needs https URL', async () => {
     const h = httpMock(); const t = await env({}, aiMock(), h);

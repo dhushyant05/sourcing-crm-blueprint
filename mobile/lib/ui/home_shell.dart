@@ -23,6 +23,7 @@ import 'screens/admin_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/work_screen.dart';
 import 'screens/inbox_screen.dart';
+import 'screens/mail_screen.dart';
 import 'widgets/floating_chat_button.dart';
 
 class HomeShell extends StatefulWidget {
@@ -84,6 +85,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _openTarget(Map<String, String?> t) {
     if (!mounted) return;
+    // Email alerts carry the mailbox + thread in the stored notification's detail.
+    if (t['kind'] == 'MAIL') {
+      final n = _nc.items.where((x) => x.id == t['notificationId']).firstOrNull;
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => n != null ? notifTarget(n) : const MailScreen()));
+      return;
+    }
     final n = AppNotification(id: t['notificationId'] ?? '', kind: t['kind'] ?? (t['conversationId'] != null ? 'CHAT_MESSAGE' : 'ASSIGNED'),
         leadId: t['leadId'], conversationId: t['conversationId']);
     if (!n.isChat && n.leadId == null) return;
@@ -191,6 +198,7 @@ class MoreScreen extends StatelessWidget {
       if (context.read<Session>().perms.canEditCatalog) tile(Icons.storefront_outlined, 'Products', const ProductsScreen()),
       if (context.read<Session>().perms.canSeeCustomers) tile(Icons.contacts_outlined, l.customers, const CustomersScreen()),
       if (context.read<Session>().perms.canSeeRegistrations) tile(Icons.how_to_reg_outlined, 'Customer registrations', const RegistrationsScreen()),
+      const MailTile(),
       tile(Icons.local_shipping_outlined, l.shipping, const ShippingScreen()),
       const AdminSection(),
       tile(Icons.settings_outlined, l.settings, const SettingsScreen()),
