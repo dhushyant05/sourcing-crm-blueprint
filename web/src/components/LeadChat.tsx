@@ -84,7 +84,8 @@ export function LeadChat({ leadId, preferredQuoteId, onOpenQuote, compact }: { l
         setTimeout(() => setTyping((cur) => cur.filter((n) => n !== (d.name || d.userName || 'Staff'))), 3000);
         return;
       }
-      void load(!!convId);
+      if (d.sub === 'read' && (!d.userId || d.userId === session?.id)) return; // our own read receipt: never reload on it
+      void load(false); // a live event only ever reads; opening a chat (POST) is for the user's own action
     };
     addEventListener('se:data', h); return () => removeEventListener('se:data', h);
   }, [leadId, convId, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps

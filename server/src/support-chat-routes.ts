@@ -41,6 +41,10 @@ export interface SupportRouteDeps {
   onLive: (fn: (d: Rec) => void) => () => void;
   supportStaffIds: () => Promise<string[]>;
   presence: Presence;
+  /** Staff-started customer chat: resolve the customer from a lead or a customer id (server side; never from client contact details). */
+  customerFor?: (u: User, ref: { leadId?: string; customerId?: string }) => Promise<{ id: string; name: string; email: string | null; phone: string | null } | null>;
+  /** Tell the customer (portal inbox / app / email, rate limited) that Source Easy wrote to them. */
+  onStaffMessage?: (conv: { id: string; customerId: string }, preview: string) => Promise<void>;
 }
 
 const cookieOf = (req: FastifyRequest) => parseCookies(req.headers.cookie)[SUPPORT_COOKIE];
@@ -572,6 +576,7 @@ export function registerPortalSupport(api: FastifyInstance, d: SupportRouteDeps)
     const res = reply.raw;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const write = (ev: Rec) => {
+      if (ev?.type === 'chat' && ev.customerId && String(ev.customerId) === c.customerId && ev.conversationId) ids.add(String(ev.conversationId));
       if (ev?.type !== 'chat' || !ids.has(String(ev.conversationId ?? ''))) return;
       if (ev.visibility === 'staff_only') return;
       res.write(`data: ${JSON.stringify({ type: 'chat', conversationId: ev.conversationId, sub: ev.sub })}\n\n`);
@@ -592,6 +597,32 @@ export function registerStaffSupport(api: FastifyInstance, d: SupportRouteDeps) 
     if (!conv) throw Object.assign(new Error('Not found'), { status: 404 });
     return conv;
   };
+
+  // ---- Staff start a chat with a customer. The conversation belongs to the authenticated customer id resolved on the server
+  // from the lead / customer record, so it lands in that customer's own chat list (portal and app) and nobody else's.
+  // Desk roles only (India team, Marketplace Team, super admin): China never reaches customers or their identity.
+  api.post<{ Body: { leadId?: string; customerId?: string; message?: string } }>('/api/chat/customer-conversations', async (req, reply) => {
+    const u = req.user!;
+    if (!canAccessSupportInbox(u) || !d.customerFor) throw Object.assign(new Error('Not found'), { status: 404 });
+    const message = String(req.body?.message ?? '').trim();
+    if (!message) return reply.code(400).send({ error: 'Write a message first' });
+    if (message.length > 4000) return reply.code(400).send({ error: 'Message is too long (4000 characters max)' });
+    const leadId = req.body?.leadId ? String(req.body.leadId) : undefined;
+    const customerId = req.body?.customerId ? String(req.body.customerId) : undefined;
+    if (!leadId && !customerId) return reply.code(400).send({ error: 'Choose a lead or a customer' });
+    const c = await d.customerFor(u, { leadId, customerId });
+    if (!c) return reply.code(404).send({ error: 'This lead has no linked customer yet' });
+    const { conv, created } = await support.open({
+      customerId: c.id, guestName: c.name || 'Customer', guestEmail: c.email, guestPhone: c.phone,
+      source: 'staff', linkedLeadId: leadId ?? null, reuse: true,
+    });
+    await chat.addParticipant(conv.id, u.id, u.id);
+    const m = await chat.post(conv.id, u.id, message, 'text', null, { authorKind: 'staff', visibility: 'customer' });
+    await chat.markRead(conv.id, u.id, m.id);
+    d.liveData({ type: 'chat', leadId: null, conversationId: conv.id, sub: created ? 'opened' : 'message', kind: 'CUSTOMER_SUPPORT', customerId: c.id, messageId: m.id, preview: message.slice(0, 140), userId: u.id, visibility: 'customer' });
+    await d.onStaffMessage?.({ id: conv.id, customerId: c.id }, message).catch(() => undefined);
+    return { data: { conversationId: conv.id, messageId: m.id, created, customerName: c.name } };
+  });
 
   // ---- Own availability for the customer support desk (Available / Away). Only inbox members count towards "Online". ----
   const presenceOf = async (u: User) => {

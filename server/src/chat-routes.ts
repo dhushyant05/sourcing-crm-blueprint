@@ -385,7 +385,9 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
     if (!lead) throw Object.assign(new Error('Not found'), { status: 404 });
     const asg = await assign.get(leadId);
     const conv = await chat.ensureForLead(u, { id: leadId, leadRef: lead.leadRef as any, productInterest: lead.productInterest as any, assignedOffice: lead.assignedOffice as any }, asg);
-    live(leadId, conv.id, 'opened');
+    // Only announce a chat that was really just created. Opening an existing one is a read, and announcing it made every
+    // open lead page reload, re-open and announce again, forever.
+    if (conv.created) live(leadId, conv.id, 'opened');
     const full = await chat.get(conv.id);
     return { data: { created: conv.created, ...(await presentConversation(u, full!)) } };
   });
@@ -576,9 +578,11 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
 
   api.post<{ Params: { id: string } }>('/api/chat/conversations/:id/read', async (req) => {
     const conv = await guard(req.user!, req.params.id);
-    await chat.markRead(conv.id, req.user!.id);
-    if (isInternalConv(conv)) await liveInternal(conv, 'read', { userId: req.user!.id });
-    else live(conv.leadId, conv.id, 'read', { userId: req.user!.id });
+    const changed = await chat.markRead(conv.id, req.user!.id);
+    if (changed) {
+      if (isInternalConv(conv)) await liveInternal(conv, 'read', { userId: req.user!.id });
+      else live(conv.leadId, conv.id, 'read', { userId: req.user!.id });
+    }
     return { data: { ok: true } };
   });
 

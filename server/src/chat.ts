@@ -577,10 +577,15 @@ export class ChatStore {
 
   async markRead(conversationId: string, userId: string, messageId?: string | null) {
     const last = messageId ?? (await this.db.get('SELECT id FROM chat_messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', conversationId))?.id ?? null;
+    // Already read up to this message: nothing changed, so callers must not announce it (a "read" event that makes the
+    // reader reload and mark read again is an endless loop).
+    const cur = await this.db.get('SELECT last_read_message_id FROM chat_participants WHERE conversation_id = ? AND user_id = ?', conversationId, userId);
+    if (!cur || (cur.last_read_message_id ?? null) === last) return false;
     await this.db.run(
       'UPDATE chat_participants SET last_read_at = now(), last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?',
       last, conversationId, userId,
     );
+    return true;
   }
 
   async messages(conversationId: string) {
