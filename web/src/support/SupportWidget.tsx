@@ -192,7 +192,8 @@ export function SupportWidget({ mode }: { mode: Mode }) {
   }, [open, isPortal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!conv) return;
+    // A signed-in customer listens even before opening any conversation: staff can start a chat with them, and the bubble must light up.
+    if (!conv && !isPortal) return;
     const ctl = new AbortController();
     const url = isPortal ? '/api/portal/support/stream' : '/api/support/stream';
     const headers = isPortal ? authHeaders() : {};

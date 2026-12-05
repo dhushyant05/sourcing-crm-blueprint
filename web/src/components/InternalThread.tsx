@@ -11,6 +11,7 @@ export function InternalThread({ conversationId, compact, onOpenLead, onLeft }: 
   conversationId: string; compact?: boolean; onOpenLead?: (id: string) => void; onLeft?: () => void;
 }) {
   const { api, session } = useApp();
+  const sessionRef = useRef(session); sessionRef.current = session;
   const { t } = useTranslation();
   const [data, setData] = useState<LeadChat | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -44,7 +45,10 @@ export function InternalThread({ conversationId, compact, onOpenLead, onLeft }: 
   useEffect(() => {
     const h = (e: Event) => {
       const d = (e as CustomEvent).detail;
-      if (d?.type === 'chat' && d.conversationId === conversationId) void load();
+      if (d?.type === 'chat' && d.conversationId === conversationId) {
+        if (d.sub === 'read' && (!d.userId || d.userId === sessionRef.current?.id)) return; // our own read receipt: reloading would mark read again, forever
+        void load();
+      }
     };
     addEventListener('se:data', h);
     return () => removeEventListener('se:data', h);

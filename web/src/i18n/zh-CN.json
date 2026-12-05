@@ -1753,5 +1753,11 @@
     "noCustom": "无自定义角色",
     "teamInboxes": "团队收件箱",
     "teamHint": "选择每个团队收件箱的成员。个人收件箱仍只显示自己参与的会话。"
+  },
+  "msgCustomer": {
+    "title": "给客户发消息",
+    "blurb": "将发送到 {{name}} 的 Source Easy 聊天（网页和App）。下方的印度⇄中国聊天仅供内部使用。",
+    "placeholder": "给客户写点什么…",
+    "sent": "已发送。{{name}} 会在聊天中看到；回复将显示在 聊天 → 客户支持。"
   }
 }

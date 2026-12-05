@@ -131,6 +131,8 @@ export interface Api {
   conversation?(id: string): Promise<LeadChat>;
   sendConversationMessage?(id: string, body: { content?: string; quoteId?: string; cannedId?: string; files?: File[]; internal?: boolean; mentionIds?: string[] }): Promise<LeadChatMessage>;
   convertSupportLead?(id: string): Promise<{ leadId: string; leadRef: string | null }>;
+  /** Staff start / continue a chat with the customer of a lead (lands in that customer's own chat list). */
+  messageCustomer?(b: { leadId?: string; customerId?: string; message: string }): Promise<{ conversationId: string; created: boolean; customerName: string }>;
   markChatRead?(id: string): Promise<void>;
   notificationPrefs?(): Promise<{ chatEmail: boolean; emailConfigured: boolean }>;
   setNotificationPrefs?(p: { chatEmail: boolean }): Promise<{ chatEmail: boolean; emailConfigured: boolean }>;
@@ -443,6 +445,7 @@ export class ServerApi implements Api {
     return this.req<LeadChatMessage>('POST', `/chat/conversations/${encodeURIComponent(id)}/messages`, { content: body.content, quoteId: body.quoteId, cannedId: body.cannedId, internal: body.internal || undefined });
   }
   convertSupportLead(id: string) { return this.req<{ leadId: string; leadRef: string | null }>('POST', `/chat/conversations/${encodeURIComponent(id)}/convert-lead`, {}); }
+  messageCustomer(b: { leadId?: string; customerId?: string; message: string }) { return this.req<{ conversationId: string; created: boolean; customerName: string }>('POST', '/chat/customer-conversations', b); }
   async markChatRead(id: string) { await this.req('POST', `/chat/conversations/${encodeURIComponent(id)}/read`, {}); }
   notificationPrefs() { return this.req<{ chatEmail: boolean; emailConfigured: boolean }>('GET', '/me/notification-prefs'); }
   setNotificationPrefs(p: { chatEmail: boolean }) { return this.req<{ chatEmail: boolean; emailConfigured: boolean }>('PUT', '/me/notification-prefs', p); }

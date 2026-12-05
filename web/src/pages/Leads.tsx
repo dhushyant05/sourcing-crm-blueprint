@@ -10,6 +10,7 @@ import { DeleteLeadDialog } from '../components/DeleteLead';
 import { BigSla, PriorityBadge, SlaChip, WorkflowPanel } from '../components/Workflow';
 import { LeadQuotes } from '../components/LeadQuotes';
 import { LeadChat } from '../components/LeadChat';
+import { MessageCustomer } from '../components/MessageCustomer';
 import { ManufacturerShareCard } from '../components/ManufacturerShare';
 import { openChatDock } from '../lib/chat-dock';
 import { PIPELINE, type Attachment, type Currency, type Customer, type Lead, type LeadStatus, type Office, type StaffLite } from '../lib/types';
@@ -378,6 +379,7 @@ export function LeadPanel({ lead: initial, onClose }: { lead: Lead | null; onClo
           <RejectionPanel lead={lead} onChange={(l) => setLead({ ...lead, ...l })} />
           <ManufacturerShareCard leadId={lead.id} />
           <LeadQuotes leadId={lead.id} lead={lead} onAttachQuote={(id) => { setChatQuoteId(id); openChatDock({ leadId: lead.id, quoteId: id }); }} onLeadStatus={(st) => { if (st === 'REJECTED') void api.lead(lead.id).then((l) => l && setLead({ ...lead, ...l })); else setLead({ ...lead, status: st as Lead['status'] }); }} />
+          <MessageCustomer leadId={lead.id} />
           <div id="lead-chat"><LeadChat leadId={lead.id} preferredQuoteId={chatQuoteId} onOpenQuote={(id) => { setChatQuoteId(id); document.getElementById(`quote-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); }} /></div>
           <WorkflowPanel lead={lead} onPriority={(on) => setLead({ ...lead, priority: on })} />
         </>

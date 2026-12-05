@@ -9,6 +9,7 @@ import { SiteBadge } from './SiteBadge';
 /** Staff view of a customer-support conversation, including internal notes and convert-to-lead. */
 export function SupportThread({ conversationId, compact, onOpenLead }: { conversationId: string; compact?: boolean; onOpenLead: (id: string) => void }) {
   const { api, session } = useApp();
+  const sessionRef = useRef(session); sessionRef.current = session;
   const { t } = useTranslation();
   const [data, setData] = useState<LeadChat | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -40,7 +41,10 @@ export function SupportThread({ conversationId, compact, onOpenLead }: { convers
   useEffect(() => {
     const h = (e: Event) => {
       const d = (e as CustomEvent).detail;
-      if (d?.type === 'chat' && d.conversationId === conversationId) void load();
+      if (d?.type === 'chat' && d.conversationId === conversationId) {
+        if (d.sub === 'read' && (!d.userId || d.userId === sessionRef.current?.id)) return; // our own read receipt: reloading would mark read again, forever
+        void load();
+      }
     };
     addEventListener('se:data', h);
     return () => removeEventListener('se:data', h);

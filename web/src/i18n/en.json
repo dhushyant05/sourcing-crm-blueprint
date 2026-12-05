@@ -1753,5 +1753,11 @@
     "noCustom": "No custom role",
     "teamInboxes": "Team inboxes",
     "teamHint": "Choose who belongs to each team inbox. A person’s own inbox still only shows chats they take part in."
+  },
+  "msgCustomer": {
+    "title": "Message the customer",
+    "blurb": "Goes to {{name}} in their Source Easy chat (portal and app). The India ⇄ China chat below stays internal.",
+    "placeholder": "Write to the customer…",
+    "sent": "Sent. {{name}} will see it in their chat; replies appear in Chat → Customer support."
   }
 }

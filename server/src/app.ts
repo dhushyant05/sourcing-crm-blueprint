@@ -1002,6 +1002,7 @@ export async function buildApp(o: AppOptions) {
     api.addHook('onResponse', async (req, reply) => {
       if (req.method === 'GET' || reply.statusCode >= 400) return;
       const path = req.url.split('?')[0]; let m: RegExpMatchArray | null; let type = '', id: string | null = null, leadId: string | null = null;
+      if (/^\/api\/leads\/[^/]+\/chat(\/|$)/.test(path)) return; // staff chat is announced by the chat routes themselves; it does not change the lead (announcing it too fed the chat reload loop)
       if ((m = path.match(/^\/api\/(?:records\/leads|leads)\/([^/]+)(\/quotes)?/))) { type = m[2] ? 'quote' : 'lead'; id = m[1]; leadId = m[1]; }
       else if (path === '/api/records/leads') { type = 'lead'; }
       else if ((m = path.match(/^\/api\/quotes\/([^/]+)(\/order)?/))) { type = m[2] ? 'order' : 'quote'; id = m[1]; leadId = (await quotes.get(m[1]))?.leadId ?? null; }
@@ -1112,6 +1113,17 @@ export async function buildApp(o: AppOptions) {
       leadRefOf: async (id: string) => ((await leadDb.get(id))?.leadRef as string | undefined) ?? null,
       onLive: onLiveData,
       supportStaffIds,
+      customerFor: async (u: User, ref: { leadId?: string; customerId?: string }) => {
+        if (ref.leadId && !(await canReadLead(u, ref.leadId))) return null;
+        const cid = ref.leadId ? await customers.customerOf(ref.leadId) : ref.customerId;
+        const c = cid ? await customers.get(cid) : null;
+        return c ? { id: c.id, name: String(c.name ?? ''), email: (c.email as string | null) ?? null, phone: (c.phone as string | null) ?? null } : null;
+      },
+      onStaffMessage: async (conv: { id: string; customerId: string }, preview: string) => {
+        const text = String(preview ?? '').replace(/\s+/g, ' ').trim();
+        await notifyCustomer(conv.customerId, 'SUPPORT_REPLY', { reference: 'Support', label: text.length > 56 ? `${text.slice(0, 55)}…` : text || 'Message' },
+          `chat:${conv.id}:${Math.floor(Date.now() / 900_000)}`, { kind: 'support', id: conv.id });
+      },
     };
     registerStaffSupport(api, supportDeps);
     registerPublicSupport(app, supportDeps);
@@ -2730,6 +2742,7 @@ export async function buildApp(o: AppOptions) {
       const send = (e: string, d: unknown) => res.write(`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`);
       res.write('retry: 3000\n\n'); send('hello', {});
       const off = onLiveData((d) => { void (async () => {
+        if (d.type === 'chat') return; // staff chat events carry a lead id; they are not request changes (customer chat has its own stream)
         const lid = d.leadId ? String(d.leadId) : null;
         if (lid && (await isOwnLead(c, lid))) send('change', { type: 'request', id: lid });
         const sid = d.shippingRequestId ? String(d.shippingRequestId) : null;
