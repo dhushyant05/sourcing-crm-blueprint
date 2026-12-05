@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.sourceeasy.alertnotify.AlertNotifyPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -94,17 +95,14 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "takeTarget" -> { result.success(pendingTarget); pendingTarget = null }
+                "enabled" -> result.success(AlertNotifyPlugin.canPost(this))
+                "openAppSettings" -> {
+                    try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); result.success(true) }
+                    catch (e: Exception) { result.success(false) }
+                }
                 "show" -> try {
-                    ensureChannel()
-                    val nid = (System.currentTimeMillis() % 100000).toInt()
-                    val launch = packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    call.argument<String>("target")?.let { if (it.length <= 120) launch.putExtra("se_target", it) }
-                    val open = PendingIntent.getActivity(this, nid, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                    val n = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_notify).setColor(0xFF0E7490.toInt())
-                        .setContentTitle(call.argument<String>("title")).setContentText(call.argument<String>("body"))
-                        .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(open).build()
-                    if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-                        NotificationManagerCompat.from(this).notify(nid, n)
+                    // Same notification the background worker posts (one implementation, in the se_alert_notify plugin).
+                    AlertNotifyPlugin.show(this, call.argument<String>("title") ?: "Source Easy", call.argument<String>("body") ?: "", call.argument<String>("target"))
                     result.success(null)
                 } catch (e: Exception) { result.error("notify_failed", e.message, null) }
                 else -> result.notImplemented()

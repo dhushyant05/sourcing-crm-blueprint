@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'draggable_bubble.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
@@ -12,27 +11,18 @@ import 'screens/auth.dart';
 import 'screens/home.dart';
 import 'screens/marketplace.dart';
 import 'screens/support_chat.dart';
+import 'background_alerts.dart';
 import 'push.dart';
+import 'secure_store.dart';
 import 'session.dart';
 import 'updater.dart';
 import 'widgets.dart';
 
-/// Android Keystore-backed storage, private to this app's package (in.sourceeasy.customer).
-class SecureKeyValue implements KeyValue {
-  const SecureKeyValue([this._s = const FlutterSecureStorage()]);
-  final FlutterSecureStorage _s;
-  @override
-  Future<String?> read(String key) => _s.read(key: key);
-  @override
-  Future<void> write(String key, String value) => _s.write(key: key, value: value);
-  @override
-  Future<void> delete(String key) => _s.delete(key: key);
-}
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // Release builds only accept https; a debug build may point PORTAL_URL at a local http server for QA.
-  final session = Session(PortalApi(allowInsecure: !kReleaseMode), const SecureKeyValue(), clearFiles: clearDownloads, push: PushService(FirebasePushBackend()))..restore();
+  final session = Session(PortalApi(allowInsecure: !kReleaseMode), const SecureKeyValue(), clearFiles: clearDownloads, push: PushService(FirebasePushBackend()),
+      background: Platform.isAndroid ? BackgroundAlerts(WorkmanagerScheduler(), const SecureKeyValue()) : null)..restore();
   runApp(CustomerApp(session: session, updater: Platform.isAndroid ? Updater() : null));
 }
 

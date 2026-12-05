@@ -121,6 +121,28 @@ export class Notifier {
     return { unread: await this.unread(customerUserId), data: rows.map((r: any) => ({ id: r.id, template: r.template, title: r.title, body: r.body, reference: r.reference,
       target: { kind: r.target_kind ?? 'home', id: r.target_id ?? null }, link: targetHash({ kind: r.target_kind ?? 'home', id: r.target_id }), createdAt: r.created_at, read: !!r.read_at })) };
   }
+  /**
+   * Lightweight check for the customer app's periodic background job. Scoped by the authenticated customer login only.
+   * `cursor` is the newest alert time (server clock) the phone has been told about; `push` is the customer's own
+   * "App notifications" choice, so the phone only rings when it is on. Unread alerts newer than `since` are returned
+   * (newest first, at most `limit`), with the same customer-visible fields as the inbox: never supplier identity.
+   * Without a valid `since` nothing is returned, only the starting cursor (so a fresh sign-in never rings the backlog).
+   */
+  async poll(customerUserId: string, since?: string | null, limit = 10) {
+    const [prefs, unread, latest] = await Promise.all([
+      this.prefs(customerUserId), this.unread(customerUserId),
+      this.db.get('SELECT max(created_at) AS t FROM customer_notifications WHERE customer_user_id = ?', customerUserId),
+    ]);
+    const now = new Date().toISOString();
+    const t = latest?.t ? new Date(latest.t as any).toISOString() : null;
+    const s = since && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(since) && !Number.isNaN(Date.parse(since)) ? since : null;
+    const rows = s && prefs.push
+      ? await this.db.all("SELECT * FROM customer_notifications WHERE customer_user_id = ? AND read_at IS NULL AND date_trunc('milliseconds', created_at) > ?::timestamptz ORDER BY created_at DESC, id LIMIT ?", customerUserId, s, Math.min(Math.max(limit, 1), 20))
+      : [];
+    return { push: prefs.push, unread, cursor: t ?? now, serverTime: now,
+      data: rows.map((r: any) => ({ id: r.id, template: r.template, title: r.title, body: r.body, reference: r.reference,
+        target: { kind: r.target_kind ?? 'home', id: r.target_id ?? null }, createdAt: new Date(r.created_at).toISOString() })) };
+  }
   async unread(customerUserId: string) { return Number((await this.db.get('SELECT count(*)::int AS c FROM customer_notifications WHERE customer_user_id = ? AND read_at IS NULL', customerUserId))?.c ?? 0); }
   async markRead(customerUserId: string, id?: string) {
     if (id) return (await this.db.run('UPDATE customer_notifications SET read_at = now() WHERE customer_user_id = ? AND id = ? AND read_at IS NULL', customerUserId, id)) > 0;

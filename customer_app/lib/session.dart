@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'background_alerts.dart';
 import 'greetings.dart';
 import 'push.dart';
 
 /// Signed-in state. The only credential kept on the phone is the customer portal token, in encrypted storage under
 /// this app's own package (never shared with the staff app). Signing out clears it and every cached customer data at once.
 class Session extends ChangeNotifier {
-  Session(this.api, this.store, {this.clearFiles, this.push}) {
+  Session(this.api, this.store, {this.clearFiles, this.push, this.background}) {
     api.onAuthError = () => unawaited(signOut(reason: 'Your session ended. Please sign in again.'));
     api.cookieStore = store;
   }
@@ -19,6 +20,8 @@ class Session extends ChangeNotifier {
   final Future<void> Function()? clearFiles;
   /// Optional customer push (FCM). Null or not configured → the app runs without it.
   final PushService? push;
+  /// Optional background alert job (WorkManager): started while signed in, cancelled on sign-out.
+  final BackgroundAlerts? background;
   static const tokenKey = 'portal.token';
   Json? me;
   bool restoring = true;
@@ -33,12 +36,13 @@ class Session extends ChangeNotifier {
         api.token = t;
         me = await api.me();
         unawaited(_renew()); // keep the long-lived app session fresh; no re-login while it is valid
+        _armBackground();
       }
     } on PortalError catch (e) {
       if (e.status == 401 || e.status == 403) await _clear();
     } catch (_) {
       // offline: keep the token; screens show their own errors and retry
-      if (api.token != null) me ??= {'name': '', 'mustChangePassword': false};
+      if (api.token != null) { me ??= {'name': '', 'mustChangePassword': false}; _armBackground(); }
     } finally {
       restoring = false;
       notifyListeners();
@@ -55,12 +59,17 @@ class Session extends ChangeNotifier {
     me = {...?(j['customer'] as Json?)};
     try { me = await api.me(); } catch (_) {}
     notice = null;
+    _armBackground();
     notifyListeners();
   }
+
+  /// (Re)starts the periodic alert check for a signed-in customer who is past the forced password change.
+  void _armBackground() { if (api.token != null && !mustChangePassword) unawaited(background?.start() ?? Future<void>.value()); }
 
   Future<void> changePassword(String current, String next) async {
     me = await api.changePassword(current, next);
     await store.write(tokenKey, api.token!); // the server issues a new token after a password change
+    _armBackground();
     notifyListeners();
   }
 
@@ -68,8 +77,9 @@ class Session extends ChangeNotifier {
     api.token = null;
     me = null;
     await store.delete(tokenKey);
+    try { await background?.stop(); } catch (_) {}
     await GreetingCache(store).clear();
-    for (final k in ['notif_alerted_v1', 'chat_bubble_pos_v1']) { try { await store.delete(k); } catch (_) {} }
+    for (final k in [alertedKey, 'chat_bubble_pos_v1', bgFcmKey]) { try { await store.delete(k); } catch (_) {} }
     try { await clearFiles?.call(); } catch (_) {}
   }
 

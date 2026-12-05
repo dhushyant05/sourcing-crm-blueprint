@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../background_alerts.dart';
 import '../push.dart';
 import '../widgets.dart';
 
-/// Notification preferences. App notifications work only in a build that includes the customer Firebase config;
-/// otherwise the screen says so honestly.
+/// Notification preferences. Phone alerts work without Firebase: the app checks for new alerts about every 15 minutes in
+/// the background (and straight away when it is open); where Firebase push is configured it is used as well.
 class AlertsScreen extends StatefulWidget {
   const AlertsScreen({super.key, required this.api, this.push});
   final PortalApi api;
@@ -17,8 +18,9 @@ class AlertsScreen extends StatefulWidget {
 class _AlertsScreenState extends State<AlertsScreen> {
   Json? _p;
   String? _err;
+  bool _phoneAllows = true;
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() { super.initState(); _load(); NotificationPermission.enabled().then((v) { if (mounted) setState(() => _phoneAllows = v); }); }
   Future<void> _load() async {
     try { final p = await widget.api.notificationPrefs(); if (mounted) setState(() { _p = p; _err = null; }); }
     catch (e) { if (mounted) setState(() => _err = e is PortalError ? e.message : 'Could not reach Source Easy.'); }
@@ -42,7 +44,22 @@ class _AlertsScreenState extends State<AlertsScreen> {
           subtitle: Text(p['emailAvailable'] == true ? 'Sent to the email on your account.' : 'Email updates are not switched on yet. Your choice is saved for when they are.')),
       SwitchListTile(key: const Key('pref-push'), value: p['push'] == true, onChanged: (v) => _set(push: v), title: const Text('App notifications'),
           subtitle: ListenableBuilder(listenable: widget.push ?? ValueNotifier(0), builder: (_, _) => Text(
-              widget.push?.label ?? 'App notifications are not switched on yet for this app. Your choice is saved; open the app to see the latest updates.', key: const Key('push-status')))),
+              widget.push?.status == PushStatus.registered || widget.push?.status == PushStatus.permissionDenied ? widget.push!.label
+                  : 'Alerts appear on this phone within about 15 minutes, even when the app is closed (straight away while it is open).', key: const Key('push-status')))),
+      if (!_phoneAllows) Card(key: const Key('notif-blocked'), color: Theme.of(context).colorScheme.errorContainer, child: ListTile(
+        leading: const Icon(Icons.notifications_off_outlined),
+        title: const Text('Notifications are blocked for this app'),
+        subtitle: const Text('Allow them in your phone settings to get alerts.'),
+        trailing: TextButton(onPressed: NotificationPermission.openSettings, child: const Text('Open settings')),
+      )),
+      const SizedBox(height: 8),
+      Card(key: const Key('bg-tip'), elevation: 0, child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.battery_saver_outlined, size: 20), const SizedBox(width: 8), Text('Not getting alerts?', style: Theme.of(context).textTheme.titleSmall)]),
+        const SizedBox(height: 6),
+        const Text('Some phones (Xiaomi, Vivo, Oppo, Realme, Samsung battery saver) pause apps in the background to save battery. '
+            'Open the app settings and allow background activity or Autostart for Source Easy, and set battery to "No restrictions".'),
+        Align(alignment: Alignment.centerLeft, child: TextButton(key: const Key('bg-tip-settings'), onPressed: NotificationPermission.openSettings, child: const Text('Open app settings'))),
+      ]))),
     ]);
   }
 }

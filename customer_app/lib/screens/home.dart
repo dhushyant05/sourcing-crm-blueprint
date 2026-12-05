@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../background_alerts.dart';
 import '../draggable_bubble.dart';
 import '../greetings.dart';
 import '../notifications.dart';
@@ -59,8 +60,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       push.onOpen = _openReference;
       push.onTarget = openTarget;
       _pushSub = push.foreground.listen((_) { _refresh(); _notif.refresh(); });
-      unawaited(push.start(api));
+      unawaited(push.start(api).then((st) async {
+        // Firebase push (when configured) already draws the alerts: tell the background job not to ring them a second time.
+        try { if (st == PushStatus.registered) { await widget.session.store.write(bgFcmKey, '1'); } else { await widget.session.store.delete(bgFcmKey); } } catch (_) {}
+      }));
     }
+    if (widget.live) unawaited(_askNotifications());
+  }
+
+  /// Android 13+: one friendly explanation first, then the system permission dialog (never nags again).
+  Future<void> _askNotifications() async {
+    final perm = NotificationPermission(widget.session.store);
+    if (await NotificationPermission.enabled() || await perm.alreadyAsked()) return;
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      key: const Key('notif-permission-dialog'),
+      title: const Text('Get alerts on your phone?'),
+      content: const Text('Allow notifications and we will tell you as soon as a quote is ready, an order is confirmed or a shipment moves, even when the app is closed.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Not now')),
+        FilledButton(key: const Key('notif-permission-allow'), onPressed: () => Navigator.pop(c, true), child: const Text('Allow')),
+      ],
+    ));
+    await perm.markAsked();
+    if (ok == true) await NotificationPermission.request();
   }
 
   StreamSubscription<Object?>? _pushSub;
