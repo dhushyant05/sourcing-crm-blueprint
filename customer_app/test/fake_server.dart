@@ -79,13 +79,14 @@ class FakeServer {
     if (p == '/api/portal/premium/requests' && req.method == 'POST') {
       final r = premiumFree
         ? {'id': 'PR1', 'reference': 'PS-2026-0001', 'product': 'Steel bottle', 'category': null, 'urgency': 'STANDARD', 'status': 'IN_REVIEW', 'statusLabel': 'In review', 'billingMode': 'free',
+            'promo': 'Payments opening soon — this request is free for now',
             'price': premiumPriceFree, 'topup': null, 'createdAt': '2026-11-29T05:30:00Z', 'paid': true, 'canPay': false, 'canPayTopup': false, 'canCancel': true, 'result': null, 'sharedAt': null, 'timeline': []}
         : {'id': 'PR1', 'reference': 'PS-2026-0001', 'product': 'Steel bottle', 'category': null, 'urgency': 'STANDARD', 'status': 'AWAITING_PAYMENT', 'statusLabel': 'Awaiting payment', 'billingMode': 'paid',
         'price': premiumPrice, 'topup': null, 'createdAt': '2026-11-29T05:30:00Z', 'paid': false, 'canPay': true, 'canPayTopup': false, 'canCancel': true, 'result': null, 'sharedAt': null, 'timeline': []};
       premium.add(r); return _j({'data': r}, 201);
     }
     final pp = RegExp(r'^/api/portal/premium/requests/(\w+)/pay$').firstMatch(p);
-    if (pp != null) { premiumPays.add(pp.group(1)!); return _j({'data': {'orderId': 'PS-2026-0001-P1-abc123', 'paymentSessionId': 'session_test_123456', 'mode': 'sandbox', 'total': 590}}); }
+    if (pp != null) { premiumPays.add(pp.group(1)!); return _j({'data': {'orderId': 'PS-2026-0001-P1-abc123', 'paymentSessionId': 'session_test_123456', 'mode': 'test', 'total': 999, 'gateway': 'razorpay', 'keyId': 'rzp_test_xxxxxxxx', 'amount': 99900}}); }
     if (p.startsWith('/api/portal/premium/payments/') && p.endsWith('/verify')) {
       final r = premium.first;
       if (premiumPaid) { r..['status'] = 'PAID'..['statusLabel'] = 'Paid'..['paid'] = true..['canPay'] = false..['canCancel'] = false; }
@@ -137,14 +138,15 @@ Map<String, dynamic> freightShip() => {
         'note': null, 'status': 'SENT', 'createdAt': '2026-11-03T05:30:00Z', 'decidedAt': null, 'canDecide': true}],
     };
 
-const premiumInfo = {'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'promo': null, 'paymentMode': 'sandbox', 'pitch': null, 'registration': false, 'banners': [],
-  'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}, 'services': {'FIND_SUPPLIER': {'key': 'FIND_SUPPLIER', 'title': 'Find a supplier', 'slug': 'find-supplier', 'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'requestedBillingMode': 'paid', 'promo': null, 'paymentMode': 'sandbox', 'pitch': null, 'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}}, 'SOURCE_PRODUCT': {'key': 'SOURCE_PRODUCT', 'title': 'Source a product', 'slug': 'source-a-product', 'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'requestedBillingMode': 'paid', 'promo': null, 'paymentMode': 'sandbox', 'pitch': null, 'fee': {'currency': 'INR', 'from': 500, 'sourcingFee': 1500, 'expressSurcharge': 0, 'gstPct': 18, 'categories': []}}}};
-const premiumInfoFree = {'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'promo': 'Premium · Free for a limited time', 'paymentMode': null, 'pitch': null, 'registration': false, 'banners': [], 'fee': null,
+const premiumFee999 = {'currency': 'INR', 'from': 999, 'sourcingFee': 0, 'expressSurcharge': 0, 'gstPct': 0, 'total': 999, 'categories': []};
+const premiumInfo = {'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'promo': null, 'paymentMode': 'test', 'pitch': null, 'registration': false, 'banners': [], 'gateway': 'razorpay', 'paymentsOpeningSoon': false,
+  'fee': premiumFee999, 'services': {'FIND_SUPPLIER': {'key': 'FIND_SUPPLIER', 'title': 'Find a supplier', 'slug': 'find-supplier', 'enabled': false, 'comingSoon': false, 'retired': true, 'billingMode': 'free', 'requestedBillingMode': 'free', 'promo': null, 'paymentMode': null, 'pitch': null, 'fee': null}, 'SOURCE_PRODUCT': {'key': 'SOURCE_PRODUCT', 'title': 'Source a product', 'slug': 'source-a-product', 'enabled': true, 'comingSoon': false, 'billingMode': 'paid', 'requestedBillingMode': 'paid', 'promo': null, 'paymentMode': 'test', 'pitch': null, 'fee': premiumFee999, 'gateway': 'razorpay'}}};
+const premiumInfoFree = {'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'promo': 'Payments opening soon — this request is free for now', 'paymentMode': null, 'pitch': null, 'registration': false, 'banners': [], 'fee': premiumFee999, 'gateway': 'razorpay', 'paymentsOpeningSoon': true,
   'services': {
-    'FIND_SUPPLIER': {'key': 'FIND_SUPPLIER', 'title': 'Find a supplier', 'slug': 'find-supplier', 'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'requestedBillingMode': 'free', 'promo': 'Premium · Free for a limited time', 'paymentMode': null, 'pitch': null, 'fee': null},
-    'SOURCE_PRODUCT': {'key': 'SOURCE_PRODUCT', 'title': 'Source a product', 'slug': 'source-a-product', 'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'requestedBillingMode': 'free', 'promo': 'Premium · Free for a limited time', 'paymentMode': null, 'pitch': null, 'fee': null},
+    'FIND_SUPPLIER': {'key': 'FIND_SUPPLIER', 'title': 'Find a supplier', 'slug': 'find-supplier', 'enabled': false, 'comingSoon': false, 'retired': true, 'billingMode': 'free', 'requestedBillingMode': 'free', 'promo': null, 'paymentMode': null, 'pitch': null, 'fee': null},
+    'SOURCE_PRODUCT': {'key': 'SOURCE_PRODUCT', 'title': 'Source a product', 'slug': 'source-a-product', 'enabled': true, 'comingSoon': false, 'billingMode': 'free', 'requestedBillingMode': 'paid', 'promo': 'Payments opening soon — this request is free for now', 'paymentMode': null, 'pitch': null, 'fee': premiumFee999, 'paymentsOpeningSoon': true},
   }};
-const premiumPrice = {'versionId': 1, 'currency': 'INR', 'libraryFee': 500, 'sourcingFee': 1500, 'express': 0, 'amount': 500, 'gstPct': 18, 'gst': 90, 'total': 590, 'category': null, 'urgency': 'STANDARD',
-  'topUpIfNewSourcing': {'amount': 1000, 'gst': 180, 'total': 1180}};
+const premiumPrice = {'versionId': 1, 'currency': 'INR', 'libraryFee': 999, 'sourcingFee': 0, 'express': 0, 'amount': 999, 'gstPct': 0, 'gst': 0, 'total': 999, 'category': null, 'urgency': 'STANDARD',
+  'topUpIfNewSourcing': {'amount': 0, 'gst': 0, 'total': 0}};
 const premiumPriceFree = {'versionId': 0, 'currency': 'INR', 'libraryFee': 0, 'sourcingFee': 0, 'express': 0, 'amount': 0, 'gstPct': 0, 'gst': 0, 'total': 0, 'category': null, 'urgency': 'STANDARD',
   'topUpIfNewSourcing': {'amount': 0, 'gst': 0, 'total': 0}};

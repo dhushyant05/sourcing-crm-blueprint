@@ -27,7 +27,6 @@ export function Landing() {
           </a>
           <nav className="ml-8 hidden gap-6 text-sm text-white/70 lg:flex">
             {(['how', 'services', 'categories', 'contact'] as const).map((k) => <a key={k} href={`#${k}`} className="transition hover:text-white">{l(`nav.${k}`)}</a>)}
-            <a href="/find-supplier" data-testid="landing-find-supplier" className="font-semibold text-warm-300 transition hover:text-white">{l('nav.findSupplier')}</a>
             <a href="/source-a-product" data-testid="landing-source-product" className="font-semibold text-warm-300 transition hover:text-white">Source a product</a>
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">

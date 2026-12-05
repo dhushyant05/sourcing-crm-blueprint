@@ -5,12 +5,14 @@
  * only after they mark them shared. Source a product: staff start a normal sourcing request (quote/order pipeline);
  * supplier identity is never shared on the premium request itself.
  *
- * Each service has its own Free/Paid switch, fee versions and promo text. In Free mode the request goes straight to
- * staff with no Cashfree keys, no payment step and no top-up. Paid mode keeps the Cashfree flow: the fee comes ONLY
- * from that service's current admin fee version, is snapshotted on the request, and the Cashfree order is created
- * server-side. A request becomes PAID only after Cashfree reports the order PAID with the same amount. If Paid is
- * selected without Cashfree keys (or without an enabled fee), customers stay on Free so the form never breaks; the
- * admin sees a warning. Existing requests keep the billing mode and service type they were created under.
+ * Find a supplier is retired for new customer requests (existing records stay visible to staff). Source a product is
+ * the customer-facing service. Each service still has its own Free/Paid switch and fee. In Free mode the request goes
+ * straight to staff with no payment step. Paid mode uses the active gateway (Razorpay by default; Cashfree code is
+ * kept): the fee comes ONLY from the current admin fee version, is snapshotted on the request, and the order is created
+ * server-side. A request becomes PAID only after the gateway confirms the order as paid with the same amount (Razorpay
+ * payment signatures and webhooks are also verified). If Paid is selected without gateway keys (or without an enabled
+ * fee), customers stay on Free so the form never breaks; the admin sees a warning. Existing requests keep the billing
+ * mode and service type they were created under.
  *
  * Privacy: China staff never see the customer's identity or contact (masked request). India staff never see supplier
  * identity; only the Marketplace Team, China staff and the super admin do. The customer sees supplier details only
@@ -26,6 +28,8 @@ import type { PermStore } from './permissions.js';
 import type { Attachment, Staged, UploadStore } from './uploads.js';
 import type { CustomerUser } from './portal.js';
 import { Cashfree, verifyCashfreeSignature } from './cashfree.js';
+import { Razorpay, verifyRazorpayPaymentSignature, verifyRazorpayWebhookSignature, razorpayOrderIdFromWebhook } from './razorpay.js';
+import type { GatewayProvider } from './payment-settings.js';
 
 export class PsError extends Error { constructor(msg: string, public status = 400, public appCode?: string) { super(msg); } }
 const bad = (m: string, s = 400, c?: string): never => { throw new PsError(m, s, c); };
@@ -59,10 +63,11 @@ export function topUpFor(p: PriceSnapshot) { const amount = r2(Math.max(0, p.sou
 export const BILLING_MODES = ['free', 'paid'] as const;
 export type BillingMode = (typeof BILLING_MODES)[number];
 export interface BillingState { requested: BillingMode; effective: BillingMode; warning: string | null }
-/** Effective customer mode: Paid only when it was selected AND Cashfree keys and an enabled fee are in place; otherwise Free. */
-export function billingState(requested: BillingMode, opts: { cashfreeEnabled: boolean; feeEnabled: boolean }): BillingState {
+/** Effective customer mode: Paid only when it was selected AND the active gateway keys and an enabled fee are in place; otherwise Free. */
+export function billingState(requested: BillingMode, opts: { gatewayEnabled: boolean; feeEnabled: boolean; gatewayName?: string }): BillingState {
+  const gw = opts.gatewayName ?? 'Razorpay';
   if (requested !== 'paid') return { requested: 'free', effective: 'free', warning: null };
-  if (!opts.cashfreeEnabled) return { requested: 'paid', effective: 'free', warning: 'Paid mode needs Cashfree keys. Customers stay on Free until the keys are saved.' };
+  if (!opts.gatewayEnabled) return { requested: 'paid', effective: 'free', warning: `Paid mode needs ${gw} keys. Customers stay on Free until the keys are saved and tested.` };
   if (!opts.feeEnabled) return { requested: 'paid', effective: 'free', warning: 'Paid mode needs a fee above ₹0 with the service switched on. Customers stay on Free until then.' };
   return { requested: 'paid', effective: 'paid', warning: null };
 }
@@ -70,18 +75,20 @@ export const SERVICE_TYPES = ['FIND_SUPPLIER', 'SOURCE_PRODUCT'] as const;
 export type ServiceType = (typeof SERVICE_TYPES)[number];
 export const SERVICE_META: Record<ServiceType, { title: string; slug: string; pitch: string }> = {
   FIND_SUPPLIER: { title: 'Find a supplier', slug: 'find-supplier', pitch: 'Tell us what you want to buy. If we already have a trusted supplier in our library we share them right away; if not, our team in China sources one for you.' },
-  SOURCE_PRODUCT: { title: 'Source a product', slug: 'source-a-product', pitch: 'Tell us the product, specifications, quantity, target price and a reference link or photos. We source and procure it for you, then send a Source Easy quote through the usual order flow.' },
+  SOURCE_PRODUCT: { title: 'Source a product', slug: 'source-a-product', pitch: 'Source a product — ₹999 per request. Tell us the product, specifications, quantity, target price and a reference. We source and procure it, then send a Source Easy quote through the usual order flow. Supplier identity stays with our team.' },
 };
-export function parseService(v: unknown, fallback: ServiceType | null = 'FIND_SUPPLIER'): ServiceType {
+export function parseService(v: unknown, fallback: ServiceType | null = 'SOURCE_PRODUCT'): ServiceType {
   const s = String(v ?? '');
   if ((SERVICE_TYPES as readonly string[]).includes(s)) return s as ServiceType;
   if (fallback) return fallback;
   return bad('Choose Find a supplier or Source a product', 400, 'serviceType');
 }
 export const FREE_PROMO = 'Premium · Free for a limited time';
+export const PAYMENTS_OPENING_SOON = 'Payments opening soon — this request is free for now';
 export function promoOf(billing: BillingState, custom?: string | null) {
-  if (billing.effective !== 'free') return null;
+  if (billing.effective === 'paid') return null;
   const t = clip(custom, 160);
+  if (billing.requested === 'paid') return t || PAYMENTS_OPENING_SOON;
   return t || FREE_PROMO;
 }
 export function freePrice(category: string | null | undefined, urgency: Urgency, versionId = 0): PriceSnapshot {
@@ -144,7 +151,7 @@ function cleanResult(b: Record<string, unknown>): Omit<SupplierResult, 'source' 
 
 // ---------------------------------------------------------------- deps
 export interface PremiumDeps {
-  db: Db; uploads: UploadStore; perms: PermStore; secret: string; cashfree: Cashfree;
+  db: Db; uploads: UploadStore; perms: PermStore; secret: string; cashfree: Cashfree; razorpay: Razorpay; activeGateway: () => GatewayProvider; gatewayEnabled: () => boolean;
   readMultipart: (req: FastifyRequest, maxFiles: number) => Promise<{ fields: Record<string, string>; files: Staged[]; err: { status: number; error: string; code: string } | null }>;
   mediaSync?: (key: string, list: Attachment[]) => Promise<void>;
   /** Customer email/app notification (allowlisted template variables only). */
@@ -174,9 +181,9 @@ export class PremiumStore {
     const r = await this.db.get<{ billing_mode: string }>('SELECT billing_mode FROM premium_service_settings WHERE service_type = ?', service);
     return r?.billing_mode === 'paid' ? 'paid' : 'free';
   }
-  async billingOf(deps: Pick<PremiumDeps, 'cashfree'>, service: ServiceType = 'FIND_SUPPLIER'): Promise<BillingState> {
+  async billingOf(deps: Pick<PremiumDeps, 'cashfree' | 'razorpay' | 'activeGateway' | 'gatewayEnabled'>, service: ServiceType = 'FIND_SUPPLIER'): Promise<BillingState> {
     const fee = await this.fee(service);
-    return billingState(await this.requestedBilling(service), { cashfreeEnabled: deps.cashfree.enabled, feeEnabled: !!fee?.enabled });
+    return billingState(await this.requestedBilling(service), { gatewayEnabled: deps.gatewayEnabled(), feeEnabled: !!fee?.enabled, gatewayName: deps.activeGateway() === 'cashfree' ? 'Cashfree' : 'Razorpay' });
   }
   async saveBilling(mode: BillingMode, by: string, service: ServiceType = 'FIND_SUPPLIER', promoText?: string | null) {
     const promo = promoText === undefined ? undefined : (clip(promoText, 160) || null);
@@ -192,17 +199,22 @@ export class PremiumStore {
   async billingMeta(service: ServiceType = 'FIND_SUPPLIER') {
     return this.db.get<{ billing_mode: BillingMode; promo_text: string | null; updated_by: string | null; updated_at: string }>('SELECT billing_mode, promo_text, updated_by, updated_at FROM premium_service_settings WHERE service_type = ?', service);
   }
-  async servicePublic(deps: Pick<PremiumDeps, 'cashfree'>, service: ServiceType) {
+  async servicePublic(deps: Pick<PremiumDeps, 'cashfree' | 'razorpay' | 'activeGateway' | 'gatewayEnabled'>, service: ServiceType) {
     const v = await this.fee(service);
     const billing = await this.billingOf(deps, service);
     const meta = await this.billingMeta(service);
     const paid = billing.effective === 'paid';
+    const retired = service === 'FIND_SUPPLIER';
+    const showFee = !!v?.enabled && (paid || billing.requested === 'paid');
+    const gw = deps.activeGateway();
+    const paymentMode = paid ? (gw === 'razorpay' ? (deps.razorpay.cfg.env === 'live' ? 'production' : 'sandbox') : deps.cashfree.cfg.env) : null;
     return {
       key: service, title: SERVICE_META[service].title, slug: SERVICE_META[service].slug,
-      enabled: true, comingSoon: false, billingMode: billing.effective, requestedBillingMode: billing.requested,
-      promo: promoOf(billing, meta?.promo_text ?? null),
-      paymentMode: paid ? deps.cashfree.cfg.env : null,
-      fee: v && paid ? { currency: 'INR' as const, from: v.libraryFee, sourcingFee: v.sourcingFee, expressSurcharge: v.expressSurcharge, gstPct: v.gstPct, categories: v.categoryRules.map((r) => r.category) } : null,
+      enabled: !retired, retired, comingSoon: false, billingMode: billing.effective, requestedBillingMode: billing.requested,
+      promo: retired ? null : promoOf(billing, meta?.promo_text ?? null),
+      paymentMode, gateway: paid ? gw : null,
+      paymentsOpeningSoon: !retired && billing.requested === 'paid' && billing.effective === 'free',
+      fee: showFee && v ? { currency: 'INR' as const, from: v.libraryFee, sourcingFee: v.sourcingFee, expressSurcharge: v.expressSurcharge, gstPct: v.gstPct, total: priceFor(v, null, 'STANDARD').total, categories: v.categoryRules.map((r) => r.category) } : null,
       pitch: v?.pitch ?? SERVICE_META[service].pitch,
     };
   }
@@ -239,8 +251,9 @@ async function publicInfo(store: PremiumStore, deps: PremiumDeps, extra: { regis
   const FIND_SUPPLIER = await store.servicePublic(deps, 'FIND_SUPPLIER');
   const SOURCE_PRODUCT = await store.servicePublic(deps, 'SOURCE_PRODUCT');
   return {
-    enabled: true, comingSoon: false, billingMode: FIND_SUPPLIER.billingMode, requestedBillingMode: FIND_SUPPLIER.requestedBillingMode,
-    promo: FIND_SUPPLIER.promo, paymentMode: FIND_SUPPLIER.paymentMode, fee: FIND_SUPPLIER.fee, pitch: FIND_SUPPLIER.pitch,
+    enabled: true, comingSoon: false, billingMode: SOURCE_PRODUCT.billingMode, requestedBillingMode: SOURCE_PRODUCT.requestedBillingMode,
+    promo: SOURCE_PRODUCT.promo, paymentMode: SOURCE_PRODUCT.paymentMode, fee: SOURCE_PRODUCT.fee, pitch: SOURCE_PRODUCT.pitch,
+    gateway: SOURCE_PRODUCT.gateway, paymentsOpeningSoon: SOURCE_PRODUCT.paymentsOpeningSoon,
     banners, registration: extra.registration,
     services: { FIND_SUPPLIER, SOURCE_PRODUCT },
   };
@@ -271,50 +284,79 @@ export function registerPublicPremium(app: FastifyInstance, deps: PremiumDeps, o
       try { await opts.markPaid(orderId, 'webhook'); } catch (e) { deps.log?.error({ err: e, orderId }, 'cashfree webhook processing failed'); return reply.code(500).send({ error: 'retry' }); }
       return { ok: true };
     });
+    hook.post('/api/public/payments/razorpay/webhook', async (req, reply) => {
+      const raw = typeof req.body === 'string' ? req.body : '';
+      if (!verifyRazorpayWebhookSignature(deps.razorpay.cfg.webhookSecret, raw, req.headers['x-razorpay-signature'])) {
+        deps.log?.info({ ip: req.ip }, 'razorpay webhook: bad signature'); return reply.code(401).send({ error: 'Bad signature' });
+      }
+      const orderId = clip(razorpayOrderIdFromWebhook(raw), 60);
+      if (!orderId) return reply.code(200).send({ ok: true });
+      try { await opts.markPaid(orderId, 'webhook'); } catch (e) { deps.log?.error({ err: e, orderId }, 'razorpay webhook processing failed'); return reply.code(500).send({ error: 'retry' }); }
+      return { ok: true };
+    });
   });
 }
 
-/** Shared payment logic: create a Cashfree order for an amount we computed, and mark paid only after Cashfree confirms. */
+/** Shared payment logic: create a gateway order for an amount we computed, and mark paid only after the gateway confirms. */
 export function paymentsFor(deps: PremiumDeps) {
   const store = new PremiumStore(deps.db);
   const create = async (req: any, purpose: 'INITIAL' | 'TOPUP', c: { customerId: string; phone: string; email: string | null; name: string }) => {
     const p = purpose === 'INITIAL' ? { amount: Number(req.price.amount), gst: Number(req.price.gst), total: Number(req.price.total) } : { amount: Number(req.topup.amount), gst: Number(req.topup.gst), total: Number(req.topup.total) };
     if (!(p.total > 0)) bad('Nothing to pay', 400, 'amount');
-    // Reuse a fresh open order (same amount) instead of creating duplicates on double-clicks.
-    const open = await deps.db.get<any>("SELECT * FROM premium_payments WHERE request_id = ? AND purpose = ? AND status = 'CREATED' AND total = ? AND created_at > now() - interval '20 minutes' ORDER BY created_at DESC LIMIT 1", req.id, purpose, p.total);
-    if (open?.payment_session_id) return open;
+    const gateway = deps.activeGateway();
+    // Reuse a fresh open order (same amount and gateway) instead of creating duplicates on double-clicks.
+    const open = await deps.db.get<any>("SELECT * FROM premium_payments WHERE request_id = ? AND purpose = ? AND status = 'CREATED' AND total = ? AND gateway = ? AND created_at > now() - interval '20 minutes' ORDER BY created_at DESC LIMIT 1", req.id, purpose, p.total, gateway);
+    if (open && (gateway === 'razorpay' ? open.order_id : open.payment_session_id)) return open;
     const n = Number((await deps.db.get<{ n: number }>('SELECT count(*)::int AS n FROM premium_payments WHERE request_id = ?', req.id))?.n ?? 0) + 1;
-    const orderId = `${req.ref}-${purpose === 'TOPUP' ? 'T' : 'P'}${n}-${randomUUID().slice(0, 6)}`.replace(/[^\w-]/g, '');
-    const o = await deps.cashfree.createOrder({ orderId, amount: p.total, customerId: c.customerId, phone: c.phone, email: c.email, name: c.name, note: `Source Easy premium sourcing ${req.ref}` });
+    const receipt = `${req.ref}-${purpose === 'TOPUP' ? 'T' : 'P'}${n}-${randomUUID().slice(0, 6)}`.replace(/[^\w-]/g, '');
     const id = randomUUID();
-    await deps.db.run('INSERT INTO premium_payments (id, request_id, purpose, order_id, cf_order_id, payment_session_id, amount, gst, total) VALUES (?,?,?,?,?,?,?,?,?)',
-      id, req.id, purpose, orderId, String(o.cf_order_id ?? ''), o.payment_session_id, p.amount, p.gst, p.total);
-    await store.event(req.id, 'PAYMENT_STARTED', { kind: 'CUSTOMER', id: c.customerId }, { purpose, total: p.total });
+    if (gateway === 'razorpay') {
+      if (!deps.razorpay.enabled) bad('Online payment is coming soon', 503, 'disabled');
+      const o = await deps.razorpay.createOrder({ receipt, amountPaise: Math.round(p.total * 100), notes: { reference: String(req.ref), purpose, requestId: String(req.id) } });
+      await deps.db.run('INSERT INTO premium_payments (id, request_id, purpose, order_id, cf_order_id, payment_session_id, amount, gst, total, gateway) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        id, req.id, purpose, o.id, receipt, null, p.amount, p.gst, p.total, 'razorpay');
+    } else {
+      if (!deps.cashfree.enabled) bad('Online payment is coming soon', 503, 'disabled');
+      const o = await deps.cashfree.createOrder({ orderId: receipt, amount: p.total, customerId: c.customerId, phone: c.phone, email: c.email, name: c.name, note: `Source Easy premium sourcing ${req.ref}` });
+      await deps.db.run('INSERT INTO premium_payments (id, request_id, purpose, order_id, cf_order_id, payment_session_id, amount, gst, total, gateway) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        id, req.id, purpose, receipt, String(o.cf_order_id ?? ''), o.payment_session_id, p.amount, p.gst, p.total, 'cashfree');
+    }
+    await store.event(req.id, 'PAYMENT_STARTED', { kind: 'CUSTOMER', id: c.customerId }, { purpose, total: p.total, gateway });
     return deps.db.get<any>('SELECT * FROM premium_payments WHERE id = ?', id);
   };
-  /** Idempotent. Returns the request row after the check. */
-  const markPaid = async (orderId: string, via: string) => {
+  /** Idempotent. Returns the request row after the check. Re-reads status from the gateway; never trusts the client alone. */
+  const markPaid = async (orderId: string, via: string, paymentId?: string | null) => {
     const pay = await deps.db.get<any>('SELECT * FROM premium_payments WHERE order_id = ?', clip(orderId, 60));
     if (!pay) return null;
     if (pay.status === 'PAID') return store.get(pay.request_id);
-    const o = await deps.cashfree.getOrder(pay.order_id);
-    if (o.order_status !== 'PAID') {
-      if (o.order_status === 'EXPIRED' || o.order_status === 'TERMINATED') await deps.db.run("UPDATE premium_payments SET status = 'EXPIRED', updated_at = now() WHERE id = ? AND status = 'CREATED'", pay.id);
-      return store.get(pay.request_id);
+    const gw = pay.gateway === 'razorpay' ? 'razorpay' : 'cashfree';
+    let providerPaymentId: string | null = paymentId ?? pay.cf_payment_id ?? null;
+    if (gw === 'razorpay') {
+      const o = await deps.razorpay.getOrder(pay.order_id);
+      if (o.status !== 'paid') return store.get(pay.request_id);
+      if (Number(o.amount) !== Math.round(Number(pay.total) * 100) || (o.currency && o.currency !== 'INR')) {
+        deps.log?.error({ orderId, got: o.amount, want: Math.round(Number(pay.total) * 100) }, 'razorpay amount mismatch — not marking paid');
+        return store.get(pay.request_id);
+      }
+    } else {
+      const o = await deps.cashfree.getOrder(pay.order_id);
+      if (o.order_status !== 'PAID') {
+        if (o.order_status === 'EXPIRED' || o.order_status === 'TERMINATED') await deps.db.run("UPDATE premium_payments SET status = 'EXPIRED', updated_at = now() WHERE id = ? AND status = 'CREATED'", pay.id);
+        return store.get(pay.request_id);
+      }
+      if (Math.abs(Number(o.order_amount) - Number(pay.total)) > 0.009 || (o.order_currency && o.order_currency !== 'INR')) {
+        deps.log?.error({ orderId, got: o.order_amount, want: pay.total }, 'cashfree amount mismatch — not marking paid');
+        return store.get(pay.request_id);
+      }
+      try { const ps = await deps.cashfree.payments(pay.order_id); providerPaymentId = String(ps.find((x) => x.payment_status === 'SUCCESS')?.cf_payment_id ?? '') || providerPaymentId; } catch { /* optional */ }
     }
-    if (Math.abs(Number(o.order_amount) - Number(pay.total)) > 0.009 || (o.order_currency && o.order_currency !== 'INR')) {
-      deps.log?.error({ orderId, got: o.order_amount, want: pay.total }, 'cashfree amount mismatch — not marking paid');
-      return store.get(pay.request_id);
-    }
-    let cfPaymentId: string | null = null;
-    try { const ps = await deps.cashfree.payments(pay.order_id); cfPaymentId = String(ps.find((x) => x.payment_status === 'SUCCESS')?.cf_payment_id ?? '') || null; } catch { /* optional */ }
     let changed = false;
     await deps.db.tx(async (t) => {
-      const n = await t.run("UPDATE premium_payments SET status = 'PAID', paid_at = now(), cf_payment_id = ?, updated_at = now() WHERE id = ? AND status <> 'PAID'", cfPaymentId, pay.id);
+      const n = await t.run("UPDATE premium_payments SET status = 'PAID', paid_at = now(), cf_payment_id = ?, updated_at = now() WHERE id = ? AND status <> 'PAID'", providerPaymentId, pay.id);
       if (!n) return; changed = true;
       if (pay.purpose === 'INITIAL') await t.run("UPDATE premium_requests SET status = 'PAID', updated_at = now() WHERE id = ? AND status = 'AWAITING_PAYMENT'", pay.request_id);
       else await t.run("UPDATE premium_requests SET topup = jsonb_set(topup, '{status}', '\"PAID\"'), updated_at = now() WHERE id = ? AND topup IS NOT NULL", pay.request_id);
-      await store.event(pay.request_id, pay.purpose === 'INITIAL' ? 'PAID' : 'TOPUP_PAID', { kind: 'SYSTEM', id: null }, { via, total: Number(pay.total) }, t);
+      await store.event(pay.request_id, pay.purpose === 'INITIAL' ? 'PAID' : 'TOPUP_PAID', { kind: 'SYSTEM', id: null }, { via, total: Number(pay.total), gateway: gw, paymentId: providerPaymentId }, t);
     });
     const r = await store.get(pay.request_id);
     if (changed && r) {
@@ -323,7 +365,13 @@ export function paymentsFor(deps: PremiumDeps) {
     }
     return r;
   };
-  return { create, markPaid };
+  const confirmRazorpay = async (orderId: string, paymentId: string, signature: string) => {
+    if (!verifyRazorpayPaymentSignature(deps.razorpay.cfg.secret, orderId, paymentId, signature)) bad('Payment could not be verified. If money was deducted it will be matched automatically.', 400, 'signature');
+    const r = await markPaid(orderId, 'checkout', paymentId);
+    if (!r) bad('Payment not found', 404, 'not_found');
+    return r;
+  };
+  return { create, markPaid, confirmRazorpay };
 }
 
 // ---------------------------------------------------------------- customer realm
@@ -339,7 +387,7 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
       id: r.id, reference: r.ref, serviceType: r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER', serviceTitle: SERVICE_META[r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER'].title, product: r.product, category: r.category, urgency: r.urgency, status: r.status, statusLabel: customerStatusLabel(r.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER', r.status),
       price: r.price, topup: r.topup ?? null, createdAt: r.created_at, updatedAt: r.updated_at, billingMode: r.billing_mode === 'free' ? 'free' : 'paid',
       paid: r.billing_mode === 'free' || pays.some((p) => p.purpose === 'INITIAL' && p.status === 'PAID'),
-      canPay: r.status === 'AWAITING_PAYMENT' && r.billing_mode !== 'free' && deps.cashfree.enabled, canPayTopup: r.topup?.status === 'DUE' && r.billing_mode !== 'free' && deps.cashfree.enabled,
+      canPay: r.status === 'AWAITING_PAYMENT' && r.billing_mode !== 'free' && deps.gatewayEnabled(), canPayTopup: r.topup?.status === 'DUE' && r.billing_mode !== 'free' && deps.gatewayEnabled(),
       canCancel: r.status === 'AWAITING_PAYMENT' || (r.billing_mode === 'free' && r.status === 'IN_REVIEW'),
       result: shared(r) ? r.result : null, sharedAt: shared(r) ? r.shared_at : null,
     };
@@ -359,6 +407,7 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
   });
   api.post<{ Body: { category?: string; urgency?: string; serviceType?: string } }>('/api/portal/premium/quote', async (req) => {
     const service = parseService(req.body?.serviceType);
+    if (service === 'FIND_SUPPLIER') bad('Find a supplier is no longer offered. Please use Source a product.', 410, 'retired');
     const billing = await store.billingOf(deps, service);
     const v = await store.fee(service);
     const u = (URGENCIES as readonly string[]).includes(String(req.body?.urgency)) ? (req.body!.urgency as Urgency) : 'STANDARD';
@@ -377,6 +426,7 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     else Object.assign(b, Object.fromEntries(Object.entries((req.body ?? {}) as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')])));
     try {
       const service = parseService(b.serviceType);
+      if (service === 'FIND_SUPPLIER') bad('Find a supplier is no longer offered. Please use Source a product.', 410, 'retired');
       const billing = await store.billingOf(deps, service);
       const v = await store.fee(service);
       const product = clip(b.product, 300) || bad('Tell us the product you need', 400, 'product');
@@ -422,11 +472,29 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
     if (r.billing_mode === 'free') bad('This request is free and does not need payment', 409, 'free');
     if (purpose === 'INITIAL' && r.status !== 'AWAITING_PAYMENT') bad('This request is already paid', 409, 'paid');
     if (purpose === 'TOPUP' && r.topup?.status !== 'DUE') bad('No top-up is due', 409, 'no_topup');
-    if (!deps.cashfree.enabled) bad('Online payment is coming soon', 503, 'disabled');
+    if (!deps.gatewayEnabled()) bad('Online payment is coming soon', 503, 'disabled');
     const p = await pay.create(r, purpose, { customerId: c.customerId, phone: c.phone, email: r.contact_email ?? c.email, name: c.name });
-    return { data: { orderId: p.order_id, paymentSessionId: p.payment_session_id, mode: deps.cashfree.cfg.env, total: Number(p.total), currency: 'INR' } };
+    const gw = p.gateway === 'cashfree' ? 'cashfree' : 'razorpay';
+    if (gw === 'razorpay') {
+      return { data: {
+        gateway: 'razorpay' as const, order_id: p.order_id, orderId: p.order_id, keyId: deps.razorpay.cfg.keyId, amount: Math.round(Number(p.total) * 100),
+        currency: 'INR', mode: deps.razorpay.cfg.env, total: Number(p.total), name: 'Source Easy',
+        description: `Source a product — ₹${Number(p.total).toLocaleString('en-IN')}`, paymentSessionId: null,
+      } };
+    }
+    return { data: { gateway: 'cashfree' as const, orderId: p.order_id, paymentSessionId: p.payment_session_id, mode: deps.cashfree.cfg.env, total: Number(p.total), currency: 'INR' } };
   });
-  /** The customer is back from checkout: re-check with Cashfree (never trusts the browser). */
+  api.post<{ Params: { id: string }; Body: { razorpay_order_id?: string; razorpay_payment_id?: string; razorpay_signature?: string } }>('/api/portal/premium/requests/:id/confirm-payment', async (req) => {
+    const c = req.customer!; const r = await own(c, req.params.id);
+    const orderId = clip(req.body?.razorpay_order_id, 60), paymentId = clip(req.body?.razorpay_payment_id, 60), signature = clip(req.body?.razorpay_signature, 200);
+    if (!orderId || !paymentId || !signature) bad('Payment details are incomplete', 400, 'signature');
+    const payRow = await deps.db.get<any>('SELECT * FROM premium_payments WHERE order_id = ? AND request_id = ?', orderId, r.id);
+    if (!payRow) bad('Payment not found', 404, 'not_found');
+    await pay.confirmRazorpay(orderId, paymentId, signature);
+    const after = await deps.db.get<any>('SELECT status FROM premium_payments WHERE id = ?', payRow.id);
+    return { data: { paymentStatus: after.status, request: await dto(await store.get(r.id), true) } };
+  });
+  /** The customer is back from checkout: re-check with the gateway (never trusts the browser). */
   api.post<{ Params: { orderId: string } }>('/api/portal/premium/payments/:orderId/verify', async (req) => {
     const c = req.customer!;
     const p = await deps.db.get<any>('SELECT p.*, r.customer_id FROM premium_payments p JOIN premium_requests r ON r.id = p.request_id WHERE p.order_id = ?', clip(req.params.orderId, 60));
@@ -464,7 +532,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
       result,
     };
     if (!full) return base;
-    const pays = await deps.db.all<any>('SELECT purpose, status, total, order_id, cf_payment_id, paid_at, created_at, refund FROM premium_payments WHERE request_id = ? ORDER BY created_at', r.id);
+    const pays = await deps.db.all<any>('SELECT purpose, status, total, order_id, cf_payment_id, paid_at, created_at, refund, gateway FROM premium_payments WHERE request_id = ? ORDER BY created_at', r.id);
     return { ...base, description: r.description, specs: r.specs, targetPrice: r.target_price != null ? { amount: Number(r.target_price), currency: r.target_currency } : null,
       quantity: r.quantity, destination: r.destination, referenceUrl: r.reference_url ?? null, deadline: r.timeline,
       files: deps.uploads.list(psKey(r.id)).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })),
@@ -486,7 +554,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     const serviceCounts = Object.fromEntries((await deps.db.all<any>("SELECT service_type, count(*)::int AS n FROM premium_requests WHERE status <> 'AWAITING_PAYMENT' AND status <> 'CANCELLED' GROUP BY service_type")).map((x) => [x.service_type, Number(x.n)]));
     const billing = await store.billingOf(deps, 'FIND_SUPPLIER');
     const sourceBilling = await store.billingOf(deps, 'SOURCE_PRODUCT');
-    return { data, counts, serviceCounts, viewer: v, paymentConfigured: deps.cashfree.enabled, billing, services: { FIND_SUPPLIER: billing, SOURCE_PRODUCT: sourceBilling } };
+    return { data, counts, serviceCounts, viewer: v, paymentConfigured: deps.gatewayEnabled(), billing, services: { FIND_SUPPLIER: billing, SOURCE_PRODUCT: sourceBilling } };
   });
   api.get<{ Params: { id: string } }>('/api/premium-sourcing/requests/:id', async (req) => ({ data: await dto(await rowOf(req.params.id), who(req.user!), true) }));
   api.get<{ Params: { id: string; fid: string } }>('/api/premium-sourcing/requests/:id/files/:fid', async (req, reply) => {
@@ -635,9 +703,15 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     const find = await serviceSettings('FIND_SUPPLIER');
     const source = await serviceSettings('SOURCE_PRODUCT');
     return {
-      data: find.data, history: find.history,
-      payment: { configured: deps.cashfree.enabled, mode: deps.cashfree.cfg.env, webhookUrl: deps.cashfree.cfg.notifyUrl },
-      billing: find.billing,
+      data: source.data, history: source.history,
+      payment: {
+        active: deps.activeGateway(), configured: deps.gatewayEnabled(),
+        mode: deps.activeGateway() === 'razorpay' ? (deps.razorpay.cfg.env === 'live' ? 'production' : 'sandbox') : deps.cashfree.cfg.env,
+        webhookUrl: deps.activeGateway() === 'razorpay' ? deps.razorpay.cfg.notifyUrl : deps.cashfree.cfg.notifyUrl,
+        razorpay: { configured: deps.razorpay.enabled, mode: deps.razorpay.cfg.env, webhookUrl: deps.razorpay.cfg.notifyUrl },
+        cashfree: { configured: deps.cashfree.enabled, mode: deps.cashfree.cfg.env, webhookUrl: deps.cashfree.cfg.notifyUrl },
+      },
+      billing: source.billing,
       services: { FIND_SUPPLIER: find, SOURCE_PRODUCT: source },
     };
   });

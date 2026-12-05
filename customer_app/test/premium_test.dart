@@ -61,19 +61,18 @@ void main() {
     final opened = <Uri>[];
     await t.pumpWidget(MaterialApp(home: PremiumListScreen(api: api, open: (u) async { opened.add(u); return true; })));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('premium-from-FIND_SUPPLIER')), findsOneWidget);
+    expect(find.byKey(const Key('premium-from-FIND_SUPPLIER')), findsNothing);
     expect(find.byKey(const Key('premium-from-SOURCE_PRODUCT')), findsOneWidget);
     await t.tap(find.byKey(const Key('premium-new')));
     await t.pumpAndSettle();
-    expect(find.textContaining('₹590'), findsWidgets);
-    expect(find.textContaining('₹1,180'), findsOneWidget);
+    expect(find.textContaining('₹999'), findsWidgets);
     await t.enterText(find.byKey(const Key('ps-product')), 'Steel bottle');
     await t.ensureVisible(find.byKey(const Key('ps-pay')));
     await t.tap(find.byKey(const Key('ps-pay')));
     await t.pumpAndSettle();
     expect(s.premiumPays, ['PR1']);
     expect(opened.single.path, '/pay/premium/checkout');
-    expect(opened.single.queryParameters, {'s': 'session_test_123456', 'm': 'sandbox'});
+    expect(opened.single.queryParameters, {'g': 'razorpay', 'order': 'PS-2026-0001-P1-abc123', 'key': 'rzp_test_xxxxxxxx', 'amount': '99900', 'm': 'test'});
     expect(find.byKey(const Key('pd-check')), findsOneWidget);
     s.premiumPaid = true;
     await t.tap(find.byKey(const Key('pd-check')));
@@ -82,7 +81,7 @@ void main() {
     expect(s.calls.where((c) => !c.contains('/api/portal/') && !c.contains('/api/public/')), isEmpty);
   });
 
-  testWidgets('free mode: shows Premium · Free for a limited time and submits without opening payment', (t) async {
+  testWidgets('free fallback: shows payments opening soon and submits without opening payment', (t) async {
     t.view.physicalSize = const Size(800, 3000); t.view.devicePixelRatio = 1; addTearDown(t.view.reset);
     final s = FakeServer()..mustChange = false..premiumFree = true;
     final api = PortalApi(baseUrl: 'https://x.test', client: s.client);
@@ -90,9 +89,9 @@ void main() {
     final opened = <Uri>[];
     await t.pumpWidget(MaterialApp(home: PremiumListScreen(api: api, open: (u) async { opened.add(u); return true; })));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('premium-free-FIND_SUPPLIER')), findsOneWidget);
+    expect(find.byKey(const Key('premium-free-FIND_SUPPLIER')), findsNothing);
     expect(find.byKey(const Key('premium-free-SOURCE_PRODUCT')), findsOneWidget);
-    expect(find.byKey(const Key('premium-from-FIND_SUPPLIER')), findsNothing);
+    expect(find.byKey(const Key('premium-from-SOURCE_PRODUCT')), findsOneWidget);
     await t.tap(find.byKey(const Key('premium-new')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('ps-free')), findsOneWidget);
@@ -104,6 +103,6 @@ void main() {
     expect(s.premiumPays, isEmpty);
     expect(opened, isEmpty);
     expect(find.text('In review'), findsOneWidget);
-    expect(find.text('Premium · Free for a limited time'), findsWidgets);
+    expect(find.text('Payments opening soon — this request is free for now'), findsWidgets);
   });
 }

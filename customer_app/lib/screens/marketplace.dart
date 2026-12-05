@@ -205,7 +205,8 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
     Widget card(String key, String title, String body, IconData icon, {Key? widgetKey}) {
       final s = _svc(key);
       final free = s?['billingMode'] != 'paid';
-      final promo = '${s?['promo'] ?? 'Premium · Free for a limited time'}';
+      final opening = s?['paymentsOpeningSoon'] == true;
+      final promo = '${s?['promo'] ?? (opening ? 'Payments opening soon — this request is free for now' : 'Premium · Free for a limited time')}';
       return Expanded(child: Card(key: widgetKey, color: brand.withValues(alpha: .08), elevation: 0, child: InkWell(
         onTap: () {
           if (!widget.signedIn) { widget.onSignIn?.call(); return; }
@@ -214,16 +215,14 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
         child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(icon, color: accent, size: 22),
           const SizedBox(height: 8),
-          Text(free ? '$title · Free' : title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text(free && s?['paymentsOpeningSoon'] != true ? '$title · Free' : title, style: const TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(free ? promo : body, style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant), maxLines: 3, overflow: TextOverflow.ellipsis),
         ])),
       )));
     }
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      card('FIND_SUPPLIER', 'Find a supplier', 'Match a manufacturer contact', Icons.manage_search, widgetKey: const Key('home-find-supplier')),
-      const SizedBox(width: 8),
-      card('SOURCE_PRODUCT', 'Source a product', 'We source and quote it for you', Icons.inventory_2_outlined, widgetKey: const Key('home-source-product')),
+      card('SOURCE_PRODUCT', 'Source a product — ₹999', 'We source and procure it, then quote through the usual order flow', Icons.inventory_2_outlined, widgetKey: const Key('home-source-product')),
     ]);
   }
 

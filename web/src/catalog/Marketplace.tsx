@@ -100,7 +100,6 @@ export function Marketplace() {
               <h3 className="text-sm font-semibold text-ink-800">Company</h3>
               <div className="mt-3 space-y-2 text-sm">
                 <button type="button" className="block text-ink-600 hover:text-brand-700" onClick={() => { history.pushState({}, '', '/#how'); setLoc(pathOf()); }}>How Source Easy works</button>
-                <a href="/find-supplier" className="block text-ink-600 hover:text-brand-700">Find a supplier</a>
                 <a href="/source-a-product" className="block text-ink-600 hover:text-brand-700">Source a product</a>
                 <button type="button" className="block text-ink-600 hover:text-brand-700" onClick={() => { history.pushState({}, '', '/#services'); setLoc(pathOf()); }}>Services</button>
                 <button type="button" className="block text-ink-600 hover:text-brand-700" onClick={() => { history.pushState({}, '', '/#contact'); setLoc(pathOf()); }}>Contact</button>

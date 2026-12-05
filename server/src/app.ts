@@ -50,6 +50,7 @@ import { registerPublicTrendingVideos, registerStaffTrendingVideos } from './tre
 import { OtpService, otpConfigFromEnv, emailOtpFromEnv, smsOtpFromEnv } from './otp.js';
 import { registerCustomerSignup, signupEnabled } from './customer-register.js';
 import { Cashfree, cashfreeConfigFromEnv } from './cashfree.js';
+import { Razorpay, razorpayConfigFromEnv } from './razorpay.js';
 import { PaymentSettings, registerGatewayAdmin } from './payment-settings.js';
 import { IntegrationSettings, registerIntegrationsAdmin, buildMailer, otpSenderFromMailer, emailAdapterFromMailer, smsSenderFrom, supportConfigFrom, aiOverrideFrom, type IntegrationDeps } from './integrations.js';
 import { registerPublicPremium, registerPortalPremium, registerStaffPremium, paymentsFor, type PremiumDeps } from './premium-sourcing.js';
@@ -93,6 +94,8 @@ export interface AppOptions {
   integrations?: Pick<IntegrationDeps, 'fetch' | 'smtp'>;
   /** Cashfree payment gateway (tests inject a mocked fetch). Default: from env, disabled without keys. */
   cashfree?: Cashfree;
+  /** Razorpay payment gateway (tests inject a mocked fetch). Default: from env, disabled without keys. */
+  razorpay?: Razorpay;
 }
 
 declare module 'fastify' { interface FastifyRequest { user?: User; customer?: CustomerUser } interface FastifyInstance { slaTick: () => Promise<{ warn: number; breach: number }>; emailChannel?: EmailChannel } }
@@ -803,10 +806,11 @@ export async function buildApp(o: AppOptions) {
   aiSearch.start();
   const trendingDeps = { db: o.db, uploads, perms, mediaSync, readMultipart, secret: o.jwtSecret };
   registerPublicTrendingVideos(app, trendingDeps);
-  // ---- Premium "Find a supplier / Source a product" (Cashfree; off until keys + admin switch) ----
+  // ---- Premium "Source a product" (Razorpay default; Cashfree kept; off until keys + admin switch) ----
   const cashfree = o.cashfree ?? new Cashfree(cashfreeConfigFromEnv());
-  // Keys saved by the super admin (encrypted; key derived from JWT_SECRET) take priority over CASHFREE_* env vars.
-  const paymentSettings = new PaymentSettings(o.db, o.jwtSecret, cashfree, cashfree.cfg, app.log);
+  const razorpay = o.razorpay ?? new Razorpay(razorpayConfigFromEnv());
+  // Keys saved by the super admin (encrypted; key derived from JWT_SECRET) take priority over env vars.
+  const paymentSettings = new PaymentSettings(o.db, o.jwtSecret, cashfree, cashfree.cfg, app.log, razorpay, razorpay.cfg);
   await paymentSettings.load();
   const baseEmailConfig = o.emailConfig ?? emailConfigFromEnv();
   let emailChannel: EmailChannel | null = null; let baseEmailSender: MailSender | null = null;
@@ -854,7 +858,7 @@ export async function buildApp(o: AppOptions) {
     await liveData({ type: 'lead', id: lid, leadId: lid, created: true, at: Date.now() });
     return { leadId: lid, leadRef };
   };
-  const premiumDeps: PremiumDeps = { db: o.db, uploads, perms, secret: o.jwtSecret, cashfree, readMultipart, mediaSync, log: app.log,
+  const premiumDeps: PremiumDeps = { db: o.db, uploads, perms, secret: o.jwtSecret, cashfree, razorpay, activeGateway: () => paymentSettings.activeProvider, gatewayEnabled: () => paymentSettings.gatewayEnabled, readMultipart, mediaSync, log: app.log,
     notify: (cid, t, vars, dedupe) => notifyCustomer(cid, t, vars, dedupe),
     live: async (id) => { await liveData({ type: 'premium', id, leadId: null, at: Date.now() } as any); },
     startSourcingLead };
@@ -3466,6 +3470,11 @@ export async function buildApp(o: AppOptions) {
   registerCatalogSeo(app, catalogDeps, o.webDir);
 
   app.all('/api/*', async (_r, reply) => reply.code(404).send({ error: 'Not found' }));
+
+  // Find a supplier was retired; keep old links working.
+  for (const path of ['/find-supplier', '/find-supplier/']) {
+    app.get(path, async (_req, reply) => reply.redirect('/source-a-product', 301));
+  }
 
   if (o.webDir && existsSync(o.webDir)) {
     await app.register(fastifyStatic, { root: o.webDir, wildcard: false });
