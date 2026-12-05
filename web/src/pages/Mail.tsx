@@ -320,7 +320,7 @@ export function MailPage({ openLead }: { openLead: (id: string) => void }) {
         {list}
         {view ?? <section className="hidden items-center justify-center text-sm text-ink-400 lg:flex">Select a conversation to read it.</section>}
       </div>
-      {compose && box && <Composer box={box} initial={compose} onClose={() => setCompose(null)} onSent={(m) => { setCompose(null); setToast(m); void loadList(); void loadBoxes(); }} />}
+      {compose && box && <Composer box={box} initial={compose} onClose={() => setCompose(null)} onSent={(m) => { setCompose(null); setToast(m); void loadList(); void loadBoxes(); if (threadId) void loadThread(threadId); }} />}
       {sigOpen && <SignatureDialog onClose={() => setSigOpen(false)} />}
       {(toast || err) && <div role={err ? 'alert' : 'status'} className={clsx('fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-sm text-white shadow-lift md:bottom-6', err ? 'bg-rose-600' : 'bg-ink-900')} onClick={() => setErr(null)}>{err ?? toast}</div>}
     </div>

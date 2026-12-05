@@ -21,11 +21,12 @@ export function MailAdmin() {
   const run = async (fn: () => Promise<unknown>, ok?: string) => { setBusy(true); setErr(null); setMsg(null); try { await fn(); if (ok) setMsg(ok); await load(); return true; } catch (e) { setErr((e as Error).message); return false; } finally { setBusy(false); } };
   if (!d) return <section id="mail-admin" className="card mt-6 p-6 text-sm text-ink-500">{err ?? 'Loading mailboxes…'}</section>;
   const preset = d.presets.find((p) => p.id === acc?.provider);
+  const domainLogin = d.domain ? d.accounts.find((a) => a.login.endsWith(`@${d.domain}`)) : undefined;
 
   return (
     <section id="mail-admin" className="card mt-6 p-6" data-testid="mail-admin">
       <h2 className="flex items-center gap-2 font-semibold text-ink-900 dark:text-white"><Mail size={18} className="text-brand-600" />Mailboxes (own email)</h2>
-      <p className="mt-1 text-sm text-ink-500">Connect @{d.domain || 'your domain'} mailboxes hosted at Zoho Mail (India) or Google. Each login uses an app password, which is stored encrypted and never shown again. Personal mailboxes are private to their owner.</p>
+      <p className="mt-1 text-sm text-ink-500">Connect your company mailboxes: an existing Gmail address, or @{d.domain || 'your domain'} addresses at Zoho Mail (India) or Google Workspace. Each login uses an app password, which is stored encrypted and never shown again. Personal mailboxes are private to their owner.</p>
 
       <h3 className="mt-5 text-sm font-semibold text-ink-800 dark:text-ink-100">Mailbox logins</h3>
       <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-100 dark:divide-ink-800 dark:border-ink-800" data-testid="mail-accounts">
@@ -83,7 +84,7 @@ export function MailAdmin() {
       </ul>
       {!mb && <div className="mt-2 flex flex-wrap gap-2">
         <button className="btn-outline" onClick={() => setMb({ address: '', displayName: '', kind: 'PERSONAL', audience: 'INDIA', roles: [], memberIds: [], accountId: d.accounts[0]?.id ?? null, catchAll: false, enabled: true })} data-testid="mail-add-mailbox"><Plus size={15} />Add mailbox</button>
-        <button className="btn-ghost" disabled={busy} onClick={() => void run(async () => { const r = await staffReq<{ data: { created: string[] } }>('POST', '/api/mail/admin/mailboxes/standard', { accountId: d.accounts[0]?.id ?? null }); if (!r.data.created.length) throw new Error('support@, sourcing@ and sales@ already exist'); }, 'Added support@, sourcing@ and sales@')}>Add support@, sourcing@, sales@</button>
+        {domainLogin && <button className="btn-ghost" disabled={busy} onClick={() => void run(async () => { const r = await staffReq<{ data: { created: string[] } }>('POST', '/api/mail/admin/mailboxes/standard', { accountId: domainLogin.id }); if (!r.data.created.length) throw new Error('support@, sourcing@ and sales@ already exist'); }, 'Added support@, sourcing@ and sales@')}>Add support@, sourcing@, sales@</button>}
       </div>}
       {mb && <form className="mt-3 grid gap-3 rounded-lg bg-ink-50 p-4 dark:bg-ink-800/50 sm:grid-cols-2" data-testid="mail-mailbox-form" onSubmit={(e) => { e.preventDefault();
         const body = { address: mb.address, displayName: mb.displayName, kind: mb.kind, ownerUserId: mb.kind === 'PERSONAL' ? mb.ownerUserId : null, audience: mb.audience, roles: mb.kind === 'SHARED' ? mb.roles : [], memberIds: mb.kind === 'SHARED' ? mb.memberIds : [], accountId: mb.accountId || null, catchAll: !!mb.catchAll, enabled: mb.enabled !== false };
