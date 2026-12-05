@@ -26,6 +26,7 @@
     "banners": "Banners",
     "applications": "Supplier applications",
     "chat": "Chat",
+    "mail": "Mail",
     "videos": "Trending videos",
     "premium": "Premium sourcing"
   },
@@ -493,6 +494,7 @@
     "loadStaffFail": "Could not load team members"
   },
   "notif": {
+    "mail": "New email · {{what}}",
     "title": "Notifications",
     "none": "You're all caught up.",
     "markAll": "Mark all read",

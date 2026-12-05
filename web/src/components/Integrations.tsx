@@ -1,4 +1,4 @@
-import { BadgeCheck, Copy, CreditCard, KeyRound, Mail, MessageSquare, Save, Sparkles, Trash2, Inbox } from 'lucide-react';
+import { BadgeCheck, Copy, CreditCard, KeyRound, Mail, MessageSquare, Save, Sparkles, Trash2, Inbox, AtSign } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { staffReq } from '../catalog/api';
 import { AiIndexCard } from './AiIndex';
@@ -9,13 +9,13 @@ interface Field { name: string; label: string; kind: 'text' | 'url' | 'number' |
   showIf?: { field: string; in: string[] }; value: string | null; saved?: boolean; masked?: string | null }
 interface Hist { action: string; by: string | null; at: string; detail: Record<string, unknown> }
 export interface IntegrationView { provider: string; title: string; description: string; requiresTest: boolean; enabled: boolean; source: 'settings' | 'env' | 'none'; envConfigured: boolean; unreadable: boolean;
-  active: boolean; tested: { ok: boolean; at: string | null; current: boolean }; updatedAt: string | null; updatedBy: string | null; fields: Field[]; readonly?: { webhookUrl?: string }; history: Hist[] }
+  active: boolean; tested: { ok: boolean; at: string | null; current: boolean }; updatedAt: string | null; updatedBy: string | null; fields: Field[]; readonly?: { webhookUrl?: string; manageUrl?: string; presets?: string }; history: Hist[] }
 interface TestResult { ok: boolean; message: string; details?: { chat?: { ok: boolean; model: string; message: string }; embeddings?: { ok: boolean; model: string; message: string; dims?: number } } }
 
 const when = (s: string | null | undefined) => (s ? new Date(s).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST' : '');
-const ICON: Record<string, ReactNode> = { ai_search: <Sparkles size={16} />, email: <Mail size={16} />, support_email: <Inbox size={16} />, sms: <MessageSquare size={16} /> };
+const ICON: Record<string, ReactNode> = { mail_server: <AtSign size={16} />, ai_search: <Sparkles size={16} />, email: <Mail size={16} />, support_email: <Inbox size={16} />, sms: <MessageSquare size={16} /> };
 const TEST_LABEL: Record<string, { label: string; placeholder: string; type: string } | null> = {
-  ai_search: null, email: { label: 'Send test email to', placeholder: 'you@example.com', type: 'email' },
+  mail_server: null, ai_search: null, email: { label: 'Send test email to', placeholder: 'you@example.com', type: 'email' },
   support_email: { label: 'Send test email to', placeholder: 'you@example.com', type: 'email' }, sms: { label: 'Send test SMS to', placeholder: '98765 43210', type: 'tel' },
 };
 
@@ -79,6 +79,10 @@ function IntegrationCard({ v, onChange, children }: { v: IntegrationView; onChan
         <div><span className="label">Inbound webhook URL (paste in your email provider)</span>
           <div className="flex items-center gap-2"><code className="block flex-1 break-all rounded bg-ink-50 p-2 text-xs dark:bg-ink-900" data-testid="integration-webhook-url">{v.readonly.webhookUrl}</code>
             <button type="button" className="btn-outline px-2" onClick={() => void copy()}><Copy size={14} />{copied ? 'Copied' : 'Copy'}</button></div></div>
+      )}
+      {v.readonly?.manageUrl && (
+        <p className="text-sm text-ink-600 dark:text-ink-300" data-testid="integration-mail-manage">Add mailbox logins (Zoho Mail India or Google app passwords) and mailboxes in <a className="font-medium text-brand-700 hover:underline" href="#/settings?section=mailboxes" onClick={() => setTimeout(() => document.getElementById('mail-admin')?.scrollIntoView({ behavior: 'smooth' }), 50)}>Mailboxes</a> below.
+          {v.readonly.presets && <span className="mt-1 block text-xs text-ink-500">{v.readonly.presets}</span>}</p>
       )}
       {tl && (
         <label className="block"><span className="label">{tl.label}</span>

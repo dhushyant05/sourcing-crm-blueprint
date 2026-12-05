@@ -12,6 +12,7 @@ import { Settings } from './pages/Settings';
 import { Login } from './pages/Login';
 import { Team } from './pages/Team';
 import { ChatPage } from './pages/Chat';
+import { MailPage } from './pages/Mail';
 import { Greetings } from './pages/Greetings';
 import { Landing } from './pages/Landing';
 import { Marketplace } from './catalog/Marketplace';
@@ -29,7 +30,7 @@ import { Portal } from './portal/Portal';
 import { SupportWidget } from './support/SupportWidget';
 import type { Lead } from './lib/types';
 
-const routes: Route[] = ['dashboard', 'leads', 'quotations', 'orders', 'shipping', 'customers', 'suppliers', 'greetings', 'products', 'banners', 'videos', 'premium', 'applications', 'chat', 'users', 'settings'];
+const routes: Route[] = ['dashboard', 'leads', 'quotations', 'orders', 'shipping', 'customers', 'suppliers', 'greetings', 'products', 'banners', 'videos', 'premium', 'applications', 'chat', 'mail', 'users', 'settings'];
 const hashRoute = () => location.hash.replace(/^#\/?/, '').split('?')[0];
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] || '');
 const fromHash = (fallback: Route = 'dashboard'): Route => (routes.find((r) => r === hashRoute()) ?? fallback);
@@ -76,6 +77,7 @@ function Shell() {
       {route === 'premium' && (perms.can('sourcing.premium.work') || perms.can('sourcing.premium.manage')) && <PremiumSourcing />}
       {route === 'applications' && canReviewSuppliers && <SupplierApplications />}
       {route === 'chat' && session?.role !== 'SUPPLIER' && <ChatPage openLead={setLead} />}
+      {route === 'mail' && session?.role !== 'SUPPLIER' && <MailPage openLead={(id) => { void api.lead(id).then((l) => l && setLead(l)); }} />}
       {route === 'users' && perms.manageUsers && <Team />}
       {route === 'settings' && <Settings />}
       <LeadPanel lead={lead} onClose={() => setLead(null)} />

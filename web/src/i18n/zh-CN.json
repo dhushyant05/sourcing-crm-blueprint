@@ -26,6 +26,7 @@
     "banners": "横幅",
     "applications": "供应商申请",
     "chat": "聊天",
+    "mail": "邮件",
     "videos": "热门视频",
     "premium": "付费寻源"
   },
@@ -493,6 +494,7 @@
     "loadStaffFail": "无法加载团队成员"
   },
   "notif": {
+    "mail": "新邮件 · {{what}}",
     "title": "通知",
     "none": "没有新通知。",
     "markAll": "全部标为已读",

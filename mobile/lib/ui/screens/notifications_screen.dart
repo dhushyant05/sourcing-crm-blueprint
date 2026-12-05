@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'mail_screen.dart';
 import 'conversation_screen.dart';
 import 'package:provider/provider.dart';
 
@@ -32,6 +33,8 @@ String notifText(BuildContext context, AppNotification n) {
     case 'SLA_WARN': return tDel(context, '$ref · $product: SLA about to expire — act now', '$ref · $product：时限即将到期，请立即处理');
     case 'LEAD_COMPLETED': return tDel(context, '$ref · $product: delivered — closed as Completed', '$ref · $product：已交付，已完成关闭');
     case 'SLA_BREACH': return tDel(context, '$ref · $product: SLA breached', '$ref · $product：已超时');
+    case 'MAIL':
+      return '${tDel(context, 'New email', '新邮件')} · ${n.product ?? n.byName ?? ''}';
     case 'CHAT_MESSAGE':
       final who = (n.byName ?? '').isNotEmpty ? '${n.byName}: ' : '';
       final body = (n.detail ?? '').isNotEmpty ? n.detail! : tDel(context, 'New chat message', '新聊天消息');
@@ -71,7 +74,7 @@ class NotificationsScreen extends StatelessWidget {
                   final n = nc.items[i];
                   return ListTile(
                     key: Key('notif-${n.id}'),
-                    leading: Icon(n.kind == 'SENT_BACK' || n.kind == 'REVISE_REQUESTED' ? Icons.reply : n.kind == 'RETURNED' ? Icons.reply : n.kind == 'QUEUE' ? Icons.inbox_outlined : n.kind.startsWith('SLA') ? Icons.timer_outlined : n.kind == 'LEAD_COMPLETED' ? Icons.task_alt : Icons.assignment_ind_outlined,
+                    leading: Icon(n.kind == 'SENT_BACK' || n.kind == 'REVISE_REQUESTED' ? Icons.reply : n.kind == 'RETURNED' ? Icons.reply : n.kind == 'QUEUE' ? Icons.inbox_outlined : n.kind.startsWith('SLA') ? Icons.timer_outlined : n.kind == 'LEAD_COMPLETED' ? Icons.task_alt : n.kind == 'MAIL' ? Icons.mail_outline : Icons.assignment_ind_outlined,
                         color: n.read ? Colors.grey : Theme.of(c).colorScheme.primary),
                     title: Text(notifText(c, n), style: TextStyle(fontWeight: n.read ? FontWeight.normal : FontWeight.w600)),
                     subtitle: n.createdAt == null ? null : Text(dateFmt.format(n.createdAt!.toLocal())),
@@ -92,6 +95,7 @@ class NotificationsScreen extends StatelessWidget {
 /// Deep link for a notification: shipping-request kinds open their screen (the id is a shipping request, not a lead).
 /// Chat notifications open the conversation itself (support chats, channels and DMs have no lead).
 Widget notifTarget(AppNotification n) => switch (n.kind) {
+      'MAIL' => mailTarget(n.detail),
       _ when n.isChat => ConversationScreen(conversationId: n.conversationId!),
       'CUSTOMER_REGISTRATION' => const RegistrationsScreen(),
       'SHIP_READY' => ChinaShippingRequestsScreen(openId: n.leadId),
