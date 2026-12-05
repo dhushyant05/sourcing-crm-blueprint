@@ -52,14 +52,14 @@ describe('portal ownership: only explicit, verified links are visible', () => {
     expect(vel?.company ?? vel?.name).toMatch(/Vel/);
     // Attacker: same company + email, own phone, asks for a login.
     await enquire('Not Vel', '9111111111', 'Vel Steel', { email: 'vel@vel.in' });
-    const r = (await call('ia', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data[0];
+    const r = (await call('sa', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data[0];
     expect(r.customer?.id).toBe(vel.id);            // only a suggestion ...
     expect(r.match).toMatchObject({ verified: false, phoneMatches: false }); // ... flagged as unverified, phone differs
     expect(r.match.otherLeads).toBeGreaterThanOrEqual(1);
-    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, {})).json().code).toBe('customer_required');
-    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, { customerId: vel.id })).json().code).toBe('phone_mismatch');
+    expect((await call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, {})).json().code).toBe('customer_required');
+    expect((await call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, { customerId: vel.id })).json().code).toBe('phone_mismatch');
     // Even if an admin is fooled and confirms, nothing old becomes visible.
-    const ok = (await call('ia', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, { customerId: vel.id, confirmMismatch: true })).json().data;
+    const ok = (await call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, { customerId: vel.id, confirmMismatch: true })).json().data;
     const t0 = (await login('9111111111', ok.tempPassword)).json().token;
     const t = (await as(t0, 'POST', '/api/portal/me/password', { currentPassword: ok.tempPassword, newPassword: 'attacker-pass-1' })).json().token;
     expect((await as(t, 'GET', '/api/portal/requests')).json().data).toHaveLength(0);
@@ -82,8 +82,8 @@ describe('portal ownership: only explicit, verified links are visible', () => {
   it('the approved enquiry is shared only when the admin says so; merges keep visibility only with the login', async () => {
     const { app, call, as, enquire, login } = await setup();
     const e = await enquire('Kiran', '9333333333', 'Kiran Co');
-    const r = (await call('ia', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data[0];
-    const ok = (await call('ia', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, { customerId: r.customer.id })).json().data; // no shareEnquiry
+    const r = (await call('sa', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data[0];
+    const ok = (await call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, { customerId: r.customer.id })).json().data; // no shareEnquiry
     const t0 = (await login('9333333333', ok.tempPassword)).json().token;
     const t = (await as(t0, 'POST', '/api/portal/me/password', { currentPassword: ok.tempPassword, newPassword: 'kiran-pass-1' })).json().token;
     expect((await as(t, 'GET', '/api/portal/requests')).json().data).toHaveLength(0);

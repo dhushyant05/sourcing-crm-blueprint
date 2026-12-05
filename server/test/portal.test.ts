@@ -2,29 +2,33 @@ import { describe, expect, it } from 'vitest';
 import { PNG, PW, SUP, form, setup } from './portal-helpers.js';
 
 describe('customer portal: login requests and manual provisioning', () => {
-  it('enquiry raises a request; only India admin / super admin approve; temp password must be changed; sessions revoke', async () => {
+  it('enquiry raises a request; only super admin / Marketplace Team approve; temp password must be changed; sessions revoke', async () => {
     const { call, as, enquire, login } = await setup();
     const e = await enquire('Asha', '9876543210', 'Asha Traders');
     expect(e.loginRequested).toBe(true);
     expect((await call('ia', 'GET', '/api/notifications')).json().data.some((n: any) => n.kind === 'LOGIN_REQUEST' && n.leadRef === e.reference)).toBe(true);
-    for (const who of ['is', 'ca', 'cs']) expect((await call(who, 'GET', '/api/portal-admin/login-requests')).statusCode).toBe(403);
-    const list = (await call('ia', 'GET', '/api/portal-admin/login-requests')).json().data;
+    for (const who of ['ca', 'cs']) expect((await call(who, 'GET', '/api/portal-admin/login-requests')).statusCode).toBe(403);
+    // India roles see the queue read-only only with customer-view rights (India admin yes, India staff by default no).
+    expect((await call('ia', 'GET', '/api/portal-admin/login-requests')).json().data[0].canDecide).toBe(false);
+    expect((await call('is', 'GET', '/api/portal-admin/login-requests')).statusCode).toBe(403);
+    const list = (await call('sa', 'GET', '/api/portal-admin/login-requests')).json().data;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ status: 'PENDING', leadRef: e.reference, hasLogin: false });
     expect(list[0].customer?.id).toBeTruthy(); // linked to the auto-built directory customer
     // A repeat enquiry from the same phone does not create a second open request.
     await enquire('Asha', '9876543210', 'Asha Traders');
     expect((await call('sa', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data).toHaveLength(1);
-    // China can never approve, India staff neither.
+    // China can never approve, India staff / India admin neither.
+    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, { customerId: list[0].customer.id })).statusCode).toBe(403);
     expect((await call('is', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, {})).statusCode).toBe(403);
     // Nothing is inferred: the admin must name the verified customer (or create one).
-    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, {})).json().code).toBe('customer_required');
-    const ok = await call('ia', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, { customerId: list[0].customer.id });
+    expect((await call('sa', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, {})).json().code).toBe('customer_required');
+    const ok = await call('sa', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, { customerId: list[0].customer.id });
     expect(ok.statusCode).toBe(200);
     const { tempPassword, login: lv } = ok.json().data;
     expect(tempPassword).toMatch(/^[A-Za-z2-9]{12}$/);
     expect(JSON.stringify(lv)).not.toMatch(/hash/i);
-    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, { createNew: true })).statusCode).toBe(409);
+    expect((await call('sa', 'POST', `/api/portal-admin/login-requests/${list[0].id}/approve`, { createNew: true })).statusCode).toBe(409);
     // Wrong password / unknown phone → 401; right one with +91 or spaces works (phone key).
     expect((await login('9876543210', 'nope-nope')).statusCode).toBe(401);
     const l = await login('+91 98765 43210', tempPassword);
@@ -62,9 +66,10 @@ describe('customer portal: login requests and manual provisioning', () => {
   it('reject needs a reason; login brute force is rate limited', async () => {
     const { app, call, enquire } = await setup();
     await enquire('Ravi', '9123456789', 'Ravi Co');
-    const r = (await call('ia', 'GET', '/api/portal-admin/login-requests')).json().data[0];
-    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${r.id}/reject`, {})).statusCode).toBe(400);
-    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${r.id}/reject`, { reason: 'Not a real buyer' })).json().data.status).toBe('REJECTED');
+    const r = (await call('sa', 'GET', '/api/portal-admin/login-requests')).json().data[0];
+    expect((await call('ia', 'POST', `/api/portal-admin/login-requests/${r.id}/reject`, { reason: 'x' })).statusCode).toBe(403);
+    expect((await call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/reject`, {})).statusCode).toBe(400);
+    expect((await call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/reject`, { reason: 'Not a real buyer' })).json().data.status).toBe('REJECTED');
     const codes = [];
     for (let i = 0; i < 7; i++) codes.push((await app.inject({ method: 'POST', url: '/api/portal/auth/login', remoteAddress: '10.9.9.9', payload: { phone: '9123456789', password: 'x' } })).statusCode);
     expect(codes.slice(0, 5)).toEqual([401, 401, 401, 401, 401]);

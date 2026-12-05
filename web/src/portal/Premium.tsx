@@ -173,44 +173,47 @@ export function PremiumDetail({ id, go }: { id: string; go: (h: string) => void 
 }
 
 /** New-customer registration: email verified by a one-time code (mobile collected; verified later when switched on). */
-export function Register({ status, onDone, onCancel }: { status: SignupStatus; onDone: () => void; onCancel: () => void }) {
-  const [step, setStep] = useState<'details' | 'code'>('details'), [form, setForm] = useState({ name: '', company: '', city: '', email: '', phone: '', password: '', again: '' });
-  const [code, setCode] = useState(''), [wait, setWait] = useState(0), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null), [note, setNote] = useState<string | null>(null);
-  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
+export function Register({ onCancel }: { status?: SignupStatus | null; onDone?: () => void; onCancel: () => void }) {
+  const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', city: '', gst: '', website: '' });
+  const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
-  const send = async () => { setBusy(true); setErr(null); try { const r = await signup.generate(form.email); setWait(r.resendInSec); setStep('code'); setNote(`We sent a ${status.codeLength}-digit code to ${form.email}. It is valid for ${status.validityMinutes} minutes.`); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); } };
-  const details = (e: FormEvent) => { e.preventDefault(); if (form.password.length < 8) return setErr('Use a password of at least 8 characters.'); if (form.password !== form.again) return setErr('The passwords do not match.'); void send(); };
-  const finish = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true); setErr(null);
-    try { const v = await signup.verify(form.email, code); await signup.register({ ...form, emailTicket: v.ticket }); onDone(); }
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(null);
+    const digits = form.phone.replace(/[\s\-().]/g, '').replace(/^(\+91|91(?=\d{10}$)|0(?=\d{10}$))/, '');
+    if (!form.name.trim()) return setErr('Enter your name.');
+    if (!/^[6-9]\d{9}$/.test(digits)) return setErr('Enter a valid 10-digit Indian mobile number (+91 optional).');
+    if (!/^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/.test(form.email.trim())) return setErr('Enter a valid email address.');
+    if (form.gst.trim() && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(form.gst.trim().replace(/\s/g, ''))) return setErr('Enter a valid 15-character GSTIN, or leave it empty.');
+    setBusy(true);
+    try { const r = await signup.register({ ...form, name: form.name.trim(), email: form.email.trim() }); setDone(r.message); }
     catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
+  if (done) return (
+    <div data-testid="portal-register-done" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+      <CheckCircle2 className="text-emerald-600" size={28} />
+      <h1 className="mt-2 text-xl font-semibold text-ink-900">Registration received</h1>
+      <p className="mt-2 text-sm text-ink-700">{done}</p>
+      <p className="mt-2 text-xs text-ink-500">Your account is pending verification. You can sign in once you receive the email with your login details.</p>
+      <button className="mt-4 text-sm font-medium text-brand-600 underline" onClick={onCancel}>Back to sign in</button>
+    </div>
+  );
   return (
     <div data-testid="portal-register">
       <h1 className="text-2xl font-semibold text-ink-900">Create your account</h1>
-      <p className="mb-6 mt-1 text-sm text-ink-500">New to Source Easy? Register once with your email and mobile. After that you sign in with your password.</p>
-      {step === 'details' ? (
-        <form onSubmit={details} className="space-y-4">
-          <div><Lbl htmlFor="r-name">Your name *</Lbl><input id="r-name" required value={form.name} onChange={set('name')} autoComplete="name" className={field} /></div>
-          <div className="grid gap-4 sm:grid-cols-2"><div><Lbl htmlFor="r-co">Company</Lbl><input id="r-co" value={form.company} onChange={set('company')} autoComplete="organization" className={field} /></div>
-            <div><Lbl htmlFor="r-city">City</Lbl><input id="r-city" value={form.city} onChange={set('city')} className={field} /></div></div>
-          <div><Lbl htmlFor="r-email">Email *</Lbl><input id="r-email" type="email" required value={form.email} onChange={set('email')} autoComplete="email" className={field} /></div>
-          <div><Lbl htmlFor="r-phone">Mobile number *</Lbl><input id="r-phone" type="tel" required value={form.phone} onChange={set('phone')} autoComplete="tel" placeholder="98765 43210" className={field} /></div>
-          <div className="grid gap-4 sm:grid-cols-2"><div><Lbl htmlFor="r-pw">Password *</Lbl><input id="r-pw" type="password" required minLength={8} value={form.password} onChange={set('password')} autoComplete="new-password" className={field} /></div>
-            <div><Lbl htmlFor="r-pw2">Password again *</Lbl><input id="r-pw2" type="password" required minLength={8} value={form.again} onChange={set('again')} autoComplete="new-password" className={field} /></div></div>
-          {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
-          <button disabled={busy} className={`${primary} w-full`}><Mail size={18} />{busy ? 'Sending code…' : 'Send email code'}</button>
-        </form>
-      ) : (
-        <form onSubmit={finish} className="space-y-4" data-testid="portal-register-otp">
-          {note && <p className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800">{note}</p>}
-          <div><Lbl htmlFor="r-otp">Email code</Lbl><input id="r-otp" inputMode="numeric" autoComplete="one-time-code" pattern="\d*" maxLength={status.codeLength} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className={`${field} text-center text-2xl tracking-[0.5em]`} /></div>
-          {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
-          <button disabled={busy || code.length !== status.codeLength} className={`${primary} w-full`}>{busy ? 'Creating account…' : 'Verify and create account'}</button>
-          <div className="flex justify-between text-sm"><button type="button" className="text-ink-500" onClick={() => { setStep('details'); setCode(''); }}>Change details</button>
-            <button type="button" disabled={wait > 0 || busy} className="text-brand-600 disabled:text-ink-400" onClick={() => void send()}>{wait > 0 ? `Resend in ${wait}s` : 'Resend code'}</button></div>
-        </form>
-      )}
+      <p className="mb-6 mt-1 text-sm text-ink-500">Register once. Our team will call your mobile number to verify you and email your login details.</p>
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <div><Lbl htmlFor="r-name">Your name *</Lbl><input id="r-name" required value={form.name} onChange={set('name')} autoComplete="name" className={field} /></div>
+        <div><Lbl htmlFor="r-phone">Mobile number *</Lbl><input id="r-phone" type="tel" required value={form.phone} onChange={set('phone')} autoComplete="tel" placeholder="+91 98765 43210" className={field} /></div>
+        <div><Lbl htmlFor="r-email">Email *</Lbl><input id="r-email" type="email" required value={form.email} onChange={set('email')} autoComplete="email" placeholder="you@company.com" className={field} /></div>
+        <div className="grid gap-4 sm:grid-cols-2"><div><Lbl htmlFor="r-co">Company</Lbl><input id="r-co" value={form.company} onChange={set('company')} autoComplete="organization" className={field} /></div>
+          <div><Lbl htmlFor="r-city">City</Lbl><input id="r-city" value={form.city} onChange={set('city')} className={field} /></div></div>
+        <div><Lbl htmlFor="r-gst">GSTIN (optional)</Lbl><input id="r-gst" value={form.gst} onChange={set('gst')} className={`${field} uppercase`} maxLength={15} /></div>
+        {/* Honeypot: hidden from people, bots fill it. */}
+        <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}><label htmlFor="r-web">Website</label><input id="r-web" tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} /></div>
+        {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
+        <button disabled={busy} data-testid="portal-register-submit" className={`${primary} w-full`}><Mail size={18} />{busy ? 'Sending…' : 'Register'}</button>
+      </form>
+      <p className="mt-4 text-xs text-ink-500">Mobile number and email are required. We verify every account by phone before it is activated.</p>
       <p className="mt-6 text-sm text-ink-500">Already have a login? <button className="text-brand-600 underline" onClick={onCancel}>Sign in</button></p>
     </div>
   );

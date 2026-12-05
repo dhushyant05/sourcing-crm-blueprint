@@ -13,6 +13,7 @@ import { openChatDock } from '../lib/chat-dock';
 /** Text uses only the SE reference + product summary (never customer details), so it is safe for China recipients. */
 export function notifText(t: (k: string, o?: any) => string, n: AppNotification) {
   const ref = n.leadRef ?? '—', office = n.office === 'CHINA' ? t('leads.officeChina') : t('leads.officeIndia');
+  if (n.kind === 'CUSTOMER_REGISTRATION') return t('notif.customerRegistration', { name: n.product ?? '', defaultValue: 'New customer registration: {{name}}' });
   if (n.kind === 'QUEUE') return n.byName ? t('notif.QUEUE', { ref, office }) : t('notif.newEnquiry', { ref });
   const base = t(n.byName ? `notif.${n.kind}` : `notif.${n.kind}_nobody`, { by: n.byName, ref });
   const d = n.detail ? String(n.detail) : '';
@@ -96,6 +97,7 @@ export function NotificationBell({ openLead }: { openLead: (id: string) => void 
   const openTarget = (n: AppNotification) => {
     if (n.kind === 'SHIP_READY' && n.leadId) { sessionStorage.openChinaShippingRequest = n.leadId; location.hash = '/shipping'; dispatchEvent(new CustomEvent('open-china-shipping-request', { detail: n.leadId })); return; }
     if ((n.kind === 'SHIP_REQUEST' || n.kind === 'SHIP_REQUEST_UPDATE' || n.kind === 'SHIP_SLA_WARN' || n.kind === 'SHIP_SLA_BREACH') && n.leadId) { sessionStorage.openShippingRequest = n.leadId; location.hash = '/shipping'; dispatchEvent(new CustomEvent('open-shipping-request', { detail: n.leadId })); return; }
+    if (n.kind === 'CUSTOMER_REGISTRATION') { location.hash = '/customers'; return; }
     if (n.kind === 'CHAT_MESSAGE' && n.conversationId && !n.leadId) { openChatDock({ conversationId: n.conversationId }); return; }
     if (n.kind === 'CHAT_MESSAGE' && n.conversationId && n.leadId) { openChatDock({ leadId: n.leadId, conversationId: n.conversationId }); return; }
     if (n.leadId) openLead(n.leadId);

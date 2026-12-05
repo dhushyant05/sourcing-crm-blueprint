@@ -6,7 +6,7 @@ const PW = 'correct-horse-1';
 describe('India owner for public enquiries', () => {
   it('unowned public lead: staff takes it, admin reassigns, raiser + SLA + bell follow, China still available', async () => {
     const { db, bus, users } = await testEnv();
-    const app = await buildApp({ db, bus, users, jwtSecret: 'x'.repeat(40) });
+    const app = await buildApp({ allowAnonymousRequests: true, db, bus, users, jwtSecret: 'x'.repeat(40) });
     const ids: Record<string, string> = {}, tok: Record<string, string> = {};
     for (const [e, r] of [['sa', 'SUPER_ADMIN'], ['ia', 'INDIA_ADMIN'], ['is', 'INDIA_STAFF'], ['is2', 'INDIA_STAFF'], ['cs', 'CHINA_STAFF']] as const) {
       ids[e] = (await users.create(`${e}@x.in`, e, r as any, PW)).id;

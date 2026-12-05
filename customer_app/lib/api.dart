@@ -97,11 +97,10 @@ class PortalApi {
   Future<List<Json>> trendingVideos() async => ((await _public('GET', '/api/public/trending-videos'))['data'] as List? ?? []).cast<Json>();
   Future<List<Json>> catalogBanners() async => ((await _public('GET', '/api/public/catalog/banners'))['data'] as List).cast<Json>();
   Future<List<Json>> catalogGreetings() async => ((await _public('GET', '/api/public/greetings'))['data'] as List? ?? []).cast<Json>();
+  /// Product enquiries need a verified customer login (anonymous requests are closed on the server).
   Future<Json> catalogEnquire(String id, Json body) async {
-    if (token != null) {
-      try { return await call('POST', '/api/portal/catalog/enquire', body: {'productId': id, ...body}); } catch (_) {}
-    }
-    return _public('POST', '/api/public/catalog/products/${_e(id)}/enquire', body: body);
+    if (token == null) throw PortalError('Please log in or register to raise a request.', 401, 'login_required');
+    return call('POST', '/api/portal/catalog/enquire', body: {'productId': id, ...body});
   }
 
   Map<String, String> get _auth => {if (token != null) 'authorization': 'Bearer $token'};
@@ -175,7 +174,7 @@ class PortalApi {
   /// Swaps the current token for a fresh one (same session kind). Revoked sessions get 401 and sign out.
   Future<void> renew() async { final j = await call('POST', '/api/portal/me/renew'); token = j['token'] as String? ?? token; }
 
-  // ---- New-customer registration (email one-time code; mobile collected, verified later) ----
+  // ---- New-customer registration (manual verification by the Source Easy team) ----
   Future<Json> _anon(String path, Json body) async {
     final r = await _client.post(_u(path), headers: {'content-type': 'application/json', 'accept': 'application/json'}, body: jsonEncode(body)).timeout(const Duration(seconds: 30));
     return _handle(r);
@@ -184,9 +183,8 @@ class PortalApi {
     final r = await _client.get(_u('/api/portal/auth/register/status'), headers: {'accept': 'application/json'}).timeout(const Duration(seconds: 30));
     return (await _handle(r))['data'] as Json;
   }
-  Future<Json> signupSendCode(String email) => _anon('/api/portal/auth/register/otp/generate', {'channel': 'email', 'email': email});
-  Future<String> signupVerify(String email, String otp) async => (await _anon('/api/portal/auth/register/otp/verify', {'channel': 'email', 'email': email, 'otp': otp}))['ticket'] as String;
-  Future<Json> register(Json body) async { final j = await _anon('/api/portal/auth/register', {...body, 'app': true}); token = j['token'] as String?; return j; }
+  /// Manual verification: creates a PENDING registration only (no session, no password).
+  Future<Json> register(Json body) => _anon('/api/portal/auth/register', {...body, 'app': true});
 
   // ---- Premium "Source a product" ----
   Future<Json> premiumPublic() async => (await _public('GET', '/api/public/premium'))['data'] as Json;

@@ -49,10 +49,10 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 16),
           FilledButton(key: const Key('login-submit'), onPressed: _busy ? null : _go, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), child: Text(_busy ? 'Signing in…' : 'Sign in')),
           const SizedBox(height: 16),
-          if (_signup?['enabled'] == true) OutlinedButton(key: const Key('login-register'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(session: widget.session, status: _signup!))), child: const Text('New customer? Create an account')),
-          if (_signup?['enabled'] == true) const SizedBox(height: 12),
-          Text(_signup?['enabled'] == true ? 'Existing customer without a login? Contact your Source Easy manager.' : 'No login yet? Ask for one on the enquiry form at sourceeasy.in, or contact your Source Easy manager.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          OutlinedButton(key: const Key('login-register'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RegisterScreen(session: widget.session, status: _signup))), child: const Text('New customer? Create an account')),
+          const SizedBox(height: 12),
+          Text('Sourcing and shipping requests need a verified customer login. Forgot your password? Contact Source Easy.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ])))))),
       );
 }

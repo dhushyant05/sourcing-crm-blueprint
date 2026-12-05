@@ -9,6 +9,7 @@ import { PortalGreeting } from '../greetings/Portal';
 import { SupportWidget } from '../support/SupportWidget';
 import { PremiumDetail, PremiumList, PremiumNew, Register } from './Premium';
 import { signup, type SignupStatus } from '../premium/api';
+import { takePrefill } from '../components/RequestGate';
 import { Dashboard, ManufacturerCard, PortalBell } from './Inbox';
 import { openSupportWidget } from '../support/open-support';
 
@@ -79,7 +80,7 @@ function Login({ api, onIn }: { api: PortalApi; onIn: (mustChange: boolean) => v
             <p className="text-sm font-semibold text-ink-900">Customer portal</p>
             <p className="mt-1 text-xs leading-relaxed text-ink-600">Raise sourcing and shipping requests, review quote PDFs, track the timeline, and see order value and payment status.</p>
           </div>
-{regMode && reg?.enabled ? <Register status={reg} onDone={() => onIn(false)} onCancel={() => setRegMode(false)} /> : <>
+{regMode ? <Register status={reg} onCancel={() => setRegMode(false)} /> : <>
           <h1 className="text-2xl font-semibold text-ink-900">Sign in</h1>
           <p className="mb-6 mt-1 text-sm text-ink-500">Use your mobile number (or registered email) and password.</p>
           <form onSubmit={submit} className="space-y-4" data-testid="portal-login">
@@ -90,8 +91,8 @@ function Login({ api, onIn }: { api: PortalApi; onIn: (mustChange: boolean) => v
             {err && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{err}</p>}
             <button disabled={busy} className={`${primary} w-full`}>{busy ? 'Signing in…' : 'Sign in'}</button>
           </form>
-          {reg?.enabled && <p className="mt-6 text-sm text-ink-500">New customer? <button type="button" className="font-medium text-brand-600 underline" onClick={() => setRegMode(true)} data-testid="portal-register-link">Create an account</button></p>}
-          <p className="mt-6 text-sm text-ink-500">{reg?.enabled ? 'Existing customer without a login?' : 'No login yet?'} Tick “Request a customer portal login” when you send an enquiry on <a className="text-brand-600 underline" href="/#contact">our website</a>. Forgot your password? Contact Source Easy and we will reset it.</p>
+          <p className="mt-6 text-sm text-ink-500">New customer? <button type="button" className="font-medium text-brand-600 underline" onClick={() => setRegMode(true)} data-testid="portal-register-link">Create an account</button></p>
+          <p className="mt-6 text-sm text-ink-500">Sourcing and shipping requests need a verified customer login. Forgot your password? Contact Source Easy and we will reset it.</p>
 </>}
           <div className="mt-6 rounded-xl border border-ink-100 p-4"><a href="/download/source-easy-customer.apk" download data-testid="portal-customer-apk" className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-brand-600 px-4 font-medium text-brand-700 hover:bg-brand-50">Customer Android App (APK)</a><p className="mt-2 text-xs text-ink-500">Direct download from sourceeasy.in (not on Google Play). Android may ask you to allow installs from your browser.</p></div>
         </div>
@@ -170,6 +171,7 @@ function Home({ list, ships, go, api, refreshKey }: { list: PortalRequest[] | nu
 }
 
 function NewRequest({ api, done, cancel }: { api: PortalApi; done: (r: PortalRequest) => void; cancel: () => void }) {
+  const [pre] = useState(takePrefill); // product / quantity carried over from a public product page
   const [files, setFiles] = useState<File[]>([]), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const pick = useRef<HTMLInputElement>(null), cam = useRef<HTMLInputElement>(null);
   const add = (l: FileList | null) => {
@@ -192,16 +194,16 @@ function NewRequest({ api, done, cancel }: { api: PortalApi; done: (r: PortalReq
     <form onSubmit={submit} className="space-y-4" data-testid="portal-new-form">
       <button type="button" onClick={cancel} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button>
       <h1 className="text-xl font-semibold text-ink-900">New sourcing request</h1>
-      <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-prod">What do you need? *</label><textarea id="n-prod" name="product" rows={3} required className={`${field} py-3`} placeholder="Product, size, material, colour…" /></div>
+      <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-prod">What do you need? *</label><textarea id="n-prod" name="product" rows={3} required defaultValue={pre.product} className={`${field} py-3`} placeholder="Product, size, material, colour…" /></div>
       <div className="grid grid-cols-2 gap-3">
-        <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-qty">Quantity</label><input id="n-qty" name="quantity" inputMode="numeric" className={field} /></div>
+        <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-qty">Quantity</label><input id="n-qty" name="quantity" inputMode="numeric" defaultValue={pre.quantity} className={field} /></div>
         <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-unit">Unit</label><select id="n-unit" name="unit" className={field}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></div>
         <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-price">Target price (optional)</label><input id="n-price" name="targetPrice" inputMode="decimal" className={field} /></div>
         <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-cur">Currency</label><select id="n-cur" name="currency" className={field}><option>INR</option><option>USD</option><option>CNY</option></select></div>
       </div>
       <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-city">Delivery city</label><input id="n-city" name="deliveryCity" className={field} /></div>
       <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-ref">Reference link (optional)</label><input id="n-ref" name="referenceUrl" type="url" placeholder="https://" className={field} /></div>
-      <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-msg">Notes</label><textarea id="n-msg" name="message" rows={2} className={`${field} py-3`} /></div>
+      <div><label className="mb-1 block text-xs font-medium text-ink-600" htmlFor="n-msg">Notes</label><textarea id="n-msg" name="message" rows={2} defaultValue={pre.message} className={`${field} py-3`} /></div>
       <div>
         <span className="mb-1 block text-xs font-medium text-ink-600">Photos, videos, documents (up to {MAX_FILES})</span>
         <div className="grid grid-cols-2 gap-2">
@@ -316,11 +318,11 @@ export function Portal() {
   // ?next=find-supplier|source-product|premium lands on the matching request form after sign-in.
   const afterLogin = () => {
     const q = new URLSearchParams(location.search); const n = q.get('next');
-    const dest = n === 'source-product' || n === 'find-supplier' || n === 'premium' ? '#/premium/new/source-product' : null;
+    const dest = n === 'source-product' || n === 'find-supplier' || n === 'premium' ? '#/premium/new/source-product' : n === 'new' ? '#/new' : n === 'shipping' ? '#/s/new' : null;
     if (dest) { history.replaceState(null, '', '/portal' + dest); setView(fromHash()); }
     else if (q.has('register')) history.replaceState(null, '', '/portal' + location.hash);
   };
-  useEffect(() => { if (signedIn && /^(premium|find-supplier|source-product)$/.test(new URLSearchParams(location.search).get('next') ?? '')) afterLogin(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (signedIn && /^(premium|find-supplier|source-product|new|shipping)$/.test(new URLSearchParams(location.search).get('next') ?? '')) afterLogin(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!signedIn) return <Login api={api} onIn={() => { setSignedIn(true); afterLogin(); }} />;
   if (!me) return <p className="p-8 text-sm text-ink-400">Loading…</p>;
   if (me.mustChangePassword || pw) return <ChangePassword api={api} forced={me.mustChangePassword} onDone={() => { setPw(false); void api.me().then(setMe); setFlash('Password saved.'); }} onCancel={me.mustChangePassword ? undefined : () => setPw(false)} />;

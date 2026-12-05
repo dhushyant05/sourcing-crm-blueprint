@@ -22,7 +22,7 @@ export async function setup(extra: Record<string, unknown> & { makeNotifier?: (d
   const { db, bus, users } = await testEnv(false);
   const { makeNotifier, ...rest } = extra; if (makeNotifier) rest.notifier = makeNotifier(db);
   const uploadsDir = mkdtempSync(join(tmpdir(), 'portal-'));
-  const app = await buildApp({ db, bus, users, jwtSecret: 'x'.repeat(40), uploadsDir, ...rest });
+  const app = await buildApp({ allowAnonymousRequests: true, db, bus, users, jwtSecret: 'x'.repeat(40), uploadsDir, ...rest });
   opened.push(app);
   const ids: Record<string, string> = {};
   for (const [e, r] of [['sa', 'SUPER_ADMIN'], ['ia', 'INDIA_ADMIN'], ['is', 'INDIA_STAFF'], ['ca', 'CHINA_ADMIN'], ['cs', 'CHINA_STAFF']] as const) ids[e] = (await users.create(`${e}@x.in`, `Staff ${e}`, r, PW)).id;
@@ -38,8 +38,8 @@ export async function setup(extra: Record<string, unknown> & { makeNotifier?: (d
   /** Enquiry → approve → first login → change password; returns a ready portal token. */
   const customer = async (name: string, phone: string, company: string) => {
     const e = await enquire(name, phone, company);
-    const req = (await call('ia', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data.find((r: any) => r.leadRef === e.reference);
-    const ok = (await call('ia', 'POST', `/api/portal-admin/login-requests/${req.id}/approve`, { customerId: req.customer.id, shareEnquiry: true })).json().data;
+    const req = (await call('sa', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data.find((r: any) => r.leadRef === e.reference);
+    const ok = (await call('sa', 'POST', `/api/portal-admin/login-requests/${req.id}/approve`, { customerId: req.customer.id, shareEnquiry: true })).json().data;
     const t0 = (await login(phone, ok.tempPassword)).json().token;
     const ch = (await as(t0, 'POST', '/api/portal/me/password', { currentPassword: ok.tempPassword, newPassword: `${company}-new-pass` })).json();
     return { token: ch.token as string, ref: e.reference as string, customerId: ok.login.customerId as string, password: `${company}-new-pass` };

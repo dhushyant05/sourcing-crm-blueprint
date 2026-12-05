@@ -3,7 +3,7 @@ import { GitMerge, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useApp, useLoad } from '../lib/store';
 import { useTranslation } from 'react-i18next';
 import { Avatar, Chip, Empty, Field, PageHeader, SlideOver, TableSkeleton } from '../components/ui';
-import { LoginRequests, PortalLoginCard, usePortalAdmin } from '../components/PortalAdmin';
+import { LoginRequests, PortalLoginCard, useRegistrationsView } from '../components/PortalAdmin';
 import type { Customer } from '../lib/types';
 
 const fmtDate = (s?: string | null) => (s ? new Date(s).toLocaleDateString() : '—');
@@ -17,7 +17,7 @@ export function Customers({ search, openLead }: { search: string; openLead: (id:
   const { api, perms } = useApp();
   const { t } = useTranslation();
   const canEdit = perms.can('customers.edit');
-  const portalAdmin = usePortalAdmin();
+  const regView = useRegistrationsView();
   const { data, reload } = useLoad(() => api.customers(), [api]);
   const [openId, setOpenId] = useState<string | null>(() => { const id = sessionStorage.openCustomer ?? null; delete sessionStorage.openCustomer; return id; });
   useEffect(() => { const h = (e: Event) => { delete sessionStorage.openCustomer; setOpenId((e as CustomEvent<string>).detail); }; addEventListener('open-customer', h); return () => removeEventListener('open-customer', h); }, []);
@@ -40,7 +40,7 @@ export function Customers({ search, openLead }: { search: string; openLead: (id:
         actions={<div className="flex gap-2">
           <button data-testid="customers-due" className={due ? 'btn-primary' : 'btn-outline'} onClick={() => setDue(!due)}>{t('customers.duesFilter', { n: pending })}</button>
           {canEdit && <button data-testid="customer-add" className="btn-primary" onClick={() => startEdit()}><Plus size={16} />{t('customers.add')}</button>}</div>} />
-      {portalAdmin && <LoginRequests onChanged={reload} />}
+      {regView && <LoginRequests onChanged={reload} />}
       <div className="card overflow-hidden">
         {!data ? <TableSkeleton /> : !rows?.length ? <Empty title={t('customers.none')} /> : (
           <table data-testid="customers-table" className="rtable w-full text-sm">

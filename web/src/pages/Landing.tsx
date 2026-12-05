@@ -5,7 +5,7 @@ import { LanguageSwitch } from '../components/LanguageSwitch';
 
 // Customer-facing entry points (separate from the staff app/login).
 const PORTAL = '/portal';
-import { EnquiryForm } from '../components/EnquiryForm';
+import { RequestGate } from '../components/RequestGate';
 import { PublicGreeting } from '../greetings/Public';
 
 const PHONE = '+91 72995 41489', TEL = '+917299541489', EMAIL = 'fortuneengineering05@gmail.com';
@@ -116,7 +116,7 @@ export function Landing() {
               </ul>
             </div>
           </div>
-          <EnquiryForm />
+          <div id="quote" className="self-start lg:col-span-3"><RequestGate /></div>
         </div>
       </Section>
 

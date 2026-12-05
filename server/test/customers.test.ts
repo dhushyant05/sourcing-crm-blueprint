@@ -6,7 +6,7 @@ const PW = 'correct-horse-1';
 describe('Customer directory (India side)', () => {
   it('auto-links + dedupes leads, side-locked visibility, permissions, add/edit/merge, pick on lead create', async () => {
     const { db, bus, users } = await testEnv(false);
-    const app = await buildApp({ db, bus, users, jwtSecret: 'x'.repeat(40) });
+    const app = await buildApp({ allowAnonymousRequests: true, db, bus, users, jwtSecret: 'x'.repeat(40) });
     const ids: Record<string, string> = {}, tok: Record<string, string> = {};
     for (const [e, r] of [['sa', 'SUPER_ADMIN'], ['ia', 'INDIA_ADMIN'], ['is', 'INDIA_STAFF'], ['ca', 'CHINA_ADMIN'], ['cs', 'CHINA_STAFF']] as const) {
       ids[e] = (await users.create(`${e}@x.in`, e, r as any, PW)).id;

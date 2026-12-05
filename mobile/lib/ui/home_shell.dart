@@ -3,6 +3,7 @@ import '../services/push.dart';
 import '../services/chat_outbox.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'screens/customers_screen.dart';
+import 'screens/registrations_screen.dart';
 import 'package:flutter/material.dart';
 import 'widgets/version_label.dart';
 
@@ -189,6 +190,7 @@ class MoreScreen extends StatelessWidget {
     return Scaffold(appBar: AppBar(title: Text(l.more)), body: ListView(children: [
       if (context.read<Session>().perms.canEditCatalog) tile(Icons.storefront_outlined, 'Products', const ProductsScreen()),
       if (context.read<Session>().perms.canSeeCustomers) tile(Icons.contacts_outlined, l.customers, const CustomersScreen()),
+      if (context.read<Session>().perms.canSeeRegistrations) tile(Icons.how_to_reg_outlined, 'Customer registrations', const RegistrationsScreen()),
       tile(Icons.local_shipping_outlined, l.shipping, const ShippingScreen()),
       const AdminSection(),
       tile(Icons.settings_outlined, l.settings, const SettingsScreen()),

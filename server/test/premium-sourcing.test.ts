@@ -98,47 +98,6 @@ describe('registration OTP (ported from sauravhathi/otp-service)', () => {
   });
 });
 
-describe('new-customer self-registration', () => {
-  it('is hidden when no email provider is configured (existing login flow unchanged)', async () => {
-    const e = await setup();
-    expect((await e.app.inject({ method: 'GET', url: '/api/portal/auth/register/status' })).json().data.enabled).toBe(false);
-    expect((await e.app.inject({ method: 'POST', url: '/api/portal/auth/register/otp/generate', payload: { email: 'x@y.in' } })).statusCode).toBe(503);
-    expect((await e.app.inject({ method: 'POST', url: '/api/portal/auth/register', payload: { name: 'X', email: 'x@y.in', phone: '9876543210', password: 'longpassword' } })).statusCode).toBe(503);
-  });
-  it('email OTP → register → password login by mobile or verified email; duplicates refused; no OTP at login', async () => {
-    const o = otpWith();
-    const e = await setup({ otp: o.svc });
-    const inj = (url: string, payload: any, ip = '9.9.9.9') => e.app.inject({ method: 'POST', url, payload, remoteAddress: ip });
-    expect((await e.app.inject({ method: 'GET', url: '/api/portal/auth/register/status' })).json().data).toMatchObject({ enabled: true, email: true, mobile: false });
-    const g = await inj('/api/portal/auth/register/otp/generate', { email: 'Buyer@Shop.in' });
-    expect(g.statusCode).toBe(200); expect(g.json().message).toBe('OTP is generated and sent to your email');
-    // Without a ticket, or with a ticket for another email → refused.
-    expect((await inj('/api/portal/auth/register', { name: 'Buyer', email: 'buyer@shop.in', phone: '98400 11111', password: 'buyer-pass-1' })).json().code).toBe('email_unverified');
-    const v = await inj('/api/portal/auth/register/otp/verify', { email: 'buyer@shop.in', otp: o.email.last.get('buyer@shop.in') });
-    expect(v.statusCode).toBe(200); expect(v.json().message).toBe('OTP is verified');
-    expect((await inj('/api/portal/auth/register', { name: 'Buyer', email: 'other@shop.in', phone: '98400 11111', password: 'buyer-pass-1', emailTicket: v.json().ticket })).json().code).toBe('email_unverified');
-    const r = await inj('/api/portal/auth/register', { name: 'Buyer', company: 'Shop Pvt', email: 'buyer@shop.in', phone: '98400 11111', password: 'buyer-pass-1', emailTicket: v.json().ticket, app: true });
-    expect(r.statusCode).toBe(201);
-    const me = (await e.as(r.json().token, 'GET', '/api/portal/me')).json().data;
-    expect(me).toMatchObject({ name: 'Buyer', email: 'buyer@shop.in', mustChangePassword: false, company: 'Shop Pvt' });
-    // Normal password login, no OTP: by mobile, and by the verified email.
-    expect((await e.login('9840011111', 'buyer-pass-1')).statusCode).toBe(200);
-    expect((await e.login('BUYER@shop.in', 'buyer-pass-1')).statusCode).toBe(200);
-    expect((await e.login('buyer@shop.in', 'wrong-pass')).statusCode).toBe(401);
-    // Duplicates.
-    expect((await inj('/api/portal/auth/register/otp/generate', { email: 'buyer@shop.in' }, '9.9.9.8')).statusCode).toBe(409);
-    await inj('/api/portal/auth/register/otp/generate', { email: 'two@shop.in' }, '9.9.9.7');
-    const v2 = (await inj('/api/portal/auth/register/otp/verify', { email: 'two@shop.in', otp: o.email.last.get('two@shop.in') }, '9.9.9.7')).json().ticket;
-    expect((await inj('/api/portal/auth/register', { name: 'Two', email: 'two@shop.in', phone: '9840011111', password: 'buyer-pass-2', emailTicket: v2 }, '9.9.9.7')).statusCode).toBe(409);
-    // A new CRM customer was created and audited.
-    const audit = await e.db.all("SELECT action FROM portal_audit WHERE action LIKE 'SIGNUP%' OR action = 'SELF_REGISTERED'");
-    expect(audit.map((a: any) => a.action)).toEqual(expect.arrayContaining(['SIGNUP_OTP_SENT', 'SIGNUP_OTP_VERIFIED', 'SELF_REGISTERED']));
-    // App sessions renew silently.
-    const renewed = await e.as(r.json().token, 'POST', '/api/portal/me/renew');
-    expect(renewed.statusCode).toBe(200); expect(typeof renewed.json().token).toBe('string');
-  });
-});
-
 describe('Cashfree', () => {
   it('verifies webhook signatures on the raw body and rejects stale/forged ones', () => {
     const body = '{"data":{"order":{"order_id":"X"}}}', ts = String(Date.now());

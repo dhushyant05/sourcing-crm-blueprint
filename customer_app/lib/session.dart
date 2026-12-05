@@ -49,16 +49,6 @@ class Session extends ChangeNotifier {
     try { final before = api.token; await api.renew(); if (api.token != null && api.token != before) await store.write(tokenKey, api.token!); } catch (_) {}
   }
 
-  /// New customer: email verified by a one-time code, then signed in straight away (persistent app session).
-  Future<void> register(Json body) async {
-    final j = await api.register(body);
-    await store.write(tokenKey, api.token!);
-    me = {...?(j['customer'] as Json?)};
-    try { me = await api.me(); } catch (_) {}
-    notice = null;
-    notifyListeners();
-  }
-
   Future<void> signIn(String phone, String password) async {
     final j = await api.login(phone.trim(), password);
     await store.write(tokenKey, api.token!);

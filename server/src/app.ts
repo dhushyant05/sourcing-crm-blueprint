@@ -49,7 +49,7 @@ import { registerPublicSupplier, registerStaffSupplier } from './supplier-routes
 import { registerCatalogSeo } from './catalog-seo.js';
 import { registerPublicTrendingVideos, registerStaffTrendingVideos } from './trending-videos.js';
 import { OtpService, otpConfigFromEnv, emailOtpFromEnv, smsOtpFromEnv } from './otp.js';
-import { registerCustomerSignup, signupEnabled } from './customer-register.js';
+import { registerCustomerSignup } from './customer-register.js';
 import { Cashfree, cashfreeConfigFromEnv } from './cashfree.js';
 import { Razorpay, razorpayConfigFromEnv } from './razorpay.js';
 import { PaymentSettings, registerGatewayAdmin } from './payment-settings.js';
@@ -59,6 +59,8 @@ import { syncSourcingDrafts, backfillSourcingDrafts, repairSourcingDrafts, linkS
 import { recordEnquiryEvent } from './catalog-engagement.js';
 
 export interface AppOptions {
+  /** TESTS ONLY: re-open the old anonymous enquiry endpoints. Production keeps every sourcing / shipping / quote request behind an approved customer login. */
+  allowAnonymousRequests?: boolean;
   db: Db;
   bus: Bus;
   users: UserStore;
@@ -121,7 +123,7 @@ export async function buildApp(o: AppOptions) {
   // ---- Lead ownership (raisedBy / assignedTo) + notifications ----
   const assign = new AssignStore(o.db, o.bus);
   const push = o.push ?? new PushStore(o.db);
-  const KIND_EN: Record<string, string> = { CHAT_MESSAGE: 'New chat message', ORDER_UPDATE: 'Order updated', ORDER_SHIPPED: 'Order shipped', SHIPMENT_UPDATE: 'Shipment updated', ORDER_NEW: 'New order', ASSIGNED: 'Lead assigned to you', QUEUE: 'New lead in queue', RETURNED: 'Lead returned', QUOTE_ACCEPTED: 'Quote accepted', QUOTE_REJECTED: 'Quote rejected', LEAD_CLOSED: 'Lead closed', LEAD_COMPLETED: 'Lead completed', FOLLOW_UP: 'Follow-up due', REVISE_REQUESTED: 'Revision requested', SENT_BACK: 'Sent back — needs info', INFO_PROVIDED: 'Info added — lead re-sent', QUOTE_REVISED: 'Quote revised', SLA_WARN: 'SLA warning', SLA_BREACH: 'SLA breached', PRIORITY: 'Priority changed', LOGIN_REQUEST: 'Customer portal login requested', PORTAL_REQUEST: 'New request from customer portal', SHIP_REQUEST: 'New shipping request', SHIP_REQUEST_UPDATE: 'Shipping request updated', SHIP_SLA_WARN: 'Shipping request SLA warning', SHIP_SLA_BREACH: 'Shipping request SLA breached', SHIP_READY: 'Shipping request ready to book', PREMIUM_PAID: 'Source a product request paid', PREMIUM_NEW: 'New Source a product request' };
+  const KIND_EN: Record<string, string> = { CUSTOMER_REGISTRATION: 'New customer registration', CHAT_MESSAGE: 'New chat message', ORDER_UPDATE: 'Order updated', ORDER_SHIPPED: 'Order shipped', SHIPMENT_UPDATE: 'Shipment updated', ORDER_NEW: 'New order', ASSIGNED: 'Lead assigned to you', QUEUE: 'New lead in queue', RETURNED: 'Lead returned', QUOTE_ACCEPTED: 'Quote accepted', QUOTE_REJECTED: 'Quote rejected', LEAD_CLOSED: 'Lead closed', LEAD_COMPLETED: 'Lead completed', FOLLOW_UP: 'Follow-up due', REVISE_REQUESTED: 'Revision requested', SENT_BACK: 'Sent back — needs info', INFO_PROVIDED: 'Info added — lead re-sent', QUOTE_REVISED: 'Quote revised', SLA_WARN: 'SLA warning', SLA_BREACH: 'SLA breached', PRIORITY: 'Priority changed', LOGIN_REQUEST: 'Customer portal login requested', PORTAL_REQUEST: 'New request from customer portal', SHIP_REQUEST: 'New shipping request', SHIP_REQUEST_UPDATE: 'Shipping request updated', SHIP_SLA_WARN: 'Shipping request SLA warning', SHIP_SLA_BREACH: 'Shipping request SLA breached', SHIP_READY: 'Shipping request ready to book', PREMIUM_PAID: 'Source a product request paid', PREMIUM_NEW: 'New Source a product request' };
   // Push (FCM) is configured at runtime by the super admin (Settings → Push notifications); a no-op until then.
   const pushSettings = new PushSettings(o.db, o.jwtSecret, push, app.log);
   await pushSettings.load();
@@ -497,9 +499,11 @@ export async function buildApp(o: AppOptions) {
       otp.cfg.mobileEnabled = on ? true : baseMobileEnabled;
     }
   });
-  registerCustomerSignup(app, { db: o.db, bus: o.bus, otp, portal, customers, onRegistered: async (cid, name) => {
-    const ids = o.users.list().filter((u) => u.active && (u.role === 'SUPER_ADMIN' || u.role === 'INDIA_ADMIN')).map((u) => u.id);
-    app.log.info({ customerId: cid, notified: ids.length }, `customer self-registered: ${name.slice(0, 40)}`);
+  registerCustomerSignup(app, { db: o.db, bus: o.bus, otp, portal, customers, onRegistered: async (requestId, name) => {
+    // Only the people who can approve hear about it (customer identity never goes to China roles).
+    const ids = o.users.list().filter((u) => u.active && (u.role === 'SUPER_ADMIN' || u.role === 'MARKETPLACE_TEAM')).map((u) => u.id);
+    if (ids.length) await assign.notify(ids, { leadId: null, leadRef: null, product: name.slice(0, 120), kind: 'CUSTOMER_REGISTRATION', office: 'INDIA', byName: null, detail: `registration:${requestId}` } as any);
+    app.log.info({ requestId, notified: ids.length }, 'customer registration received');
   } });
 
   // Long-lived rotating refresh tokens (mobile). Format "<id>.<secret>"; only a SHA-256 of the secret is stored.
@@ -575,7 +579,10 @@ export async function buildApp(o: AppOptions) {
     return { fields, files, err: null };
   };
   const UNITS = ['pcs', 'kg', 'ton', 'm', 'sqm', 'sets', 'cartons', 'containers'];
+  /** Anonymous sourcing / shipping / quote requests are closed: customers register, get approved, then raise requests when signed in. */
+  const LOGIN_REQUIRED = { error: 'Please log in or register to raise a request.', code: 'login_required' };
   app.post('/api/public/enquiry', async (req, reply) => {
+    if (!o.allowAnonymousRequests) return reply.code(401).send(LOGIN_REQUIRED);
     const b: Record<string, string> = {}; let files: Staged[] = [];
     if (req.isMultipart()) {
       const m = await readMultipart(req, MAX_FILES);
@@ -781,6 +788,7 @@ export async function buildApp(o: AppOptions) {
   };
 
   const catalogDeps = {
+    anonymousRequests: () => !!o.allowAnonymousRequests,
     db: o.db, uploads, perms, mediaSync, createEnquiry: createCatalogEnquiry,
     readMultipart, reservePublicEnquiry, createPublicShipping,
     isPaidMember: async (req: any) => {
@@ -893,7 +901,7 @@ export async function buildApp(o: AppOptions) {
     manufacturerOf: (leadId) => mfrShares.customerView(leadId),
     startSourcingLead };
   const premiumPay = paymentsFor(premiumDeps);
-  registerPublicPremium(app, premiumDeps, { registration: () => signupEnabled(otp), markPaid: premiumPay.markPaid });
+  registerPublicPremium(app, premiumDeps, { registration: () => true, markPaid: premiumPay.markPaid });
   registerPublicSupplier(app, supplierAccounts);
 
   app.register(async (api) => {
@@ -2356,32 +2364,50 @@ export async function buildApp(o: AppOptions) {
     };
     const portalErr = (e: unknown) => { if (e instanceof PortalError) throw Object.assign(new Error(e.message), { status: e.status, appCode: e.code }); if (e instanceof BadCustomer) throw bad(e.message); throw e; };
     const staffActor = (u: User) => ({ id: u.id, kind: 'STAFF' as const });
-    api.get<{ Querystring: { status?: string } }>('/api/portal-admin/login-requests', async (req) => {
-      portalAdmin(req.user!); await custSync();
+    /**
+     * "Customer registrations" queue (self-registrations + enquiry login requests). Viewing: super admin, Marketplace Team, and
+     * India roles that can already see customers (read-only). Deciding (approve / reject / note / reset / send): super admin and
+     * Marketplace Team only. China roles never see it. Temporary passwords are returned exactly once and never logged or audited.
+     */
+    const regDecider = (u: User) => u.role === 'SUPER_ADMIN' || u.role === 'MARKETPLACE_TEAM';
+    const regView = (u: User) => { if (regDecider(u)) return; if (!viewSides(u.role).india || sides(u.role).china || !can(u, 'customers.view')) throw new Forbidden('You cannot see customer registrations'); };
+    const regDecide = (u: User) => { if (!regDecider(u)) throw new Forbidden('Only the Marketplace Team or the super admin can approve customer registrations'); };
+    const loginUrl = () => `${(process.env.APP_URL || 'https://sourceeasy.in').replace(/\/+$/, '')}/portal`;
+    const loginEmail = (r: { name: string; email: string | null; phone: string }, pw: string) => ({
+      to: r.email ?? '', subject: 'Your Source Easy customer login',
+      text: `Dear ${r.name},\n\nThank you for registering with Source Easy. Your account is verified.\n\nSign in at ${loginUrl()} (or in the Source Easy customer app)\nLogin: ${r.email || r.phone} (or your mobile number ${r.phone})\nTemporary password: ${pw}\n\nYou will be asked to set your own password the first time you sign in.\n\nRegards,\nSource Easy\n+91 72995 41489 · fortuneengineering05@gmail.com`,
+    });
+    const canEmail = () => !!notifier.email?.enabled;
+    const regOut = async (r: NonNullable<Awaited<ReturnType<typeof portal.requestById>>>, u: User, names = userNames()) => {
+      const lead = r.leadId ? await leadDb.get(r.leadId) : null;
+      const viaLead = r.leadId ? await customers.customerOf(r.leadId) : null;
+      // Only a SUGGESTION from typed contact details; approval needs an explicit, verified choice.
+      const suggested = r.customerId ?? viaLead ?? (await customers.match(r.phone, r.email, r.company));
+      const c = suggested ? await customers.get(suggested) : null;
+      const phoneMatches = !!c && !!phoneKey(c.phone) && phoneKey(c.phone) === phoneKey(r.phone);
+      const otherLeads = c ? Math.max(0, (await customers.leadCount(c.id)) - (viaLead === c.id ? 1 : 0)) : 0;
+      const login = r.status === 'APPROVED' && r.customerId ? await portal.byCustomer(r.customerId) : null;
+      const existing = login ?? (await portal.byPhone(r.phone)) ?? (c ? await portal.byCustomer(c.id) : null);
+      return { ...r, leadRef: (lead?.leadRef as string) ?? null, product: (lead?.productInterest as string) ?? null,
+        decidedByName: (r.decidedBy && names.get(r.decidedBy)) || null, noteByName: (r.noteBy && names.get(r.noteBy)) || null,
+        customer: c ? { id: c.id, name: c.name, company: c.company, phone: c.phone } : null, hasLogin: !!existing,
+        login: login ? { active: login.active, mustChangePassword: login.mustChangePassword, lastLoginAt: login.lastLoginAt } : null,
+        match: c ? { verified: false, phoneMatches, otherLeads } : null, canDecide: regDecider(u) };
+    };
+    api.get<{ Querystring: { status?: string } }>('/api/portal-admin/login-requests', async (req, reply) => {
+      const u = req.user!; regView(u); await custSync();
       const st = ['PENDING', 'APPROVED', 'REJECTED'].includes(String(req.query?.status)) ? String(req.query!.status) : undefined, names = userNames();
       const out = [];
-      for (const r of await portal.requests(st)) {
-        const lead = r.leadId ? await leadDb.get(r.leadId) : null;
-        // Only a SUGGESTION from spoofable contact details (the enquirer typed them); approval needs an explicit, verified choice.
-        const viaLead = r.leadId ? await customers.customerOf(r.leadId) : null;
-        const suggested = r.customerId ?? viaLead ?? (await customers.match(r.phone, r.email, r.company));
-        const c = suggested ? await customers.get(suggested) : null;
-        const phoneMatches = !!c && !!phoneKey(c.phone) && phoneKey(c.phone) === phoneKey(r.phone);
-        const otherLeads = c ? Math.max(0, (await customers.leadCount(c.id)) - (viaLead === c.id ? 1 : 0)) : 0;
-        const existing = (await portal.byPhone(r.phone)) ?? (c ? await portal.byCustomer(c.id) : null);
-        out.push({ ...r, leadRef: (lead?.leadRef as string) ?? null, product: (lead?.productInterest as string) ?? null, decidedByName: (r.decidedBy && names.get(r.decidedBy)) || null,
-          customer: c ? { id: c.id, name: c.name, company: c.company, phone: c.phone } : null, hasLogin: !!existing,
-          match: c ? { verified: false, phoneMatches, otherLeads } : null });
-      }
-      return { data: out };
+      for (const r of await portal.requests(st)) out.push(await regOut(r, u, names));
+      return reply.header('x-can-decide', regDecider(u) ? '1' : '0').header('x-can-email', canEmail() ? '1' : '0').send({ data: out, canDecide: regDecider(u), canEmail: canEmail() });
     });
     /**
-     * Approve: the India admin must say explicitly WHICH customer this person is (`customerId`, after checking, e.g. by calling the number)
-     * or create a new one (`createNew`). Nothing is inferred from the typed company / phone / email. A different phone on the chosen
-     * customer needs `confirmMismatch`. The enquiry itself becomes visible in the portal only with `shareEnquiry`.
+     * Approve: the approver says explicitly WHICH customer this person is (`customerId`, after calling the number) or creates a new
+     * one (`createNew`). A different phone on the chosen customer needs `confirmMismatch`. An enquiry lead becomes visible in the
+     * portal only with `shareEnquiry`. Returns the temporary password ONCE plus a ready-to-send email text.
      */
-    api.post<{ Params: { id: string }; Body: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean } }>('/api/portal-admin/login-requests/:id/approve', async (req) => {
-      const u = req.user!; portalAdmin(u); const b = req.body ?? {};
+    api.post<{ Params: { id: string }; Body: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean; note?: string } }>('/api/portal-admin/login-requests/:id/approve', async (req) => {
+      const u = req.user!; regDecide(u); const b = req.body ?? {};
       const r = await portal.requestById(req.params.id); if (!r) throw Object.assign(new Error('Not found'), { status: 404 });
       if (r.status !== 'PENDING') throw bad('This request was already handled', 409);
       if (!b.customerId && b.createNew !== true) throw Object.assign(new Error('Choose the verified customer for this login, or create a new customer'), { status: 400, appCode: 'customer_required' });
@@ -2391,29 +2417,68 @@ export async function buildApp(o: AppOptions) {
         if (phoneKey(c.phone) && phoneKey(c.phone) !== phoneKey(r.phone) && b.confirmMismatch !== true)
           throw Object.assign(new Error('The requested phone differs from this customer\'s phone; confirm you verified this person'), { status: 409, appCode: 'phone_mismatch' });
       }
+      const note = String(b.note ?? '').trim().slice(0, 500);
       const pw = tempPassword();
       const login = await o.db.tx(async (t) => {
-        if (!cid) cid = (await customers.add({ name: r.name, company: r.company, phone: r.phone, email: r.email }, u.id, t).catch(custErr)).id;
+        if (!cid) cid = (await customers.add({ name: r.name, company: r.company, phone: r.phone, email: r.email, city: r.city, gst: r.gst, tags: r.source === 'REGISTER' ? ['self-registered'] : [] }, u.id, t).catch(custErr)).id;
         const l = await portal.create(cid!, { name: r.name, phone: r.phone, email: r.email }, pw, u.id, t);
+        // A registered email becomes a login ID too (the team verified the person by phone; the password goes to this email).
+        if (r.source === 'REGISTER' && r.email) await t.run('UPDATE customer_users SET email_verified_at = now(), self_registered = true WHERE id = ?', l.id);
         await portal.decide(r.id, 'APPROVED', u.id, { customerId: cid }, t);
-        await portal.audit(staffActor(u), 'LOGIN_ISSUED', cid, { requestId: r.id, verified: b.createNew === true ? 'new' : 'existing', mismatchConfirmed: !!b.confirmMismatch }, t);
+        if (note) await t.run('UPDATE portal_login_requests SET note = ?, note_by = ?, note_at = now() WHERE id = ?', note, u.id, r.id);
+        await portal.audit(staffActor(u), 'LOGIN_ISSUED', cid, { requestId: r.id, source: r.source, verified: b.createNew === true ? 'new' : 'existing', mismatchConfirmed: !!b.confirmMismatch }, t);
         if (b.shareEnquiry === true && r.leadId) {
           await customers.link(r.leadId, cid!, t);
           await t.run('UPDATE leads SET portal_customer_id = ?, portal_shared_by = ?, portal_shared_at = now() WHERE id = ?', cid, u.id, r.leadId);
           await portal.audit(staffActor(u), 'LEAD_SHARED', cid, { leadId: r.leadId }, t);
         }
         return l;
-      }).catch(portalErr);
-      // The temporary password is returned once, for the team to pass on by hand; it is never stored in clear or shown again.
-      return { data: { login: loginView(login), tempPassword: pw } };
+      }).catch((e) => { if (/unique|duplicate/i.test(String(e?.message))) throw bad('This email or mobile number already has a portal login', 409); return portalErr(e); });
+      // Shown once to the approver; only the bcrypt hash is stored.
+      return { data: { login: loginView(login), tempPassword: pw, email: loginEmail(r, pw), canEmail: canEmail(), request: await regOut((await portal.requestById(r.id))!, u) } };
     });
     api.post<{ Params: { id: string }; Body: { reason?: string } }>('/api/portal-admin/login-requests/:id/reject', async (req) => {
-      const u = req.user!; portalAdmin(u);
+      const u = req.user!; regDecide(u);
       const reason = String(req.body?.reason ?? '').trim().slice(0, 500); if (!reason) throw bad('A reason is required');
       const r = await portal.requestById(req.params.id); if (!r) throw Object.assign(new Error('Not found'), { status: 404 });
       await portal.decide(r.id, 'REJECTED', u.id, { reason }).catch(portalErr);
       await portal.audit(staffActor(u), 'LOGIN_REJECTED', r.id, { reason });
-      return { data: await portal.requestById(r.id) };
+      return { data: await regOut((await portal.requestById(r.id))!, u) };
+    });
+    api.post<{ Params: { id: string }; Body: { note?: string } }>('/api/portal-admin/login-requests/:id/note', async (req) => {
+      const u = req.user!; regDecide(u);
+      const r = await portal.requestById(req.params.id); if (!r) throw Object.assign(new Error('Not found'), { status: 404 });
+      const note = String(req.body?.note ?? '').trim().slice(0, 500);
+      await portal.setNote(r.id, note, u.id);
+      await portal.audit(staffActor(u), 'REGISTRATION_NOTE', r.id, { note });
+      return { data: await regOut((await portal.requestById(r.id))!, u) };
+    });
+    /** New temporary password for an approved registration (customer forgot / never received it). Shown once, like approval. */
+    api.post<{ Params: { id: string } }>('/api/portal-admin/login-requests/:id/reset-password', async (req) => {
+      const u = req.user!; regDecide(u);
+      const r = await portal.requestById(req.params.id); if (!r) throw Object.assign(new Error('Not found'), { status: 404 });
+      const l = r.status === 'APPROVED' && r.customerId ? await portal.byCustomer(r.customerId) : null;
+      if (!l) throw bad('This registration has no login to reset', 409);
+      const pw = tempPassword();
+      const nl = (await portal.setPassword(l.id, pw, true))!;
+      await portal.audit(staffActor(u), 'PASSWORD_RESET', r.customerId, { requestId: r.id });
+      return { data: { login: loginView(nl), tempPassword: pw, email: loginEmail({ name: r.name, email: nl.email ?? r.email, phone: nl.phone }, pw), canEmail: canEmail(), request: await regOut((await portal.requestById(r.id))!, u) } };
+    });
+    /**
+     * Optional "Send by email" (only when email is configured, only on click). The approver's screen sends back the password it
+     * was just shown; it is accepted only if it still matches the stored hash of an unchanged temporary password.
+     */
+    api.post<{ Params: { id: string }; Body: { password?: string } }>('/api/portal-admin/login-requests/:id/send-login-email', async (req) => {
+      const u = req.user!; regDecide(u);
+      if (!canEmail()) throw bad('Email is not configured. Copy the text and send it yourself.', 409);
+      const r = await portal.requestById(req.params.id); if (!r) throw Object.assign(new Error('Not found'), { status: 404 });
+      const l = r.status === 'APPROVED' && r.customerId ? await portal.byCustomer(r.customerId) : null;
+      const pw = String(req.body?.password ?? '').slice(0, 200), to = l?.email ?? r.email;
+      if (!l || !to || !l.mustChangePassword || !pw || !(await portal.checkPassword(l.id, pw))) throw bad('This temporary password is no longer valid. Reset the password to get a new one.', 409);
+      const m = loginEmail({ name: r.name, email: to, phone: l.phone }, pw);
+      await notifier.email.send({ to, subject: m.subject, text: m.text });
+      await portal.audit(staffActor(u), 'LOGIN_EMAILED', r.customerId, { requestId: r.id });
+      return { data: { sent: true } };
     });
     const custOf = async (id: string) => { const c = await customers.get(id); if (!c) throw Object.assign(new Error('Not found'), { status: 404 }); return c; };
     api.get<{ Params: { id: string } }>('/api/customers/:id/portal-login', async (req) => {
@@ -2627,7 +2692,7 @@ export async function buildApp(o: AppOptions) {
     };
     registerPortalCatalog(api, catalogDeps);
     registerPortalSupport(api, supportDeps);
-    registerPortalPremium(api, premiumDeps, premiumPay, { registration: () => signupEnabled(otp) });
+    registerPortalPremium(api, premiumDeps, premiumPay, { registration: () => true });
     /** Customer app: silent renewal of a long-lived app session (same kind; revoked sessions fail in portalAuth). */
     api.post('/api/portal/me/renew', async (req) => ({ token: portal.sign(req.customer!, req.customer!.session ?? 'web') }));
 
