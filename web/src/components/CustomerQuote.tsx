@@ -40,14 +40,25 @@ export function CustomerQuote({ q, lead, onChange, onLeadStatus }: { q: LeadQuot
   /** Real download: fetch the PDF as a blob (works in PWAs/popup blockers) and save via <a download>; falls back to opening the link. */
   const download = () => void run(async () => {
     if (!url) return;
-    const res = await fetch(`${url}?dl=1`, { cache: 'no-store' });
-    const ct = res.headers.get('content-type') ?? '';
-    if (!res.ok || !ct.includes('pdf')) throw new Error(t('cq.dlFailed', { status: res.status }));
-    const blob = await res.blob(), href = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = href; a.download = /filename="?([^";]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `Quotation-${ref || 'SE'}.pdf`; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    let blob: Blob, name: string | null = null;
+    if (api.quotePdfFile) ({ blob, filename: name } = await api.quotePdfFile(q.id, true));
+    else {
+      const res = await fetch(`${url}?dl=1`, { cache: 'no-store' });
+      const ct = res.headers.get('content-type') ?? '';
+      if (!res.ok || !ct.includes('pdf')) throw new Error(t('cq.dlFailed', { status: res.status }));
+      blob = await res.blob(); name = /filename="?([^";]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null;
+    }
+    const href = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = href; a.download = name ?? `Quotation-${ref || 'SE'}.pdf`; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(href), 30_000);
     if (status === 'DRAFT') onChange(await api.setQuoteStatus(q.id, 'SENT'));
   });
+  /** Opens the staff-authenticated preview (never the bearer link, which is the customer's view). */
+  const openPdf = (e: { preventDefault(): void }) => {
+    if (!api.quotePdfFile) return;
+    e.preventDefault(); const w = window.open('', '_blank');
+    void run(async () => { try { const { blob } = await api.quotePdfFile!(q.id); const href = URL.createObjectURL(blob); if (w) w.location.href = href; else window.open(href, '_blank'); setTimeout(() => URL.revokeObjectURL(href), 120_000); } catch (er) { w?.close(); throw er; } });
+  };
   const openRevert = () => void run(async () => { const p = await api.revertInfo(q.id); setRv({ reason: '', to: 'SENT', order: p.order, cancelOrder: false, force: false }); });
   const doRevert = () => rv && void run(async () => {
     const nq = await api.revertAcceptance(q.id, { reason: rv.reason.trim(), to: rv.to, cancelOrder: rv.cancelOrder, force: rv.force });
@@ -109,10 +120,10 @@ export function CustomerQuote({ q, lead, onChange, onLeadStatus }: { q: LeadQuot
     </div>)}
     {!mode && q.pdfUrl && decided && (<div className="mt-2 flex flex-wrap gap-2">
       <button data-testid="cq-download" className="btn-outline !py-1 text-xs" disabled={busy} onClick={() => send('dl')}><Download size={13} />{t('cq.download')}</button>
-      <a data-testid="cq-open" className="btn-outline !py-1 text-xs" href={url} target="_blank" rel="noopener">{t('cq.openPdf')}</a></div>)}
+      <a data-testid="cq-open" className="btn-outline !py-1 text-xs" href={url} onClick={openPdf} target="_blank" rel="noopener">{t('cq.openPdf')}</a></div>)}
     {!mode && q.pdfUrl && !decided && (<div className="mt-2 flex flex-wrap gap-2">
       <button data-testid="cq-download" className="btn-outline !py-1 text-xs" disabled={busy} onClick={() => send('dl')}><Download size={13} />{t('cq.download')}</button>
-      <a data-testid="cq-open" className="btn-outline !py-1 text-xs" href={url} target="_blank" rel="noopener">{t('cq.openPdf')}</a>
+      <a data-testid="cq-open" className="btn-outline !py-1 text-xs" href={url} onClick={openPdf} target="_blank" rel="noopener">{t('cq.openPdf')}</a>
       <button data-testid="cq-wa" className="btn-outline !py-1 text-xs" onClick={() => send('wa')}><MessageCircle size={13} />{t('cq.whatsapp')}</button>
       <button data-testid="cq-mail" className="btn-outline !py-1 text-xs" onClick={() => send('mail')}><Mail size={13} />{t('cq.email')}</button>
       {status === 'DRAFT' && <button data-testid="cq-mark-sent" className="btn-outline !py-1 text-xs" disabled={busy} onClick={() => void run(async () => onChange(await api.setQuoteStatus(q.id, 'SENT')))}><Send size={13} />{t('cq.markSent')}</button>}

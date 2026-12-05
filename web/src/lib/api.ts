@@ -169,6 +169,8 @@ export interface Api {
   allQuotes(f?: { status?: string; office?: string; mine?: boolean }): Promise<LeadQuote[]>;
   saveCustomerQuote(id: string, c: Partial<Record<keyof CustomerQuote, string | number | null>>): Promise<LeadQuote>;
   quotePdf(id: string): Promise<LeadQuote>;
+  /** The customer quote PDF through the signed-in staff session (supplier block only for super admin / Marketplace Team). */
+  quotePdfFile?(id: string, download?: boolean): Promise<{ blob: Blob; filename: string | null }>;
   setQuoteStatus(id: string, status: string, reason?: string, reasonCode?: string): Promise<LeadQuote>;
   revertInfo(id: string): Promise<{ status: string; canRevert: boolean; order: { id: string; progress: string[] } | null }>;
   revertAcceptance(id: string, b: { reason: string; to: 'SENT' | 'DRAFT'; cancelOrder?: boolean; force?: boolean }): Promise<LeadQuote>;
@@ -487,6 +489,12 @@ export class ServerApi implements Api {
   }
   saveCustomerQuote(id: string, c: object) { return this.req<LeadQuote>('PUT', `/quotes/${encodeURIComponent(id)}/customer`, c); }
   quotePdf(id: string) { return this.req<LeadQuote>('POST', `/quotes/${encodeURIComponent(id)}/pdf`); }
+  async quotePdfFile(id: string, download = false) {
+    const res = await fetch(`/api/quotes/${encodeURIComponent(id)}/pdf${download ? '?dl=1' : ''}`, { headers: { authorization: `Bearer ${this.token}` }, cache: 'no-store' });
+    if (res.status === 401) this.onAuthError();
+    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('pdf')) throw new Error(`PDF failed (${res.status})`);
+    return { blob: await res.blob(), filename: /filename="?([^";]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null };
+  }
   revertInfo(id: string) { return this.req<{ status: string; canRevert: boolean; order: { id: string; progress: string[] } | null }>('GET', `/quotes/${encodeURIComponent(id)}/revert-acceptance`); }
   revertAcceptance(id: string, b: { reason: string; to: 'SENT' | 'DRAFT'; cancelOrder?: boolean; force?: boolean }) { return this.req<LeadQuote>('POST', `/quotes/${encodeURIComponent(id)}/revert-acceptance`, b); }
   setQuoteStatus(id: string, status: string, reason?: string, reasonCode?: string) { return this.req<LeadQuote>('POST', `/quotes/${encodeURIComponent(id)}/status`, { status, reason, reasonCode }); }
