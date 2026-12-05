@@ -2,6 +2,7 @@ import { MessageCircle, Minus, Paperclip, Send, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { portalToken } from '../portal/api';
 import { openEnquiryForm, type SupportOpenDetail } from './open-support';
+import { DraggableBubble } from './DraggableBubble';
 
 type Mode = 'public' | 'portal';
 type Desk = { online: boolean; usualReply: string; message: string; label?: string; timezone: string; challenge?: string; maxMessage?: number };
@@ -296,17 +297,12 @@ export function SupportWidget({ mode }: { mode: Mode }) {
     finally { setBusy(false); }
   };
 
+  // Floating, draggable bubble: drag anywhere, snaps to the nearest side, remembers its spot, never covers the bottom nav.
   const bubble = !open && (
-    <div className="pointer-events-none fixed z-[60] flex flex-col items-end gap-2 right-4 md:right-6 bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-6">
-      <button type="button" data-testid="support-widget-open" aria-label="Chat with Source Easy"
-        onClick={() => { setOpen(true); setUnread(0); }}
-        className="pointer-events-auto relative flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lift hover:bg-brand-700">
-        <MessageCircle size={22} />
-        {unread > 0 && (
-          <span data-testid="support-widget-badge" className="absolute -right-1 -top-1 min-w-[20px] rounded-full bg-rose-500 px-1 text-center text-[11px] font-semibold leading-5 text-white">{unread > 99 ? '99+' : unread}</span>
-        )}
-      </button>
-    </div>
+    <DraggableBubble testId="support-widget-open" label="Chat with Source Easy" storageKey={`se-chat-bubble-${mode}-v1`} badge={unread}
+      onTap={() => { setOpen(true); setUnread(0); }}>
+      <MessageCircle size={22} />
+    </DraggableBubble>
   );
 
   const header = (

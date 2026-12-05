@@ -125,8 +125,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final pages = <Widget>[const ProductsScreen(), const SettingsScreen()];
       final idx = _i.clamp(0, pages.length - 1);
       return Scaffold(
-        body: IndexedStack(index: idx, children: pages),
-        floatingActionButton: s.perms.canChat ? const FloatingChatButton() : null,
+        body: Stack(children: [
+          IndexedStack(index: idx, children: pages),
+          if (s.perms.canChat) const Positioned.fill(child: FloatingChatButton()),
+        ]),
         bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [NavigationBar(
           selectedIndex: idx,
           onDestinationSelected: (i) => setState(() => _i = i),
@@ -151,9 +153,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             leading: Icon(s.online ? Icons.sync : Icons.cloud_off),
             actions: [TextButton(onPressed: s.syncNow, child: Text(context.l10n.syncNow))],
           ),
-        Expanded(child: IndexedStack(index: idx, children: pages)),
+        Expanded(child: Stack(children: [
+          IndexedStack(index: idx, children: pages),
+          // Floating, draggable chat bubble (snaps to an edge, stays above the bottom bar and screen buttons).
+          if (s.perms.canChat) const Positioned.fill(child: FloatingChatButton()),
+        ])),
       ]),
-      floatingActionButton: s.perms.canChat ? const FloatingChatButton() : null,
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [NavigationBar(
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         selectedIndex: idx,

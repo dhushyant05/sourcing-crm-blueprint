@@ -13,6 +13,15 @@ export function sides(role: Role): Sides {
   };
 }
 
+/**
+ * Read-only visibility. The Marketplace Team sees customer AND supplier details everywhere (like the super admin), but
+ * `sides()` stays catalog-only for them so every write / office action still refuses them. Use this ONLY for reads.
+ */
+export const fullView = (role: Role) => role === 'SUPER_ADMIN' || role === 'MARKETPLACE_TEAM';
+export function viewSides(role: Role): Sides {
+  return role === 'MARKETPLACE_TEAM' ? { india: true, china: true, admin: false, superAdmin: true } : sides(role);
+}
+
 /** Roles a given role may create / edit / reset. Office admins manage their own side only. */
 export function manageableRoles(role: Role): Role[] {
   switch (role) {
@@ -25,10 +34,12 @@ export function manageableRoles(role: Role): Role[] {
 
 /** Capabilities returned to clients so web/mobile can render role-aware navigation. Enforcement is server-side. */
 export function capabilities(role: Role) {
-  const s = sides(role);
+  const s = viewSides(role);
   return {
     customers: s.india, suppliers: s.china, rawCost: s.china, clientPricing: s.india,
-    backups: s.superAdmin, manageUsers: s.admin,
+    backups: role === 'SUPER_ADMIN', manageUsers: s.admin,
+    /** Marketplace Team: read-only view of leads, quotes, orders, shipments, customers and suppliers. */
+    readOnlyOps: role === 'MARKETPLACE_TEAM',
     currencies: ['USD', 'CNY', 'INR'], // every amount keeps its own currency; no conversion
   };
 }

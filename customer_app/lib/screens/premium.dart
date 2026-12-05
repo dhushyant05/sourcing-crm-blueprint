@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'inbox.dart' show ManufacturerCard;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
@@ -282,6 +284,7 @@ class _PremiumDetailScreenState extends State<PremiumDetailScreen> {
           Text('Shared ${when(r['sharedAt'])}', style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ])))
         else if (r['paid'] == true) Text('Supplier details will appear here once our team shares them. We also email you.', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ManufacturerCard(r['manufacturer']),
         if ((r['timeline'] as List?)?.isNotEmpty == true) ...[const SizedBox(height: 16), const Text('Timeline', style: TextStyle(fontWeight: FontWeight.w700)), Timeline(r['timeline'] as List)],
       ])),
     );

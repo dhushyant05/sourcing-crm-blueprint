@@ -84,7 +84,7 @@ export function LeadQuotes({ leadId, lead, onLeadStatus, onAttachQuote }: { lead
         ))}
       </ul>
     )}
-    {china && list && list.length > 0 && <p className="mt-2 text-xs text-ink-400">{t('lq.returnHint')}</p>}
+    {china && !perms.readOnly && list && list.length > 0 && <p className="mt-2 text-xs text-ink-400">{t('lq.returnHint')}</p>}
   </section>);
 }
 

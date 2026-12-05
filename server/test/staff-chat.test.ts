@@ -43,7 +43,8 @@ describe('chat privacy cannot be overridden', () => {
     expect(allowedFor('INDIA_STAFF', 'chat.see_supplier_fields')).toBe(false);
     expect(allowedFor('INDIA_ADMIN', 'suppliers.view')).toBe(false);
     expect(allowedFor('MARKETPLACE_TEAM', 'chat.see_supplier_fields')).toBe(true);
-    expect(allowedFor('MARKETPLACE_TEAM', 'chat.see_customer_fields')).toBe(false);
+    // The Marketplace Team sees both sides (customer + supplier details).
+    expect(allowedFor('MARKETPLACE_TEAM', 'chat.see_customer_fields')).toBe(true);
     expect(ROLE_DEFAULTS.INDIA_STAFF).toContain('chat.view_own');
     expect(ROLE_DEFAULTS.CHINA_STAFF).toContain('chat.start');
   });

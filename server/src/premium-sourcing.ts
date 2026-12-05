@@ -155,9 +155,13 @@ export interface PremiumDeps {
   readMultipart: (req: FastifyRequest, maxFiles: number) => Promise<{ fields: Record<string, string>; files: Staged[]; err: { status: number; error: string; code: string } | null }>;
   mediaSync?: (key: string, list: Attachment[]) => Promise<void>;
   /** Customer email/app notification (allowlisted template variables only). */
-  notify?: (customerId: string, template: 'PREMIUM_PAID' | 'PREMIUM_TOPUP_DUE' | 'PREMIUM_SUPPLIER_SHARED', vars: { reference: string; label: string }, dedupe: string) => Promise<void>;
+  notify?: (customerId: string, template: 'PREMIUM_PAID' | 'PREMIUM_RECEIPT' | 'PREMIUM_RECEIVED' | 'PREMIUM_SOURCING' | 'PREMIUM_TOPUP_DUE' | 'PREMIUM_SUPPLIER_SHARED', vars: { reference: string; label: string }, dedupe: string, target?: { kind: 'premium'; id: string }) => Promise<void>;
+  /** Staff alert (bell + staff app + push if configured): super admin, Marketplace Team and the assigned / fulfilment staff. */
+  notifyStaff?: (kind: 'PREMIUM_PAID' | 'PREMIUM_NEW', r: { id: string; ref: string; product: string; assignedTo: string | null; leadId: string | null; detail: string }) => Promise<void>;
   /** Staff live refresh. */
   live?: (id: string) => Promise<void>;
+  /** Manufacturer details staff chose to share on the linked sourcing lead (null unless switched on). */
+  manufacturerOf?: (leadId: string) => Promise<unknown>;
   log?: { info: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
   /** Start a normal sourcing lead (quote/order pipeline) from a Source a product request. */
   startSourcingLead?: (input: {
@@ -360,7 +364,11 @@ export function paymentsFor(deps: PremiumDeps) {
     });
     const r = await store.get(pay.request_id);
     if (changed && r) {
-      if (pay.purpose === 'INITIAL') await deps.notify?.(r.customer_id, 'PREMIUM_PAID', { reference: r.ref, label: r.ref }, `${r.id}:paid`).catch(() => undefined);
+      const amount = `₹${Number(pay.total).toLocaleString('en-IN')}${providerPaymentId ? ` (payment ${String(providerPaymentId).slice(0, 30)})` : ''}`;
+      // Customer: in-app + receipt email (when SMTP is set). Staff: bell / app / push. Both once per payment (changed=true only once).
+      await deps.notify?.(r.customer_id, 'PREMIUM_RECEIPT', { reference: r.ref, label: amount }, `${r.id}:paid:${pay.id}`, { kind: 'premium', id: r.id }).catch(() => undefined);
+      await deps.notifyStaff?.('PREMIUM_PAID', { id: r.id, ref: r.ref, product: r.product, assignedTo: r.assigned_to ?? null, leadId: r.lead_id ?? null,
+        detail: `${pay.purpose === 'INITIAL' ? 'Paid' : 'Top-up paid'} ₹${Number(pay.total).toLocaleString('en-IN')} via ${gw === 'razorpay' ? 'Razorpay' : 'Cashfree'}` }).catch(() => undefined);
       await deps.live?.(r.id).catch(() => undefined);
     }
     return r;
@@ -390,12 +398,15 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
       canPay: r.status === 'AWAITING_PAYMENT' && r.billing_mode !== 'free' && deps.gatewayEnabled(), canPayTopup: r.topup?.status === 'DUE' && r.billing_mode !== 'free' && deps.gatewayEnabled(),
       canCancel: r.status === 'AWAITING_PAYMENT' || (r.billing_mode === 'free' && r.status === 'IN_REVIEW'),
       result: shared(r) ? r.result : null, sharedAt: shared(r) ? r.shared_at : null,
+      paymentStatus: r.billing_mode === 'free' ? 'FREE' : r.status === 'REFUNDED' ? 'REFUNDED' : pays.some((p) => p.purpose === 'INITIAL' && p.status === 'PAID') ? 'PAID' : r.status === 'CANCELLED' ? 'CANCELLED' : 'DUE',
+      sourcingLeadId: r.lead_id ?? null,
     };
     if (!full) return base;
     return { ...base, description: r.description, specs: r.specs, targetPrice: r.target_price != null ? { amount: Number(r.target_price), currency: r.target_currency ?? 'INR' } : null,
       quantity: r.quantity, destination: r.destination, referenceUrl: r.reference_url ?? null, sourcingReference: r.lead_ref ?? null, contactEmail: r.contact_email, contactPhone: r.contact_phone, deadline: r.timeline,
       files: deps.uploads.list(psKey(r.id)).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })),
       payments: pays.map((p) => ({ purpose: p.purpose, status: p.status, total: Number(p.total), paidAt: p.paid_at, createdAt: p.created_at })),
+      manufacturer: r.lead_id && deps.manufacturerOf ? await deps.manufacturerOf(r.lead_id).catch(() => null) : null,
       timeline: (await store.events(r.id)).filter((e) => CUSTOMER_EVENTS[e.kind]).map((e) => ({ at: e.at, kind: e.kind, text: CUSTOMER_EVENTS[e.kind] })) };
   };
 
@@ -458,6 +469,10 @@ export function registerPortalPremium(api: FastifyInstance, deps: PremiumDeps, p
       }
       if (files.length) { const list = deps.uploads.commit(psKey(id), files); files = []; await deps.mediaSync?.(psKey(id), list); }
       await store.event(id, 'CREATED', { kind: 'CUSTOMER', id: c.id }, { total: price.total, version: v?.id ?? null, billingMode: free ? 'free' : 'paid', serviceType: service });
+      if (free) {
+        await deps.notify?.(c.customerId, 'PREMIUM_RECEIVED', { reference: ref, label: ref }, `${id}:received`, { kind: 'premium', id }).catch(() => undefined);
+        await deps.notifyStaff?.('PREMIUM_NEW', { id, ref, product, assignedTo: null, leadId: null, detail: 'New Source a product request (free)' }).catch(() => undefined);
+      }
       return reply.code(201).send({ data: await dto(await store.get(id), true) });
     } finally { if (files.length) deps.uploads.discard(files); }
   });
@@ -582,7 +597,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     await store.event(r.id, to, { kind: 'STAFF', id: u.id }, { note: clip(req.body?.note, 500) || undefined });
     if (set.topup) {
       await store.event(r.id, 'TOPUP_DUE', { kind: 'SYSTEM', id: null }, { total: topUpFor(r.price).total });
-      await deps.notify?.(r.customer_id, 'PREMIUM_TOPUP_DUE', { reference: r.ref, label: r.ref }, `${r.id}:topup`).catch(() => undefined);
+      await deps.notify?.(r.customer_id, 'PREMIUM_TOPUP_DUE', { reference: r.ref, label: r.ref }, `${r.id}:topup`, { kind: 'premium', id: r.id }).catch(() => undefined);
     }
     return done(u, r.id);
   });
@@ -630,7 +645,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     const n = await deps.db.run("UPDATE premium_requests SET status = 'SUPPLIER_SHARED', shared_at = now(), shared_by = ?, updated_at = now() WHERE id = ? AND status = ?", u.id, r.id, r.status);
     if (n) {
       await store.event(r.id, 'SUPPLIER_SHARED', { kind: 'STAFF', id: u.id });
-      await deps.notify?.(r.customer_id, 'PREMIUM_SUPPLIER_SHARED', { reference: r.ref, label: r.ref }, `${r.id}:shared`).catch(() => undefined);
+      await deps.notify?.(r.customer_id, 'PREMIUM_SUPPLIER_SHARED', { reference: r.ref, label: r.ref }, `${r.id}:shared`, { kind: 'premium', id: r.id }).catch(() => undefined);
     }
     return done(u, r.id);
   });
@@ -684,6 +699,7 @@ export function registerStaffPremium(api: FastifyInstance, deps: PremiumDeps, pa
     const setStatus = r.status === 'IN_REVIEW' || r.status === 'PAID' ? ", status = 'SOURCING', outcome = 'SOURCING'" : '';
     await deps.db.run(`UPDATE premium_requests SET lead_id = ?, lead_ref = ?${setStatus}, updated_at = now() WHERE id = ? AND lead_id IS NULL`, out.leadId, out.leadRef, r.id);
     await store.event(r.id, 'SOURCING_STARTED', { kind: 'STAFF', id: u.id }, { leadRef: out.leadRef });
+    await deps.notify?.(r.customer_id, 'PREMIUM_SOURCING', { reference: r.ref, label: out.leadRef }, `${r.id}:sourcing`, { kind: 'premium', id: r.id }).catch(() => undefined);
     if (setStatus) await store.event(r.id, 'SOURCING', { kind: 'STAFF', id: u.id }, { leadRef: out.leadRef });
     return done(u, r.id);
   });

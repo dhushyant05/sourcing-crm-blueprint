@@ -10,8 +10,11 @@ import 'support_chat.dart';
 import 'premium.dart';
 
 class MarketplaceTab extends StatefulWidget {
-  const MarketplaceTab({super.key, required this.api, this.onSignIn, this.signedIn = false});
+  const MarketplaceTab({super.key, required this.api, this.onSignIn, this.signedIn = false, this.header, this.onRefresh});
   final PortalApi api;
+  /// Shown above the search (signed-in Home: the customer dashboard).
+  final Widget? header;
+  final Future<void> Function()? onRefresh;
   final VoidCallback? onSignIn;
   final bool signedIn;
   @override
@@ -127,8 +130,9 @@ class _MarketplaceTabState extends State<MarketplaceTab> {
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
-      onRefresh: () => _search(_q.text),
+      onRefresh: () async { await Future.wait([_search(_q.text), if (widget.onRefresh != null) widget.onRefresh!()]); },
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
+        if (widget.header != null) widget.header!,
         Row(children: [
           const Spacer(),
           TextButton.icon(

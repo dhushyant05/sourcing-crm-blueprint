@@ -554,6 +554,10 @@
     "SHIP_SLA_BREACH_nobody": "{{ref}}：运输请求已超时",
     "SHIP_READY": "{{ref}}：运输请求可以订舱",
     "SHIP_READY_nobody": "{{ref}}：运输请求可以订舱",
+    "PREMIUM_PAID": "{{ref}}：代采购请求已付款",
+    "PREMIUM_PAID_nobody": "{{ref}}：代采购请求已付款",
+    "PREMIUM_NEW": "{{ref}}：新的代采购请求",
+    "PREMIUM_NEW_nobody": "{{ref}}：新的代采购请求",
     "CHAT_MESSAGE": "{{by}} 在 {{ref}} 发了一条消息",
     "CHAT_MESSAGE_nobody": "{{ref}} 有新消息"
   },
@@ -1110,6 +1114,25 @@
     "chipChina": "需修改报价",
     "dash": "条退回到您办公室的线索待处理",
     "dashLabel": "已退回待处理"
+  },
+  "mfr": {
+    "title": "向客户分享厂家信息",
+    "off": "关闭 — 客户看不到厂家。",
+    "on": "开启 — 客户可以在此请求中看到以下字段。",
+    "supplier": "厂家（供应商）",
+    "pick": "选择供应商",
+    "fields": "客户可见的字段",
+    "extra": "可选补充信息",
+    "save": "分享给客户",
+    "update": "更新分享内容",
+    "revoke": "停止分享",
+    "notShared": "此线索尚未在客户门户中可见，分享后客户才能看到。",
+    "noSupplier": "此线索的报价尚未关联供应商。",
+    "audit": "记录",
+    "onlyAdmins": "只有超级管理员和商城团队可以修改。",
+    "readOnly": "只读视图：商城团队可以查看客户和供应商信息，但不能修改此线索。",
+    "statusOn": "已向客户分享厂家信息。",
+    "accepted": "已接受报价"
   },
   "portal": {
     "requestsTitle": "客户门户登录申请（{{n}}）",

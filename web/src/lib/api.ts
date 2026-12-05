@@ -2,6 +2,13 @@ import type { Attachment, BackupLink, Currency, Lead, LeadStatus, Shipment, Supp
 import type { Role } from './roles';
 import { demo } from './demo';
 
+export interface ManufacturerShare {
+  leadId: string; enabled: boolean; sharedAt: string | null; canToggle: boolean; customerCanSee: boolean;
+  supplierId?: string | null; fields?: string[]; details?: { field: string; label: string; value: string }[] | null; sharedByName?: string | null;
+  recordFields?: string[]; extraFields?: string[]; labels?: Record<string, string>;
+  candidates?: { id: string; name: string; accepted: boolean; values: Record<string, string | null> }[];
+  audit?: { action: string; at: string; by: string | null; fields: string[] }[];
+}
 export interface Me { id: string; email: string; name: string; role: Role; language?: string | null; avatarUrl?: string | null; permissions?: string[]; supplierStatus?: 'PENDING' | 'APPROVED' | 'DECLINED' | 'VERIFIED' | 'REJECTED' | null; supplierVerified?: boolean; supplierRejectReason?: string | null }
 export interface NewLead { customerId?: string; clientName: string; productInterest: string; quantity: number; targetPrice?: number; targetCurrency: Currency; summary?: string }
 export interface Api {
@@ -28,6 +35,9 @@ export interface Api {
   approvePortalRequest?(id: string, b: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean }): Promise<{ login: PortalLogin; tempPassword: string }>;
   portalLeads?(customerId: string): Promise<PortalLeadShare[]>;
   setPortalShare?(leadId: string, shared: boolean): Promise<{ shared: boolean }>;
+  /** Share manufacturer details with the customer (super admin / Marketplace Team toggle). Optional: not in the demo API. */
+  manufacturerShare?(leadId: string): Promise<ManufacturerShare>;
+  setManufacturerShare?(leadId: string, b: { enabled: boolean; supplierId?: string; fields?: string[]; extra?: Record<string, string> }): Promise<ManufacturerShare>;
   /** Shipping Requests, China office booking view (accepted requests only). */
   chinaShippingRequests?(): Promise<ShippingRequestChina[]>;
   chinaSrStage?(id: string, body: Record<string, unknown>): Promise<ShippingRequestChina>;
@@ -326,6 +336,8 @@ export class ServerApi implements Api {
   approvePortalRequest(id: string, b: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean }) { return this.req<{ login: PortalLogin; tempPassword: string }>('POST', `/portal-admin/login-requests/${encodeURIComponent(id)}/approve`, b); }
   portalLeads(customerId: string) { return this.req<PortalLeadShare[]>('GET', `/customers/${encodeURIComponent(customerId)}/portal-leads`); }
   setPortalShare(leadId: string, shared: boolean) { return this.req<{ shared: boolean }>('POST', `/leads/${encodeURIComponent(leadId)}/portal-share`, { shared }); }
+  manufacturerShare(leadId: string) { return this.req<ManufacturerShare>('GET', `/leads/${encodeURIComponent(leadId)}/manufacturer-share`); }
+  setManufacturerShare(leadId: string, b: { enabled: boolean; supplierId?: string; fields?: string[]; extra?: Record<string, string> }) { return this.req<ManufacturerShare>('PUT', `/leads/${encodeURIComponent(leadId)}/manufacturer-share`, b); }
   chinaShippingRequests() { return this.req<ShippingRequestChina[]>('GET', '/china/shipping-requests'); }
   chinaSrStage(id: string, body: Record<string, unknown>) { return this.req<ShippingRequestChina>('POST', `/china/shipping-requests/${encodeURIComponent(id)}/stage`, body); }
   shippingRequests(status?: string) { return this.req<ShippingRequestStaff[]>('GET', `/shipping-requests${status ? `?status=${encodeURIComponent(status)}` : ''}`); }

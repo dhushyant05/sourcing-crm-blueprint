@@ -10,6 +10,7 @@ import { DeleteLeadDialog } from '../components/DeleteLead';
 import { BigSla, PriorityBadge, SlaChip, WorkflowPanel } from '../components/Workflow';
 import { LeadQuotes } from '../components/LeadQuotes';
 import { LeadChat } from '../components/LeadChat';
+import { ManufacturerShareCard } from '../components/ManufacturerShare';
 import { openChatDock } from '../lib/chat-dock';
 import { PIPELINE, type Attachment, type Currency, type Customer, type Lead, type LeadStatus, type Office, type StaffLite } from '../lib/types';
 import { useTranslation } from 'react-i18next';
@@ -71,7 +72,7 @@ export function Leads({ search, openLead }: { search: string; openLead: (l: Lead
               <button key={v} onClick={() => pick(v)} className={clsx('rounded-lg px-2.5 py-1.5 text-sm transition', view === v ? 'bg-ink-100 text-ink-900 dark:bg-ink-800 dark:text-white' : 'text-ink-500')}><I size={16} /></button>
             ))}
           </div>
-          {perms.customers && <button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} />{t('leads.new')}</button>}
+          {perms.customers && !perms.readOnly && <button className="btn-primary" onClick={() => setCreating(true)}><Plus size={16} />{t('leads.new')}</button>}
         </>} />
 
       {only && <div data-testid="lead-filter-chip" className="mb-3 flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-200">{t('dashboard.filtered', { label: only.label, n: leads?.length ?? only.ids.length })}<button data-testid="lead-filter-clear" className="ml-auto text-xs underline" onClick={clearOnly}>{t('dashboard.clearFilter')}</button></div>}
@@ -302,8 +303,8 @@ export function LeadPanel({ lead: initial, onClose }: { lead: Lead | null; onClo
   }, [lead?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const owner: Office = lead?.ownerOffice ?? (lead?.assignedOffice === 'CHINA' ? 'CHINA' : 'INDIA');
   const role = session?.role ?? 'INDIA_STAFF', isAdmin = role.endsWith('ADMIN');
-  const canSend = perms.customers && owner !== 'CHINA';
-  const canReturn = perms.suppliers && owner === 'CHINA' && lead?.assignedOffice === 'CHINA';
+  const canSend = perms.customers && !perms.readOnly && owner !== 'CHINA';
+  const canReturn = perms.suppliers && !perms.readOnly && owner === 'CHINA' && lead?.assignedOffice === 'CHINA';
   const myOffice: Office | null = role.startsWith('CHINA') ? 'CHINA' : role.startsWith('INDIA') ? 'INDIA' : null;
   const canReassign = role === 'SUPER_ADMIN' || (isAdmin && myOffice === owner);
   const indiaAdmin = role === 'SUPER_ADMIN' || role === 'INDIA_ADMIN';
@@ -313,7 +314,7 @@ export function LeadPanel({ lead: initial, onClose }: { lead: Lead | null; onClo
   return (<>
     <SlideOver open={!!lead} onClose={onClose} title={lead && who(lead, perms.customers)}
       subtitle={lead && <div className="flex flex-wrap items-center gap-2"><RefTag v={lead.leadRef} /><Chip value={lead.status} />{lead.unassignedIndia && <UnassignedBadge />}{lead.rejection?.actionNeeded && <RejChip />}{lead.sendBack && <SbChip side={lead.sendBack.side} />}{lead.priority && <PriorityBadge />}<span>{lead.productInterest}</span>{lead.sla && <div className="basis-full"><BigSla sla={lead.sla} /></div>}</div>}
-      footer={<><button className="btn-outline" onClick={onClose}>{t('common.close')}</button>{perms.can('quotes.view') && <button type="button" className="btn-outline" data-testid="lead-chat-open" onClick={() => lead && openChatDock({ leadId: lead.id, quoteId: chatQuoteId })}><MessageSquare size={15} />{t('chat.button')}</button>}{perms.customers && <button className="btn-outline" data-testid="lead-new-sourcing" onClick={() => setNewReq(true)}><Plus size={15} />{t('leads.newSourcing')}</button>}{perms.can('leads.delete') && <button className="btn-outline !border-rose-300 !text-rose-600 hover:!bg-rose-50" data-testid="lead-delete" disabled={busy} onClick={() => setDelOpen(true)}><Trash2 size={15} />{t('del.button')}</button>}{!mode && canTake && <button className="btn-outline" data-testid="assign-take" disabled={busy} onClick={() => void assign(owner, session!.id!)}><UserCheck size={15} />{t('assign.takeIt')}</button>}
+      footer={<><button className="btn-outline" onClick={onClose}>{t('common.close')}</button>{perms.can('quotes.view') && <button type="button" className="btn-outline" data-testid="lead-chat-open" onClick={() => lead && openChatDock({ leadId: lead.id, quoteId: chatQuoteId })}><MessageSquare size={15} />{t('chat.button')}</button>}{perms.customers && !perms.readOnly && <button className="btn-outline" data-testid="lead-new-sourcing" onClick={() => setNewReq(true)}><Plus size={15} />{t('leads.newSourcing')}</button>}{perms.can('leads.delete') && <button className="btn-outline !border-rose-300 !text-rose-600 hover:!bg-rose-50" data-testid="lead-delete" disabled={busy} onClick={() => setDelOpen(true)}><Trash2 size={15} />{t('del.button')}</button>}{!mode && canTake && <button className="btn-outline" data-testid="assign-take" disabled={busy} onClick={() => void assign(owner, session!.id!)}><UserCheck size={15} />{t('assign.takeIt')}</button>}
         {!mode && canReassign && <button className="btn-outline" data-testid="assign-reassign" onClick={() => openPicker(owner)}><Users size={15} />{t('assign.reassign')}</button>}
         {!mode && canReturn && <button className="btn-primary" data-testid="assign-return" onClick={() => openPicker('INDIA')}><CornerDownLeft size={15} />{t('assign.returnIndia')}</button>}
         {!mode && canSend && <button className="btn-primary" data-testid="assign-china" onClick={() => openPicker('CHINA')}><Send size={15} />{t('assign.sendChina')}</button>}</>}>
@@ -355,7 +356,7 @@ export function LeadPanel({ lead: initial, onClose }: { lead: Lead | null; onClo
             {lead.referenceUrl && <Field label={t('leads.refLink')}><a href={lead.referenceUrl} target="_blank" rel="noreferrer noopener" className="break-all text-brand-600 underline">{lead.referenceUrl}</a></Field>}
           </dl>
           <h3 className="mt-6 flex items-center text-xs font-medium uppercase tracking-wide text-ink-400">{t('leads.summary')}
-            {perms.customers && editSum == null && <button className="ml-auto inline-flex items-center gap-1 normal-case text-brand-600" onClick={() => setEditSum(lead.summary ?? '')}><Pencil size={12} />{t('common.edit')}</button>}</h3>
+            {perms.customers && !perms.readOnly && editSum == null && <button className="ml-auto inline-flex items-center gap-1 normal-case text-brand-600" onClick={() => setEditSum(lead.summary ?? '')}><Pencil size={12} />{t('common.edit')}</button>}</h3>
           {editSum != null ? (
             <div className="mt-2"><textarea data-testid="summary-edit" className="input min-h-24" value={editSum} onChange={(e) => setEditSum(e.target.value)} placeholder={t('leads.summaryHint')} />
               <div className="mt-2 flex gap-2"><button className="btn-primary" disabled={busy} onClick={() => void saveSummary()}>{t('common.save')}</button><button className="btn-outline" onClick={() => setEditSum(null)}>{t('common.cancel')}</button></div></div>
@@ -370,10 +371,12 @@ export function LeadPanel({ lead: initial, onClose }: { lead: Lead | null; onClo
             </dl>
             {lead.enquiryMessage && <><h3 className="mt-6 text-xs font-medium uppercase tracking-wide text-ink-400">{t('leads.message')}</h3><p className="mt-2 whitespace-pre-wrap text-sm text-ink-700 dark:text-ink-200">{lead.enquiryMessage}</p></>}
           </>)}
-          <Attachments leadId={lead.id} canEdit={perms.customers} />
+          {perms.readOnly && <p className="mt-4 rounded-lg bg-sky-50 p-2.5 text-xs text-sky-800 dark:bg-sky-950 dark:text-sky-200" data-testid="mt-readonly">{t('mfr.readOnly')}</p>}
+          <Attachments leadId={lead.id} canEdit={perms.customers && !perms.readOnly} />
           <LostActions lead={lead} onChange={(l) => setLead({ ...lead, ...l })} openLead={(l) => setLead(l)} />
           <LeadSendBack lead={lead} onChange={(l) => setLead({ ...lead, ...l })} />
           <RejectionPanel lead={lead} onChange={(l) => setLead({ ...lead, ...l })} />
+          <ManufacturerShareCard leadId={lead.id} />
           <LeadQuotes leadId={lead.id} lead={lead} onAttachQuote={(id) => { setChatQuoteId(id); openChatDock({ leadId: lead.id, quoteId: id }); }} onLeadStatus={(st) => { if (st === 'REJECTED') void api.lead(lead.id).then((l) => l && setLead({ ...lead, ...l })); else setLead({ ...lead, status: st as Lead['status'] }); }} />
           <div id="lead-chat"><LeadChat leadId={lead.id} preferredQuoteId={chatQuoteId} onOpenQuote={(id) => { setChatQuoteId(id); document.getElementById(`quote-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); }} /></div>
           <WorkflowPanel lead={lead} onPriority={(on) => setLead({ ...lead, priority: on })} />

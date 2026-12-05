@@ -1,0 +1,140 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, Bell, CheckCheck, ChevronRight, ClipboardList, Clock3, CreditCard, Factory, FileText, MessageCircle, Package, Truck } from 'lucide-react';
+import type { PortalApi, PortalDashboard, PortalManufacturer, PortalNotification, PortalTarget } from './api';
+import { openSupportWidget } from '../support/open-support';
+
+const ago = (s: string) => {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(s)) / 60000));
+  if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); if (h < 24) return `${h} h ago`;
+  return new Date(s).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' });
+};
+/** Opens the screen a notification / action points at. */
+export function openTarget(t: PortalTarget, go: (h: string) => void) {
+  if (t.kind === 'request' && t.id) return go(`#/r/${t.id}`);
+  if (t.kind === 'shipping' && t.id) return go(`#/s/${t.id}`);
+  if (t.kind === 'premium' && t.id) return go(`#/premium/${t.id}`);
+  if (t.kind === 'support') { openSupportWidget({ source: 'notification' }); return; }
+  go('#/');
+}
+const ICON: Record<string, typeof Bell> = { QUOTE_READY: FileText, QUOTE_REOPENED: FileText, FREIGHT_QUOTE_READY: Truck, SHIPPED: Truck, DELIVERED: Truck, ORDER_CONFIRMED: Package, ORDER_UPDATE: Package, ORDER_CANCELLED: Package,
+  PREMIUM_RECEIPT: CreditCard, PREMIUM_PAID: CreditCard, PREMIUM_RECEIVED: ClipboardList, PREMIUM_SOURCING: ClipboardList, SUPPORT_REPLY: MessageCircle, MANUFACTURER_SHARED: Factory, NEEDS_INFO: AlertCircle };
+
+/** Portal bell: unread count, list, mark read, deep link. Refreshes on live "notification" events (refreshKey). */
+export function PortalBell({ api, go, refreshKey }: { api: PortalApi; go: (h: string) => void; refreshKey: number }) {
+  const [open, setOpen] = useState(false), [rows, setRows] = useState<PortalNotification[] | null>(null), [unread, setUnread] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const load = useCallback(() => api.notifications().then((r) => { setRows(r.data); setUnread(r.unread); }).catch(() => undefined), [api]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
+  useEffect(() => { const t = setInterval(() => void load(), 60_000); return () => clearInterval(t); }, [load]); // fallback if the live stream drops
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    addEventListener('mousedown', h); addEventListener('keydown', k); return () => { removeEventListener('mousedown', h); removeEventListener('keydown', k); };
+  }, [open]);
+  const pick = async (n: PortalNotification) => {
+    setOpen(false);
+    if (!n.read) { setRows((x) => x?.map((y) => (y.id === n.id ? { ...y, read: true } : y)) ?? x); setUnread((u) => Math.max(0, u - 1)); void api.readNotification(n.id).then((r) => setUnread(r.unread)).catch(() => undefined); }
+    openTarget(n.target, go);
+  };
+  return (
+    <div className="relative" ref={box}>
+      <button onClick={() => setOpen((o) => !o)} aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={open} data-testid="portal-bell"
+        className="relative grid h-10 w-10 place-items-center rounded-lg text-ink-600 hover:bg-ink-50">
+        <Bell size={19} />
+        {unread > 0 && <span data-testid="portal-bell-badge" className="absolute right-0.5 top-0.5 min-w-[18px] rounded-full bg-rose-500 px-1 text-center text-[10px] font-semibold leading-[18px] text-white">{unread > 99 ? '99+' : unread}</span>}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-2 w-[min(92vw,380px)] overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-lift" role="dialog" aria-label="Notifications" data-testid="portal-notifications">
+          <div className="flex items-center justify-between border-b border-ink-100 px-4 py-3">
+            <span className="font-semibold text-ink-900">Notifications</span>
+            <div className="flex items-center gap-1">
+              {unread > 0 && <button onClick={() => { setRows((x) => x?.map((y) => ({ ...y, read: true })) ?? x); setUnread(0); void api.readAllNotifications().catch(() => undefined); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"><CheckCheck size={14} />Mark all read</button>}
+              <button onClick={() => { setOpen(false); go('#/alerts'); }} className="rounded-lg px-2 py-1 text-xs text-ink-500 hover:bg-ink-50">Settings</button>
+            </div>
+          </div>
+          <ul className="max-h-[60vh] divide-y divide-ink-50 overflow-y-auto">
+            {rows === null ? <li className="p-4 text-sm text-ink-400">Loading…</li> : rows.length === 0 ? <li className="p-6 text-center text-sm text-ink-500">No notifications yet. We will tell you here when a quote is ready, a payment is received or your order moves.</li>
+              : rows.map((n) => { const I = ICON[n.template] ?? Bell; return (
+                <li key={n.id}><button onClick={() => void pick(n)} data-testid="portal-notification" className={`flex w-full gap-3 px-4 py-3 text-left hover:bg-ink-50 ${n.read ? '' : 'bg-brand-50/50'}`}>
+                  <span className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full ${n.read ? 'bg-ink-100 text-ink-500' : 'bg-brand-100 text-brand-700'}`}><I size={16} /></span>
+                  <span className="min-w-0 flex-1"><span className={`block text-sm ${n.read ? 'text-ink-700' : 'font-semibold text-ink-900'}`}>{n.title}</span>
+                    <span className="mt-0.5 line-clamp-2 block text-xs text-ink-500">{n.body}</span>
+                    <span className="mt-1 block text-[11px] text-ink-400">{ago(n.createdAt)}</span></span>
+                  {!n.read && <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-brand-600" aria-label="Unread" />}
+                </button></li>); })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const PAY_TONE: Record<string, string> = { PAID: 'bg-emerald-50 text-emerald-700', FREE: 'bg-accent-50 text-accent-800', DUE: 'bg-amber-50 text-amber-800', REFUNDED: 'bg-ink-100 text-ink-600', CANCELLED: 'bg-ink-100 text-ink-500' };
+const PAY_TEXT: Record<string, string> = { PAID: 'Paid', FREE: 'Free', DUE: 'Payment due', REFUNDED: 'Refunded', CANCELLED: 'Cancelled' };
+
+/** Customer dashboard: summary cards, "Action needed", premium payment status and recent activity. */
+export function Dashboard({ api, go, refreshKey }: { api: PortalApi; go: (h: string) => void; refreshKey: number }) {
+  const [d, setD] = useState<PortalDashboard | null>(null), [err, setErr] = useState(false);
+  useEffect(() => { api.dashboard().then((x) => { setD(x); setErr(false); }).catch(() => setErr(true)); }, [api, refreshKey]);
+  if (err && !d) return null;
+  const cards: [string, number | undefined, typeof Bell, string][] = [
+    ['Open requests', d?.summary.openRequests, ClipboardList, 'text-brand-700 bg-brand-50'],
+    ['Awaiting your action', d?.summary.awaitingAction, AlertCircle, 'text-amber-700 bg-amber-50'],
+    ['Quotes to review', d?.summary.quotesToReview, FileText, 'text-violet-700 bg-violet-50'],
+    ['Orders in progress', d?.summary.ordersInProgress, Package, 'text-emerald-700 bg-emerald-50'],
+    ['Shipments', d?.summary.shipments, Truck, 'text-sky-700 bg-sky-50'],
+  ];
+  return (
+    <div className="space-y-4" data-testid="portal-dashboard">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {cards.map(([label, n, I, tone]) => (
+          <div key={label} className="rounded-2xl border border-ink-100 bg-white p-3 shadow-sm" data-testid="portal-summary-card">
+            <span className={`grid h-8 w-8 place-items-center rounded-lg ${tone}`}><I size={16} /></span>
+            <div className="mt-2 text-2xl font-semibold tabular-nums text-ink-900">{n ?? '–'}</div>
+            <div className="text-xs leading-tight text-ink-500">{label}</div>
+          </div>
+        ))}
+      </div>
+      {!!d?.actionNeeded.length && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4" data-testid="portal-action-needed">
+          <h2 className="mb-2 flex items-center gap-2 font-semibold text-amber-900"><AlertCircle size={18} />Action needed</h2>
+          <ul className="space-y-2">{d.actionNeeded.map((a, i) => (
+            <li key={i}><button onClick={() => openTarget(a.target, go)} className="flex w-full items-center gap-3 rounded-xl bg-white px-3 py-3 text-left shadow-sm hover:ring-2 hover:ring-amber-200">
+              <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-ink-900">{a.title}</span>{a.detail && <span className="block truncate text-xs text-ink-500">{a.detail}</span>}</span>
+              <ChevronRight size={18} className="shrink-0 text-ink-300" /></button></li>))}</ul>
+        </section>
+      )}
+      {!!d?.premium.length && (
+        <section className="rounded-2xl border border-ink-100 bg-white p-4 shadow-sm" data-testid="portal-premium-status">
+          <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold text-ink-900">Source a product</h2><button onClick={() => go('#/premium')} className="text-xs font-medium text-brand-700">View all</button></div>
+          <ul className="divide-y divide-ink-50">{d.premium.slice(0, 4).map((p) => (
+            <li key={p.id}><button onClick={() => go(`#/premium/${p.id}`)} className="flex w-full items-center gap-3 py-2.5 text-left">
+              <span className="min-w-0 flex-1"><span className="font-mono text-xs font-semibold text-brand-700">{p.reference}</span><span className="block truncate text-sm text-ink-900">{p.product}</span><span className="text-xs text-ink-500">{p.statusLabel}</span></span>
+              <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${PAY_TONE[p.paymentStatus] ?? ''}`}>{PAY_TEXT[p.paymentStatus] ?? p.paymentStatus}</span></button></li>))}</ul>
+        </section>
+      )}
+      {!!d?.activity.length && (
+        <section className="rounded-2xl border border-ink-100 bg-white p-4 shadow-sm" data-testid="portal-activity">
+          <h2 className="mb-2 flex items-center gap-2 font-semibold text-ink-900"><Clock3 size={17} />Recent activity</h2>
+          <ol className="space-y-2.5 border-l-2 border-brand-100 pl-4">{d.activity.slice(0, 8).map((e, i) => (
+            <li key={i}><button onClick={() => openTarget(e.target, go)} className="w-full text-left"><span className="block text-sm text-ink-900">{e.text}{e.reference && <span className="ml-1 font-mono text-xs text-brand-700">{e.reference}</span>}</span><span className="text-xs text-ink-400">{ago(e.at)}</span></button></li>))}</ol>
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** Manufacturer details shared by Source Easy on this request (only the fields staff chose). */
+export function ManufacturerCard({ m }: { m: PortalManufacturer | null | undefined }) {
+  if (!m?.details?.length) return null;
+  return (
+    <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4" data-testid="portal-manufacturer">
+      <h2 className="mb-2 flex items-center gap-2 font-semibold text-emerald-900"><Factory size={18} />Manufacturer details</h2>
+      <dl className="grid gap-2 sm:grid-cols-2">{m.details.map((x) => (
+        <div key={x.field} className={x.field === 'note' || x.field === 'address' ? 'sm:col-span-2' : ''}><dt className="text-xs text-emerald-800/80">{x.label}</dt>
+          <dd className="break-words text-sm font-medium text-ink-900">{x.field === 'website' ? <a href={x.value} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">{x.value}</a> : x.field === 'email' ? <a href={`mailto:${x.value}`} className="text-brand-700 underline">{x.value}</a> : x.field === 'phone' ? <a href={`tel:${x.value.replace(/[^\d+]/g, '')}`} className="text-brand-700 underline">{x.value}</a> : x.value}</dd></div>))}</dl>
+      <p className="mt-2 text-xs text-emerald-800/80">Shared by Source Easy on {new Date(m.sharedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}.</p>
+    </section>
+  );
+}

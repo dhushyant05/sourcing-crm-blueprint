@@ -242,6 +242,14 @@ class PortalApi {
   Future<void> registerDevice(String token) async { await call('POST', '/api/portal/me/devices', body: {'token': token, 'platform': 'android'}); }
   /// Server-side sign-out: revokes this login's sessions so a copied token stops working.
   Future<void> logout() async { await call('POST', '/api/portal/me/logout'); }
+  /// Customer dashboard: summary counts, action needed, recent activity, Source a product payment status, unread alerts.
+  Future<Json> dashboard() => _data('GET', '/api/portal/dashboard');
+  /// In-app notification centre (always on, independent of email / push).
+  /// `{unread, data: [{id, template, title, body, reference, target: {kind, id}, createdAt, read}]}`, newest first.
+  Future<Json> notifications({int limit = 50}) async => (await call('GET', '/api/portal/notifications', query: {'limit': '$limit'}))['data'] as Json;
+  Future<int> unreadNotifications() async => ((await _data('GET', '/api/portal/notifications/unread'))['unread'] as num?)?.toInt() ?? 0;
+  Future<void> readNotification(String id) async { await call('POST', '/api/portal/notifications/${_e(id)}/read', body: {}); }
+  Future<void> readAllNotifications() async { await call('POST', '/api/portal/notifications/read-all', body: {}); }
   Future<void> unregisterDevice(String token) async { await call('DELETE', '/api/portal/me/devices', body: {'token': token}); }
 
   /// Live "something changed" events for this customer's own requests (SSE). Completes when the stream ends.
@@ -272,6 +280,7 @@ class PortalApi {
           if (!done.isCompleted) done.complete();
           return;
         }
+        if (ev.$1 == 'notification') { onChange('', 'notification'); continue; }
         if (ev.$1 == 'change') {
           try {
             final d = jsonDecode(ev.$2) as Json;

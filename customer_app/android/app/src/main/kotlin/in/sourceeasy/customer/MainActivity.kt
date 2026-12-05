@@ -68,8 +68,15 @@ class MainActivity : FlutterActivity() {
         })
     }
 
+    /** In-app alert target ("kind:id") of the local notification the customer tapped; Dart takes it once. */
+    private var pendingTarget: String? = null
+    private fun keepTarget(i: Intent?) { val t = i?.getStringExtra("se_target"); if (!t.isNullOrEmpty()) pendingTarget = t }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); keepTarget(intent) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        keepTarget(intent)
         val filter = IntentFilter(actionStatus)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(statusReceiver, filter)
     }
@@ -86,15 +93,18 @@ class MainActivity : FlutterActivity() {
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7201)
                     result.success(null)
                 }
+                "takeTarget" -> { result.success(pendingTarget); pendingTarget = null }
                 "show" -> try {
                     ensureChannel()
-                    val open = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    val nid = (System.currentTimeMillis() % 100000).toInt()
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    call.argument<String>("target")?.let { if (it.length <= 120) launch.putExtra("se_target", it) }
+                    val open = PendingIntent.getActivity(this, nid, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                     val n = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_notify).setColor(0xFF0E7490.toInt())
                         .setContentTitle(call.argument<String>("title")).setContentText(call.argument<String>("body"))
                         .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(open).build()
                     if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-                        NotificationManagerCompat.from(this).notify((System.currentTimeMillis() % 100000).toInt(), n)
+                        NotificationManagerCompat.from(this).notify(nid, n)
                     result.success(null)
                 } catch (e: Exception) { result.error("notify_failed", e.message, null) }
                 else -> result.notImplemented()

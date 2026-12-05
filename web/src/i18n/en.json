@@ -52,7 +52,7 @@
     "CHINA_STAFF": "China office users",
     "CHINA_ADMIN": "China office users",
     "SUPER_ADMIN": "All offices",
-    "MARKETPLACE_TEAM": "Catalog only",
+    "MARKETPLACE_TEAM": "Catalog + read-only operations",
     "SUPPLIER": "Supplier catalog"
   },
   "status": {
@@ -554,6 +554,10 @@
     "SHIP_SLA_BREACH_nobody": "{{ref}}: shipping request SLA breached",
     "SHIP_READY": "{{ref}}: shipping request ready to book",
     "SHIP_READY_nobody": "{{ref}}: shipping request ready to book",
+    "PREMIUM_PAID": "{{ref}}: Source a product request paid",
+    "PREMIUM_PAID_nobody": "{{ref}}: Source a product request paid",
+    "PREMIUM_NEW": "{{ref}}: new Source a product request",
+    "PREMIUM_NEW_nobody": "{{ref}}: new Source a product request",
     "CHAT_MESSAGE": "{{by}} sent a message on {{ref}}",
     "CHAT_MESSAGE_nobody": "New message on {{ref}}"
   },
@@ -1110,6 +1114,25 @@
     "chipChina": "Revision requested",
     "dash": "leads sent back to your office need action",
     "dashLabel": "Returned for action"
+  },
+  "mfr": {
+    "title": "Share manufacturer details with customer",
+    "off": "Off — the customer does not see the manufacturer.",
+    "on": "On — the customer sees the fields below on this request.",
+    "supplier": "Manufacturer (supplier)",
+    "pick": "Choose a supplier",
+    "fields": "Fields the customer will see",
+    "extra": "Optional details to add",
+    "save": "Share with customer",
+    "update": "Update shared details",
+    "revoke": "Stop sharing",
+    "notShared": "This lead is not visible in the customer portal yet, so the customer cannot see it until it is shared there.",
+    "noSupplier": "No supplier is linked to a quote on this lead yet.",
+    "audit": "History",
+    "onlyAdmins": "Only the super admin and the Marketplace Team can change this.",
+    "readOnly": "Read-only view: the Marketplace Team can see customer and supplier details but cannot change this lead.",
+    "statusOn": "Manufacturer details are shared with the customer.",
+    "accepted": "accepted quote"
   },
   "portal": {
     "requestsTitle": "Customer portal login requests ({{n}})",

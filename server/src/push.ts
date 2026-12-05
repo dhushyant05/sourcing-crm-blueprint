@@ -85,4 +85,19 @@ export class PushStore {
     }
     return sent;
   }
+
+  /**
+   * Customer-app push through the same super-admin Firebase project (a customer app registered in that project, package
+   * in.sourceeasy.customer). Used only when no separate customer service account is configured. 'gone' = drop the token.
+   */
+  async sendToken(token: string, m: { title: string; body: string; data: Record<string, string> }): Promise<'ok' | 'gone'> {
+    if (!this.sa) throw new Error('push not configured');
+    const r = await this.http(`https://fcm.googleapis.com/v1/projects/${this.sa.project_id}/messages:send`, {
+      method: 'POST', headers: { authorization: `Bearer ${await this.access()}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: { token, notification: { title: m.title, body: m.body }, data: m.data, android: { priority: 'HIGH', notification: { channel_id: 'customer_updates' } } } }),
+    });
+    if (r.status === 404 || r.status === 400) return 'gone';
+    if (!r.ok) throw new Error(`fcm ${r.status}`);
+    return 'ok';
+  }
 }

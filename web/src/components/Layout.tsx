@@ -26,10 +26,12 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, []);
 
-  const catalogOnly = session?.role === 'MARKETPLACE_TEAM' || session?.role === 'SUPPLIER';
+  // Marketplace Team: catalog work + a READ-ONLY view of leads, quotes, orders, shipping, customers and suppliers.
+  const mt = session?.role === 'MARKETPLACE_TEAM';
+  const catalogOnly = session?.role === 'SUPPLIER';
   const canReviewSuppliers = session?.role === 'SUPER_ADMIN' || session?.role === 'MARKETPLACE_TEAM';
   const nav: { id: Route; icon: typeof Users; show: boolean }[] = [
-    { id: 'dashboard', icon: LayoutDashboard, show: !catalogOnly },
+    { id: 'dashboard', icon: LayoutDashboard, show: !catalogOnly && !mt },
     { id: 'leads', icon: Users, show: !catalogOnly },
     { id: 'quotations', icon: FileText, show: !catalogOnly && perms.can('quotes.view') },
     { id: 'orders', icon: Package, show: !catalogOnly },
@@ -41,15 +43,15 @@ export function Layout({ route, go, search, setSearch, children, openLeadId }: {
     { id: 'videos', icon: Clapperboard, show: perms.can('catalog.videos') },
     { id: 'premium', icon: Gem, show: session?.role !== 'SUPPLIER' && (perms.can('sourcing.premium.work') || perms.can('sourcing.premium.manage')) },
     { id: 'applications', icon: ClipboardList, show: canReviewSuppliers },
-    { id: 'greetings', icon: PartyPopper, show: !catalogOnly && perms.can('greetings.manage') },
+    { id: 'greetings', icon: PartyPopper, show: !catalogOnly && !mt && perms.can('greetings.manage') },
     { id: 'chat', icon: MessageSquare, show: session?.role !== 'SUPPLIER' && (perms.can('chat.view_own') || perms.can('chat.view_team') || perms.can('chat.view_all')) },
-    { id: 'users', icon: UserCog, show: !catalogOnly && perms.manageUsers },
+    { id: 'users', icon: UserCog, show: !catalogOnly && !mt && perms.manageUsers },
     { id: 'settings', icon: Settings, show: true },
   ];
 
   const shown = nav.filter((n) => n.show);
   const goto = (r: Route) => { setDrawer(false); go(r); };
-  const bottom = shown.filter((n) => (catalogOnly ? ['products', 'banners', 'applications', 'chat', 'settings'] : ['dashboard', 'leads', 'quotations', 'orders', 'chat']).includes(n.id));
+  const bottom = shown.filter((n) => (catalogOnly ? ['products', 'banners', 'applications', 'chat', 'settings'] : mt ? ['leads', 'orders', 'products', 'premium', 'chat'] : ['dashboard', 'leads', 'quotations', 'orders', 'chat']).includes(n.id));
 
   return (
     <div className="flex h-[100dvh] overflow-hidden">
