@@ -37,7 +37,7 @@ export interface ChatRouteDeps {
   /** Email channel (optional; replies on EMAIL conversations go out by email when configured). */
   email?: EmailChannel;
   /** A staff reply the customer can see on a support conversation (customer in-app/app/email notification). Best effort. */
-  onSupportReply?: (conv: { id: string; customerId?: string | null }, preview: string) => Promise<void>;
+  onSupportReply?: (conv: { id: string; customerId?: string | null }, preview: string, messageId?: string) => Promise<void>;
 }
 
 export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
@@ -442,7 +442,7 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
       live(null, conv.id, 'message', { messageId: m.id, kind: deskKind(conv), preview: content.slice(0, 140), userId: u.id, visibility: internal ? 'staff_only' : 'customer' });
       if (!internal) await notifyChat(conv, u, content);
       const sent = !internal ? await emailOut(conv, m, u) : null;
-      if (!internal) await d.onSupportReply?.(conv as any, content).catch(() => undefined);
+      if (!internal) await d.onSupportReply?.(conv as any, content, m.id).catch(() => undefined);
       return { data: await presentMessage(u, 'support', [], { ...m, sender_id: m.senderId, body: m.body, created_at: m.createdAt, quote_id: m.quoteId, kind: m.kind, author_kind: m.authorKind, visibility: m.visibility, email_status: sent?.status ?? null, email_error: sent?.error ?? null }) };
     }
     const list = await quotes.list(requireLeadId(conv.leadId));
@@ -487,7 +487,7 @@ export function registerStaffChat(api: FastifyInstance, d: ChatRouteDeps) {
         live(null, conv.id, 'message', { messageId: msg.id, kind: deskKind(conv), preview: (content || 'Attachment').slice(0, 140), userId: u.id, visibility: internal ? 'staff_only' : 'customer' });
         if (!internal) await notifyChat(conv, u, content || 'Attachment');
         const sent = !internal ? await emailOut(conv, msg, u) : null;
-        if (!internal) await d.onSupportReply?.(conv as any, content || 'Attachment').catch(() => undefined);
+        if (!internal) await d.onSupportReply?.(conv as any, content || 'Attachment', msg.id).catch(() => undefined);
         const row = { ...msg, sender_id: msg.senderId, body: msg.body, created_at: msg.createdAt, quote_id: msg.quoteId, kind: msg.kind, author_kind: msg.authorKind, visibility: msg.visibility, email_status: sent?.status ?? null, email_error: sent?.error ?? null };
         return { data: await presentMessage(u, 'support', [], row) };
       }

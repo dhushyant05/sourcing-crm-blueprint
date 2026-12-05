@@ -27,6 +27,9 @@ class FakeServer {
   /// In-app notification centre + dashboard.
   final notifs = <Map<String, dynamic>>[];
   final pollCalls = <String?>[];
+  /// Support desk presence + the customer's own heartbeat.
+  bool deskOnline = false;
+  int presenceBeats = 0;
   int pollStatus = 200;
   Map<String, dynamic>? dashboard;
   Map<String, dynamic> prefs = {'email': true, 'push': true, 'emailAvailable': false, 'pushAvailable': false};
@@ -72,6 +75,9 @@ class FakeServer {
       return _j({'token': validToken, 'data': me});
     }
     if (mustChange) return _j({'error': 'Please change your temporary password first', 'code': 'password_change'}, 403);
+    if (p == '/api/portal/presence/heartbeat') { presenceBeats++; return _j({'ok': true}); }
+    if (p == '/api/portal/support/status') return _j({'data': {'online': deskOnline, 'message': deskOnline ? 'We usually reply in a few minutes.' : "Leave a message and we'll reply soon.", 'challenge': 'c'}});
+    if (p == '/api/portal/support/conversations') return _j({'data': []});
     if (p == '/api/portal/catalog/favorites/ids') return _j({'data': []});
     if (p == '/api/portal/catalog/favorites' || p.startsWith('/api/portal/catalog/favorites/')) {
       if (req.method == 'DELETE') return http.Response('', 204);

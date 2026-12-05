@@ -8,7 +8,7 @@ import { ChatError, chatFileKey, redactedFileName } from './chat.js';
 import type { UploadStore } from './uploads.js';
 import type { AssignStore } from './assign.js';
 import type { Rec } from './policy.js';
-import type { Presence } from './presence.js';
+import type { Presence, CustomerPresence } from './presence.js';
 import {
   SupportStore, SUPPORT_COOKIE, SUPPORT_INBOX, STARTS_PER_HOUR, MESSAGES_PER_WINDOW, MESSAGE_WINDOW_SEC,
   canAccessSupportInbox, checkSupportChallenge, issueSupportChallenge, parseCookies, visitorCookieHeader,
@@ -41,10 +41,13 @@ export interface SupportRouteDeps {
   onLive: (fn: (d: Rec) => void) => () => void;
   supportStaffIds: () => Promise<string[]>;
   presence: Presence;
+  customerPresence?: CustomerPresence;
   /** Staff-started customer chat: resolve the customer from a lead or a customer id (server side; never from client contact details). */
   customerFor?: (u: User, ref: { leadId?: string; customerId?: string }) => Promise<{ id: string; name: string; email: string | null; phone: string | null } | null>;
   /** Tell the customer (portal inbox / app / email, rate limited) that Source Easy wrote to them. */
-  onStaffMessage?: (conv: { id: string; customerId: string }, preview: string) => Promise<void>;
+  /** The customer opened this conversation: its chat alerts in their bell are now read. */
+  onCustomerSeen?: (customerUserId: string, conversationId: string) => Promise<void>;
+  onStaffMessage?: (conv: { id: string; customerId: string }, preview: string, messageId?: string) => Promise<void>;
 }
 
 const cookieOf = (req: FastifyRequest) => parseCookies(req.headers.cookie)[SUPPORT_COOKIE];
@@ -66,7 +69,7 @@ export function registerPublicSupport(app: FastifyInstance, d: SupportRouteDeps)
 
   // Only a boolean: no names, no counts. Cached a few seconds server-side and briefly by browsers.
   app.get('/api/support/presence', async (_req, reply) => {
-    reply.header('cache-control', 'public, max-age=10');
+    reply.header('cache-control', 'no-cache');
     return { online: await d.presence.anyOnline() };
   });
 
@@ -227,6 +230,7 @@ export function registerPublicSupport(app: FastifyInstance, d: SupportRouteDeps)
     const res = reply.raw;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const write = (d: Rec) => {
+      if (d?.type === 'presence') { res.write(`data: ${JSON.stringify({ type: 'presence', online: !!d.online })}\n\n`); return; }
       if (d?.type !== 'chat' || !ids.has(String(d.conversationId ?? ''))) return;
       if (d.visibility === 'staff_only') return;
       res.write(`data: ${JSON.stringify({ type: 'chat', conversationId: d.conversationId, sub: d.sub })}\n\n`);
@@ -314,7 +318,7 @@ export function registerEmbedSupport(app: FastifyInstance, d: SupportRouteDeps, 
     });
 
     app.get(`${P}/presence`, { onRequest: cors }, async (_req, reply) => {
-      reply.header('cache-control', 'public, max-age=10').header('vary', 'Origin');
+      reply.header('cache-control', 'no-cache').header('vary', 'Origin');
       return { online: await d.presence.anyOnline() };
     });
 
@@ -415,6 +419,7 @@ export function registerEmbedSupport(app: FastifyInstance, d: SupportRouteDeps, 
         connection: 'keep-alive', 'x-accel-buffering': 'no', 'x-content-type-options': 'nosniff',
       });
       const write = (ev: Rec) => {
+        if (ev?.type === 'presence') { res.write(`data: ${JSON.stringify({ type: 'presence', online: !!ev.online })}\n\n`); return; }
         if (ev?.type !== 'chat' || String(ev.conversationId ?? '') !== conv.id) return;
         if (ev.visibility === 'staff_only') return;
         res.write(`data: ${JSON.stringify({ type: 'chat', conversationId: ev.conversationId, sub: ev.sub })}\n\n`);
@@ -532,7 +537,9 @@ export function registerPortalSupport(api: FastifyInstance, d: SupportRouteDeps)
     const c = req.customer!;
     const conv = await support.get(req.params.id);
     if (!conv) throw Object.assign(new Error('Not found'), { status: 404 });
-    return { data: await present(conv, c.customerId) };
+    const out = await present(conv, c.customerId); // 404 for another customer's conversation
+    await d.onCustomerSeen?.(c.id, conv.id).catch(() => undefined);
+    return { data: out };
   });
 
   const postPortalMsg = async (req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply, content: string, files: any[] = []) => {
@@ -576,10 +583,11 @@ export function registerPortalSupport(api: FastifyInstance, d: SupportRouteDeps)
     const res = reply.raw;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     const write = (ev: Rec) => {
+      if (ev?.type === 'presence') { res.write(`data: ${JSON.stringify({ type: 'presence', online: !!ev.online })}\n\n`); return; }
       if (ev?.type === 'chat' && ev.customerId && String(ev.customerId) === c.customerId && ev.conversationId) ids.add(String(ev.conversationId));
       if (ev?.type !== 'chat' || !ids.has(String(ev.conversationId ?? ''))) return;
       if (ev.visibility === 'staff_only') return;
-      res.write(`data: ${JSON.stringify({ type: 'chat', conversationId: ev.conversationId, sub: ev.sub })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'chat', conversationId: ev.conversationId, sub: ev.sub, staff: !!ev.userId && ev.authorKind !== 'customer' })}\n\n`);
     };
     const tick = setInterval(() => { void support.byCustomer(c.customerId).then((list) => { for (const x of list) ids.add(x.id); }); }, 15000);
     const unsub = d.onLive(write);
@@ -620,7 +628,7 @@ export function registerStaffSupport(api: FastifyInstance, d: SupportRouteDeps) 
     const m = await chat.post(conv.id, u.id, message, 'text', null, { authorKind: 'staff', visibility: 'customer' });
     await chat.markRead(conv.id, u.id, m.id);
     d.liveData({ type: 'chat', leadId: null, conversationId: conv.id, sub: created ? 'opened' : 'message', kind: 'CUSTOMER_SUPPORT', customerId: c.id, messageId: m.id, preview: message.slice(0, 140), userId: u.id, visibility: 'customer' });
-    await d.onStaffMessage?.({ id: conv.id, customerId: c.id }, message).catch(() => undefined);
+    await d.onStaffMessage?.({ id: conv.id, customerId: c.id }, message, m.id).catch(() => undefined);
     return { data: { conversationId: conv.id, messageId: m.id, created, customerName: c.name } };
   });
 
@@ -641,6 +649,13 @@ export function registerStaffSupport(api: FastifyInstance, d: SupportRouteDeps) 
     if (st !== 'available' && st !== 'away') return reply.code(400).send({ error: 'status must be available or away' });
     await d.presence.setAway(req.user!.id, st === 'away');
     return presenceOf(req.user!);
+  });
+
+  // Is the customer here right now? Customer identity: the Customer support desk only (India team, Marketplace Team, super admin); never China.
+  api.get<{ Querystring: { ids?: string } }>('/api/chat/customer-presence', async (req) => {
+    if (!canAccessSupportInbox(req.user!) || !d.customerPresence) throw Object.assign(new Error('Not found'), { status: 404 });
+    const ids = String(req.query?.ids ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    return { data: await d.customerPresence.statuses(ids) };
   });
 
   api.post<{ Params: { id: string } }>('/api/chat/conversations/:id/convert-lead', async (req) => {

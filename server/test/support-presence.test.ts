@@ -12,7 +12,7 @@ describe('support desk presence', () => {
     const pub = await app.inject({ method: 'GET', url: '/api/support/presence' });
     expect(pub.statusCode).toBe(200);
     expect(pub.json()).toEqual({ online: false });
-    expect(pub.headers['cache-control']).toMatch(/max-age=10/);
+    expect(pub.headers['cache-control']).toMatch(/no-cache/);
     expect((await app.inject({ method: 'GET', url: '/api/support/status' })).json().data.online).toBe(false);
 
     expect((await call('is', 'POST', '/api/chat/presence/heartbeat', {})).json().data.state).toBe('available');
@@ -56,7 +56,7 @@ describe('support desk presence', () => {
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toEqual({ online: true });
     expect(ok.headers['access-control-allow-origin']).toBe(FE);
-    expect(ok.headers['cache-control']).toMatch(/max-age=10/);
+    expect(ok.headers['cache-control']).toMatch(/no-cache/);
     const bad = await app.inject({ method: 'GET', url: '/api/embed/support/presence', headers: { origin: 'https://evil.example' } });
     expect(bad.statusCode).toBe(403);
     expect(bad.headers['access-control-allow-origin']).toBeUndefined();

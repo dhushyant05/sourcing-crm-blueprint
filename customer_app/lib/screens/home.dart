@@ -45,7 +45,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _bubbleKey = 'chat_bubble_pos_v1';
   late final NotificationCenter _notif = NotificationCenter(api, store: widget.session.store,
       local: widget.local ?? (widget.live ? NativeLocalNotifier() : null),
-      pushActive: () => widget.session.push?.status == PushStatus.registered);
+      pushActive: () => widget.session.push?.status == PushStatus.registered,
+      suppress: (n) => _chatOpen && n['template'] == 'SUPPORT_REPLY');
+  bool _chatOpen = false;
 
   @override
   void initState() {
@@ -54,7 +56,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _refresh();
     _notif.start();
     _loadBubble();
-    if (widget.live) { _liveLoop(); _takeTapped(); }
+    if (widget.live) { _liveLoop(); _takeTapped(); _startPresence(); }
     final push = widget.session.push;
     if (push != null) {
       push.onOpen = _openReference;
@@ -109,7 +111,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       case 'request': setState(() => _tab = 1); await _open(RequestDetailScreen(api: api, id: t.id!, changes: _changes.stream));
       case 'shipping': setState(() => _tab = 2); await _open(ShippingDetailScreen(api: api, id: t.id!, changes: _changes.stream));
       case 'premium': await _open(PremiumDetailScreen(api: api, id: t.id!));
-      case 'support': await _open(SupportChatScreen(api: api, signedIn: true, source: 'app'));
+      case 'support': await _openSupportScreen();
       default: setState(() => _tab = 0);
     }
   }
@@ -127,6 +129,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _presenceTimer?.cancel();
     _pushSub?.cancel();
     if (widget.session.push?.onOpen == _openReference) widget.session.push?.onOpen = null;
     if (widget.session.push?.onTarget == openTarget) widget.session.push?.onTarget = null;
@@ -137,8 +140,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  // The support desk can see this customer as Online while the app is open (heartbeat every 30 s, only in the foreground).
+  Timer? _presenceTimer;
+  void _startPresence() {
+    _presenceTimer?.cancel();
+    void beat() { if (!_disposed && api.token != null) unawaited(api.presenceHeartbeat().catchError((_) {})); }
+    beat();
+    _presenceTimer = Timer.periodic(const Duration(seconds: 30), (_) => beat());
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (widget.live) {
+      if (s == AppLifecycleState.resumed) { _startPresence(); } else { _presenceTimer?.cancel(); _presenceTimer = null; }
+    }
     if (s != AppLifecycleState.resumed) return;
     _refresh(); _notif.refresh();
     if (widget.live) _takeTapped();
@@ -150,6 +165,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       try {
         await api.stream((id, type) {
           if (type == 'notification') { _notif.refresh(); return; }
+          if (type == 'presence') { deskSignal.value++; return; }
           _changes.add(id); _refresh();
         }, cancel: _stop!.future);
       } catch (_) {}
@@ -172,7 +188,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _openChat() async {
     // Opening the chat reads its replies: clear their alerts so the bubble badge resets.
     for (final n in _notif.items.where((n) => n['read'] != true && n['template'] == 'SUPPORT_REPLY').toList()) { unawaited(_notif.markRead('${n['id']}')); }
-    await _open(SupportChatScreen(api: api, signedIn: true, source: 'app'));
+    await _openSupportScreen();
+  }
+
+  Future<void> _openSupportScreen() async {
+    _chatOpen = true;
+    try { await _open(SupportChatScreen(api: api, signedIn: true, source: 'app')); } finally { _chatOpen = false; }
   }
 
   Future<void> _open(Widget w) async {

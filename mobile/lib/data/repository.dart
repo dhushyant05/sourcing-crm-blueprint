@@ -345,6 +345,7 @@ class SourceEasyRepository {
 
   Future<void> typingPing(String id) => api.typingPing(id);
 
+  Future<Map<String, dynamic>> customerPresence(List<String> ids) => api.customerPresence(ids);
   Future<Map<String, dynamic>> chatPresence() => api.chatPresence();
   Future<Map<String, dynamic>> setChatPresence(String status) => api.setChatPresence(status);
   Future<Map<String, dynamic>> chatPresenceBeat({bool? active}) => api.chatPresenceBeat(active: active);

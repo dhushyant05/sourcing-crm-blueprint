@@ -282,6 +282,7 @@ class PortalApi {
           return;
         }
         if (ev.$1 == 'notification') { onChange('', 'notification'); continue; }
+        if (ev.$1 == 'presence') { onChange('', 'presence'); continue; } // support desk went Online / Offline
         if (ev.$1 == 'change') {
           try {
             final d = jsonDecode(ev.$2) as Json;
@@ -324,6 +325,9 @@ class PortalApi {
     _captureVisitorCookie(r);
     return _handle(r);
   }
+
+  /// "I'm here": the support desk shows this customer as Online (call every ~30 s while the app is open).
+  Future<void> presenceHeartbeat() async { await call('POST', '/api/portal/presence/heartbeat'); }
 
   Future<Json> supportStatus({bool portal = false}) async =>
       ((portal ? await call('GET', '/api/portal/support/status') : await _support('GET', '/api/support/status'))['data'] as Json);

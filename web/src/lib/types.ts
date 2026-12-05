@@ -219,7 +219,7 @@ export interface ChatThread {
   kind?: 'LEAD' | 'CUSTOMER_SUPPORT' | 'SUPPLIER_EMAIL' | 'CHANNEL' | 'DM'; guestName?: string | null; channel?: 'CHAT' | 'EMAIL'; emailSubject?: string | null;
   title?: string | null; mixed?: boolean; isGroup?: boolean; slug?: string | null;
   members?: { userId: string; name: string; role?: string }[];
-  convertedLeadId?: string | null; canConvert?: boolean; conversationId?: string;
+  convertedLeadId?: string | null; canConvert?: boolean; conversationId?: string; customerId?: string | null;
   sourceSite?: 'sourceeasy' | 'fortune_engineering';
 }
 export interface CustomRole {

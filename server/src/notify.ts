@@ -98,7 +98,8 @@ const orow = (r: any): OutboxRow => ({ id: r.id, channel: r.channel, customerUse
 export class Notifier {
   constructor(private db: Db, public email: EmailAdapter = disabledEmail, public push: PushAdapter = disabledPush, private portalUrl = process.env.PORTAL_URL ?? 'https://sourceeasy.in/portal') {}
   /** Enqueue one customer event on both channels (idempotent per dedupe key). Never throws into the business flow. */
-  async enqueue(customerUserId: string, template: TemplateKey, vars: Partial<Record<string, unknown>>, dedupe: string, target?: NotifyTarget | null) {
+  /** `dedupe` guards the email / app-push rows (throttling lives there). `inAppDedupe` guards the bell row; give it a per-event key to ring for EVERY event (chat messages). */
+  async enqueue(customerUserId: string, template: TemplateKey, vars: Partial<Record<string, unknown>>, dedupe: string, target?: NotifyTarget | null, inAppDedupe?: string) {
     try {
       const hash = targetHash(target);
       const v = safeVars({ ...vars, link: `${this.portalUrl}${hash === '#/' ? '' : hash}` });
@@ -106,7 +107,7 @@ export class Notifier {
       const msg = render(template, v), body = (msg.body.split('\n\n')[1] ?? msg.subject).slice(0, 400);
       const cu = await this.db.get('SELECT customer_id FROM customer_users WHERE id = ?', customerUserId);
       const ins = await this.db.run('INSERT INTO customer_notifications (id, customer_user_id, customer_id, template, title, body, reference, target_kind, target_id, dedupe_key) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING',
-        randomUUID(), customerUserId, cu?.customer_id ?? null, template, msg.subject.slice(0, 200), body, v.reference || null, target?.kind ?? 'home', target?.id ? String(target.id).slice(0, 64) : null, `INAPP:${dedupe}`);
+        randomUUID(), customerUserId, cu?.customer_id ?? null, template, msg.subject.slice(0, 200), body, v.reference || null, target?.kind ?? 'home', target?.id ? String(target.id).slice(0, 64) : null, `INAPP:${inAppDedupe ?? dedupe}`);
       if (ins) this.onInApp?.(customerUserId);
       for (const ch of ['EMAIL', 'PUSH'] as const)
         await this.db.run('INSERT INTO notification_outbox (id, channel, customer_user_id, template, vars, dedupe_key, target_kind, target_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING',

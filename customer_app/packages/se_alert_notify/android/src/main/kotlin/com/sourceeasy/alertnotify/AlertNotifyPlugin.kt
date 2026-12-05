@@ -45,7 +45,7 @@ class AlertNotifyPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     companion object {
-        const val CHANNEL = "customer_updates"
+        const val CHANNEL = "customer_alerts_v2"
 
         fun canPost(c: Context): Boolean =
             (Build.VERSION.SDK_INT < 33 || c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
@@ -55,7 +55,7 @@ class AlertNotifyPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val nm = c.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) != null) return
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Quotes, orders and shipments", NotificationManager.IMPORTANCE_HIGH).apply {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Messages and updates", NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                 enableVibration(true)
@@ -72,7 +72,7 @@ class AlertNotifyPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val icon = c.resources.getIdentifier("ic_stat_notify", "drawable", c.packageName).takeIf { it != 0 } ?: c.applicationInfo.icon
             val n = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(icon).setColor(0xFF0E7490.toInt())
                 .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(open).build()
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE).setDefaults(NotificationCompat.DEFAULT_ALL).setAutoCancel(true).setContentIntent(open).build()
             NotificationManagerCompat.from(c).notify(nid, n)
             return true
         }

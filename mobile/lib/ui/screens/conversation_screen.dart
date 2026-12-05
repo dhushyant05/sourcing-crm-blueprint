@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../../l10n/l10n.dart';
 import '../../services/chat_outbox.dart';
+import '../../services/customer_seen.dart';
 import '../../services/notifications.dart';
 import '../../services/session.dart';
 import '../widgets/delete_lead.dart' show tDel;
@@ -91,6 +92,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   String? _lastReadId;
   late final ChatOutbox _outbox;
   late final bool _ownOutbox;
+  CustomerSeen? _seen;
 
   @override
   void initState() {
@@ -100,6 +102,9 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
     _outbox = widget.outbox ?? ChatOutbox.instance ?? ChatOutbox(() => repo);
     _outbox.addListener(_onOutbox);
     _d = widget.initial;
+    final ses = context.read<Session>();
+    _seen = CustomerSeen.of(ses.repo, changes: ses.lastChange)..addListener(_onSeen);
+    _trackSeen();
     _markRead();
     if (_d == null) _refresh();
     _poll = Timer.periodic(widget.pollEvery, (_) => _refresh());
@@ -124,6 +129,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
       final d = await context.read<Session>().repo.conversation(widget.conversationId);
       if (!mounted) return;
       setState(() { _d = d; _error = null; });
+      _trackSeen();
       _markRead();
       unawaited(_outbox.kick());
     } catch (e) {
@@ -227,11 +233,18 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
 
   @override
   void dispose() {
+    _seen?.dispose();
     _poll?.cancel();
     _outbox.removeListener(_onOutbox);
     if (_ownOutbox) _outbox.dispose();
     _input.dispose();
     super.dispose();
+  }
+
+  void _onSeen() { if (mounted) setState(() {}); }
+  void _trackSeen() {
+    final d = _d;
+    if (d != null && d['kind'] == 'CUSTOMER_SUPPORT' && d['customerId'] is String) _seen?.track([d['customerId'] as String]);
   }
 
   Widget _header(BuildContext context, Map<String, dynamic> d) {
@@ -256,6 +269,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
             if (waiting != null) Chip(key: const Key('waiting-chip'), visualDensity: VisualDensity.compact, avatar: const Icon(Icons.schedule, size: 16),
                 backgroundColor: cs.errorContainer, label: Text(tDel(context, 'Waiting ${waitedFor(waiting)}', '已等待 ${waitedFor(waiting)}'))),
             if (d['muted'] == true) const Icon(Icons.notifications_off_outlined, size: 18),
+            if (support && _seen?.of(d['customerId'] as String?) != null) _SeenLabel(key: const Key('customer-seen'), info: _seen!.of(d['customerId'] as String?)!),
           ]),
           if (contact.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(contact, style: Theme.of(context).textTheme.bodySmall)),
           const SizedBox(height: 6),
@@ -482,5 +496,20 @@ class _CannedSheetState extends State<_CannedSheet> {
                 onTap: () => Navigator.pop(context, c))])),
       ])),
     ));
+  }
+}
+
+/// Green dot + "Online", or grey dot + "Last seen 5 min ago".
+class _SeenLabel extends StatelessWidget {
+  const _SeenLabel({super.key, required this.info});
+  final SeenInfo info;
+  @override
+  Widget build(BuildContext context) {
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 9, height: 9, decoration: BoxDecoration(color: info.online ? const Color(0xFF16A34A) : Theme.of(context).disabledColor, shape: BoxShape.circle)),
+      const SizedBox(width: 5),
+      Text(seenText(info, zh: zh), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: info.online ? const Color(0xFF15803D) : null, fontWeight: info.online ? FontWeight.w600 : null)),
+    ]);
   }
 }

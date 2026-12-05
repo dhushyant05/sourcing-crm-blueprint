@@ -274,6 +274,10 @@ class ServerClient {
     await send('POST', '/api/chat/conversations/${Uri.encodeComponent(id)}/leave');
   }
 
+  /// Customer online / last seen, keyed by customer id (support desk only; the server answers 404 to China).
+  Future<Map<String, dynamic>> customerPresence(List<String> ids) =>
+      _data('GET', '/api/chat/customer-presence?ids=${Uri.encodeQueryComponent(ids.join(','))}');
+
   /// Own availability for the Customer support desk. `counts` is true only for India / Marketplace / super admin.
   Future<Map<String, dynamic>> chatPresence() => _data('GET', '/api/chat/presence');
 
