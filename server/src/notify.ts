@@ -18,7 +18,27 @@ export const TEMPLATES = {
   PREMIUM_PAID: { subject: (v: V) => `Payment received for ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nWe received your payment for premium sourcing request ${v.reference}. Our team is now finding the right supplier for you. You can follow it in the customer portal.\n\n${v.link}` },
   PREMIUM_TOPUP_DUE: { subject: (v: V) => `Top-up needed for ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nWe could not find a ready supplier in our library for ${v.reference}, so we are sourcing a new one for you. Please pay the new-sourcing top-up in the customer portal so we can share the supplier.\n\n${v.link}` },
   PREMIUM_SUPPLIER_SHARED: { subject: (v: V) => `Your supplier details for ${v.reference} are ready`, body: (v: V) => `Hello ${v.name},\n\nThe supplier details for your premium sourcing request ${v.reference} are ready. Open the customer portal to see them.\n\n${v.link}` },
+  PREMIUM_RECEIPT: { subject: (v: V) => `Payment receipt for ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nThank you. We received your payment of ${v.label} for Source a product request ${v.reference}. Our team has started working on it and you can follow every step in the customer portal.\n\nThis email is your payment receipt.\n\n${v.link}` },
+  PREMIUM_RECEIVED: { subject: (v: V) => `We received your request ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nThank you. Your Source a product request ${v.reference} has reached our team. We will update you here as soon as there is progress.\n\n${v.link}` },
+  PREMIUM_SOURCING: { subject: (v: V) => `${v.reference}: sourcing has started`, body: (v: V) => `Hello ${v.name},\n\nOur team has started sourcing your product for ${v.reference} (sourcing reference ${v.label}). You will get a Source Easy quote as soon as it is ready.\n\n${v.link}` },
+  QUOTE_REOPENED: { subject: (v: V) => `Quote ${v.label} was reopened`, body: (v: V) => `Hello ${v.name},\n\nSource Easy reopened quote ${v.label} for ${v.reference}. Please review it again in the customer portal.\n\n${v.link}` },
+  ORDER_UPDATE: { subject: (v: V) => `Update on your order ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nThere is an update on your order ${v.reference}: ${v.label}. Open the customer portal for details.\n\n${v.link}` },
+  ORDER_CANCELLED: { subject: (v: V) => `Order for ${v.reference} was cancelled`, body: (v: V) => `Hello ${v.name},\n\nThe order for ${v.reference} was cancelled. Open the customer portal for details or chat with us.\n\n${v.link}` },
+  REQUEST_CLOSED: { subject: (v: V) => `${v.reference} was closed`, body: (v: V) => `Hello ${v.name},\n\nYour request ${v.reference} was closed. If you still need this product, reply in the customer portal or start a new request.\n\n${v.link}` },
+  SUPPORT_REPLY: { subject: () => 'Source Easy replied to your chat', body: (v: V) => `Hello ${v.name},\n\nOur team replied to your chat: "${v.label}". Open the customer portal or app to answer.\n\n${v.link}` },
+  MANUFACTURER_SHARED: { subject: (v: V) => `Manufacturer details for ${v.reference}`, body: (v: V) => `Hello ${v.name},\n\nSource Easy shared the manufacturer details for ${v.reference}. Open the request in the customer portal to see them.\n\n${v.link}` },
 } as const;
+/** Where a notification opens in the portal / app (deep link). */
+export type NotifyTarget = { kind: 'request' | 'premium' | 'shipping' | 'support' | 'home'; id?: string | null };
+export const targetHash = (t?: NotifyTarget | null) => {
+  if (!t) return '#/';
+  const id = String(t.id ?? '').replace(/[^\w-]/g, '').slice(0, 64);
+  if (t.kind === 'request' && id) return `#/r/${id}`;
+  if (t.kind === 'shipping' && id) return `#/s/${id}`;
+  if (t.kind === 'premium' && id) return `#/premium/${id}`;
+  if (t.kind === 'support') return '#/support';
+  return '#/';
+};
 export type TemplateKey = keyof typeof TEMPLATES;
 type V = { name: string; reference: string; label: string; link: string };
 const VAR_KEYS = ['name', 'reference', 'label', 'link'] as const;
@@ -71,20 +91,40 @@ export function customerFcmFromEnv(env = process.env, http: typeof fetch = fetch
   } };
 }
 
-export interface OutboxRow { id: string; channel: 'EMAIL' | 'PUSH'; customerUserId: string; template: TemplateKey; vars: V; dedupeKey: string; status: string; reason: string | null; attempts: number; createdAt: string; processedAt: string | null }
+export interface OutboxRow { id: string; channel: 'EMAIL' | 'PUSH'; customerUserId: string; template: TemplateKey; vars: V; dedupeKey: string; status: string; reason: string | null; attempts: number; createdAt: string; processedAt: string | null; targetKind?: string | null; targetId?: string | null }
 const orow = (r: any): OutboxRow => ({ id: r.id, channel: r.channel, customerUserId: r.customer_user_id, template: r.template, vars: r.vars, dedupeKey: r.dedupe_key, status: r.status, reason: r.reason,
-  attempts: Number(r.attempts), createdAt: r.created_at, processedAt: r.processed_at });
+  attempts: Number(r.attempts), createdAt: r.created_at, processedAt: r.processed_at, targetKind: r.target_kind ?? null, targetId: r.target_id ?? null });
 
 export class Notifier {
   constructor(private db: Db, public email: EmailAdapter = disabledEmail, public push: PushAdapter = disabledPush, private portalUrl = process.env.PORTAL_URL ?? 'https://sourceeasy.in/portal') {}
   /** Enqueue one customer event on both channels (idempotent per dedupe key). Never throws into the business flow. */
-  async enqueue(customerUserId: string, template: TemplateKey, vars: Partial<Record<string, unknown>>, dedupe: string) {
+  async enqueue(customerUserId: string, template: TemplateKey, vars: Partial<Record<string, unknown>>, dedupe: string, target?: NotifyTarget | null) {
     try {
-      const v = safeVars({ ...vars, link: this.portalUrl });
+      const hash = targetHash(target);
+      const v = safeVars({ ...vars, link: `${this.portalUrl}${hash === '#/' ? '' : hash}` });
+      // In-app inbox (portal bell + customer app Alerts): always on, independent of email/push configuration.
+      const msg = render(template, v), body = (msg.body.split('\n\n')[1] ?? msg.subject).slice(0, 400);
+      const cu = await this.db.get('SELECT customer_id FROM customer_users WHERE id = ?', customerUserId);
+      const ins = await this.db.run('INSERT INTO customer_notifications (id, customer_user_id, customer_id, template, title, body, reference, target_kind, target_id, dedupe_key) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING',
+        randomUUID(), customerUserId, cu?.customer_id ?? null, template, msg.subject.slice(0, 200), body, v.reference || null, target?.kind ?? 'home', target?.id ? String(target.id).slice(0, 64) : null, `INAPP:${dedupe}`);
+      if (ins) this.onInApp?.(customerUserId);
       for (const ch of ['EMAIL', 'PUSH'] as const)
-        await this.db.run('INSERT INTO notification_outbox (id, channel, customer_user_id, template, vars, dedupe_key) VALUES (?,?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING',
-          randomUUID(), ch, customerUserId, template, JSON.stringify(v), `${ch}:${dedupe}`);
+        await this.db.run('INSERT INTO notification_outbox (id, channel, customer_user_id, template, vars, dedupe_key, target_kind, target_id) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (dedupe_key) DO NOTHING',
+          randomUUID(), ch, customerUserId, template, JSON.stringify(v), `${ch}:${dedupe}`, target?.kind ?? null, target?.id ? String(target.id).slice(0, 64) : null);
     } catch { /* best effort */ }
+  }
+  /** Live hook: a new in-app notification for this customer login (portal SSE / app refresh). */
+  onInApp?: (customerUserId: string) => void;
+  // ---- in-app inbox ----
+  async inbox(customerUserId: string, limit = 50) {
+    const rows = await this.db.all('SELECT * FROM customer_notifications WHERE customer_user_id = ? ORDER BY created_at DESC, id LIMIT ?', customerUserId, Math.min(Math.max(limit, 1), 200));
+    return { unread: await this.unread(customerUserId), data: rows.map((r: any) => ({ id: r.id, template: r.template, title: r.title, body: r.body, reference: r.reference,
+      target: { kind: r.target_kind ?? 'home', id: r.target_id ?? null }, link: targetHash({ kind: r.target_kind ?? 'home', id: r.target_id }), createdAt: r.created_at, read: !!r.read_at })) };
+  }
+  async unread(customerUserId: string) { return Number((await this.db.get('SELECT count(*)::int AS c FROM customer_notifications WHERE customer_user_id = ? AND read_at IS NULL', customerUserId))?.c ?? 0); }
+  async markRead(customerUserId: string, id?: string) {
+    if (id) return (await this.db.run('UPDATE customer_notifications SET read_at = now() WHERE customer_user_id = ? AND id = ? AND read_at IS NULL', customerUserId, id)) > 0;
+    return (await this.db.run('UPDATE customer_notifications SET read_at = now() WHERE customer_user_id = ? AND read_at IS NULL', customerUserId)) > 0;
   }
   async prefs(customerUserId: string) {
     const r = await this.db.get('SELECT email, push FROM customer_notification_prefs WHERE customer_user_id = ?', customerUserId);
@@ -123,7 +163,7 @@ export class Notifier {
           if (!p.push) { await this.done(r.id, 'SKIPPED', 'opted_out'); continue; }
           const toks = (await this.db.all('SELECT token FROM customer_device_tokens WHERE customer_user_id = ?', r.customerUserId)).map((x: any) => x.token as string);
           if (!toks.length) { await this.done(r.id, 'SKIPPED', 'no_device'); continue; }
-          for (const t of toks) if ((await this.push.send(t, { title: msg.subject, body: msg.body.split('\n\n')[1] ?? msg.subject, data: { template: r.template, reference: r.vars.reference } })) === 'gone')
+          for (const t of toks) if ((await this.push.send(t, { title: msg.subject, body: msg.body.split('\n\n')[1] ?? msg.subject, data: { template: r.template, reference: r.vars.reference, target: r.targetKind ?? '', targetId: r.targetId ?? '' } })) === 'gone')
             await this.db.run('DELETE FROM customer_device_tokens WHERE token = ?', t);
           await this.done(r.id, 'SENT', null);
         }

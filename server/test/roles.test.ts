@@ -110,8 +110,8 @@ describe('no exchange rates', () => {
   it('the exchange rate object no longer exists for any role', async () => {
     for (const r of ROLES) {
       const code = (await get(r, '/api/records/exchangeRates')).statusCode;
-      // Catalog-only logins (Marketplace Team, Supplier) are 403 rather than a records 404.
-      const catalogOnly = r === 'MARKETPLACE_TEAM' || r === 'SUPPLIER';
+      // Catalog-only logins (Supplier) are 403 rather than a records 404; the Marketplace Team may read records.
+      const catalogOnly = r === 'SUPPLIER';
       expect(code).toBe(catalogOnly ? 403 : 404);
     }
   });

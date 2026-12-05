@@ -391,3 +391,60 @@ describe('premium sourcing requests', () => {
     expect((await e.as(cust.token, 'GET', `/api/portal/premium/requests/${find.id}`)).json().data.serviceType).toBe('FIND_SUPPLIER');
   });
 });
+
+describe('payment + request notifications', () => {
+  it('a paid Source a product payment notifies the customer (in-app receipt + email row) and staff once; a free request notifies staff', async () => {
+    const e = await premiumEnv();
+    await e.call('sa', 'PUT', '/api/premium-sourcing/billing', { billingMode: 'paid' });
+    await e.mt('PUT', '/api/premium-sourcing/settings', { enabled: true, libraryFee: 999, sourcingFee: 2999, expressSurcharge: 0, gstPct: 18 });
+    const r = await legacyFindRequest(e, e.cust, { product: 'Copper bottles', email: 'asha@co.in' }, { total: 1178.82, amount: 999, gst: 179.82 });
+    const pay = (await e.as(e.cust.token, 'POST', `/api/portal/premium/requests/${r.id}/pay`, {})).json().data;
+    e.cf.pay(pay.orderId, 1178.82);
+    // Webhook + return verify + repeat webhook: one payment, one notification each.
+    await e.webhook({ data: { order: { order_id: pay.orderId } } });
+    await e.as(e.cust.token, 'POST', `/api/portal/premium/payments/${pay.orderId}/verify`);
+    await e.webhook({ data: { order: { order_id: pay.orderId } } });
+    const inbox = (await e.as(e.cust.token, 'GET', '/api/portal/notifications')).json().data;
+    const receipts = inbox.data.filter((n: any) => n.template === 'PREMIUM_RECEIPT');
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({ reference: r.reference, read: false, target: { kind: 'premium', id: r.id } });
+    expect(receipts[0].body).toContain('1,178.82');
+    expect(inbox.unread).toBeGreaterThanOrEqual(1);
+    const emails = await e.db.all("SELECT * FROM notification_outbox WHERE template = 'PREMIUM_RECEIPT' AND channel = 'EMAIL'");
+    expect(emails).toHaveLength(1); // queued; sent only when SMTP is configured (SKIPPED not_configured otherwise)
+    for (const who of ['sa', 'mt'] as const) {
+      const list = who === 'mt' ? (await e.mt('GET', '/api/notifications')).json().data : (await e.call('sa', 'GET', '/api/notifications')).json().data;
+      expect(list.filter((n: any) => n.kind === 'PREMIUM_PAID' && n.leadRef === r.reference)).toHaveLength(1);
+    }
+    // China staff are never told about a customer payment.
+    expect((await e.call('cs', 'GET', '/api/notifications')).json().data.some((n: any) => n.kind === 'PREMIUM_PAID')).toBe(false);
+    // Mark read / read-all.
+    const first = receipts[0].id;
+    expect((await e.as(e.cust.token, 'POST', `/api/portal/notifications/${first}/read`, {})).json().ok).toBe(true);
+    expect((await e.as(e.cust.token, 'POST', '/api/portal/notifications/read-all', {})).json().unread).toBe(0);
+    // Another customer never sees it and cannot mark it.
+    const other = await e.customer('Other', '9800000009', 'OtherCo');
+    expect((await e.as(other.token, 'GET', '/api/portal/notifications')).json().data.data.some((n: any) => n.id === first)).toBe(false);
+    expect((await e.as(other.token, 'POST', `/api/portal/notifications/${first}/read`, {})).json().ok).toBe(false);
+    // Dashboard shows the payment status.
+    const dash = (await e.as(e.cust.token, 'GET', '/api/portal/dashboard')).json().data;
+    expect(dash.premium.find((p: any) => p.id === r.id)).toMatchObject({ paymentStatus: 'PAID' });
+    expect(dash.summary).toHaveProperty('openRequests');
+  });
+
+  it('a free Source a product submission tells super admin + Marketplace Team and confirms to the customer', async () => {
+    const base = await setup();
+    await base.call('sa', 'POST', '/api/users', { email: 'mt@x.in', name: 'Market', role: 'MARKETPLACE_TEAM', password: PW });
+    const mtTok = (await base.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'mt@x.in', password: PW } })).json().token;
+    const e = { ...base, mt: (m: any, u: string, b?: any) => base.as(mtTok, m, u, b), cust: await base.customer('Asha Buyer', '9811122233', 'AshaCo') };
+    const r = (await e.as(e.cust.token, 'POST', '/api/portal/premium/requests', { product: 'Bamboo trays', email: 'asha@co.in' })).json().data;
+    expect(r.billingMode).toBe('free');
+    const sa = (await e.call('sa', 'GET', '/api/notifications')).json().data;
+    expect(sa.filter((n: any) => n.kind === 'PREMIUM_NEW' && n.leadRef === r.reference)).toHaveLength(1);
+    expect((await e.mt('GET', '/api/notifications')).json().data.some((n: any) => n.kind === 'PREMIUM_NEW')).toBe(true);
+    const inbox = (await e.as(e.cust.token, 'GET', '/api/portal/notifications')).json().data.data;
+    expect(inbox.some((n: any) => n.template === 'PREMIUM_RECEIVED' && n.reference === r.reference)).toBe(true);
+    const dash = (await e.as(e.cust.token, 'GET', '/api/portal/dashboard')).json().data;
+    expect(dash.premium.find((p: any) => p.id === r.id)).toMatchObject({ paymentStatus: 'FREE' });
+  });
+});

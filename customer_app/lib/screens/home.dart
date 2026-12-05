@@ -4,11 +4,15 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../draggable_bubble.dart';
 import '../greetings.dart';
+import '../notifications.dart';
+import '../push.dart';
 import '../session.dart';
 import '../widgets.dart';
 import 'alerts.dart';
 import 'auth.dart';
+import 'inbox.dart';
 import 'requests.dart';
 import 'shipping.dart';
 import 'marketplace.dart';
@@ -16,8 +20,10 @@ import 'premium.dart';
 import 'support_chat.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.session, this.live = true});
+  const HomeScreen({super.key, required this.session, this.live = true, this.local});
   final Session session;
+  /// Phone notifications for new in-app alerts (native channel by default; faked in tests).
+  final LocalNotifier? local;
   /// Live updates (SSE); off in widget tests.
   final bool live;
   @override
@@ -33,22 +39,56 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _changes = StreamController<String>.broadcast();
   Completer<void>? _stop;
   bool _disposed = false;
+  int _dash = 0;
+  ({bool right, double y})? _bubbleAt;
+  static const _bubbleKey = 'chat_bubble_pos_v1';
+  late final NotificationCenter _notif = NotificationCenter(api, store: widget.session.store,
+      local: widget.local ?? (widget.live ? NativeLocalNotifier() : null),
+      pushActive: () => widget.session.push?.status == PushStatus.registered);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _refresh();
-    if (widget.live) _liveLoop();
+    _notif.start();
+    _loadBubble();
+    if (widget.live) { _liveLoop(); _takeTapped(); }
     final push = widget.session.push;
     if (push != null) {
       push.onOpen = _openReference;
-      _pushSub = push.foreground.listen((_) => _refresh());
+      push.onTarget = openTarget;
+      _pushSub = push.foreground.listen((_) { _refresh(); _notif.refresh(); });
       unawaited(push.start(api));
     }
   }
 
   StreamSubscription<Object?>? _pushSub;
+
+  Future<void> _loadBubble() async {
+    try {
+      final v = await widget.session.store.read(_bubbleKey);
+      final p = v?.split(',');
+      if (p != null && p.length == 2 && mounted) setState(() => _bubbleAt = (right: p[0] == 'r', y: double.tryParse(p[1]) ?? 1));
+    } catch (_) {}
+  }
+
+  Future<void> _takeTapped() async {
+    final t = await (widget.local ?? NativeLocalNotifier()).takeTapped();
+    if (t != null && mounted) openTarget(t);
+  }
+
+  /// Deep link from a notification (in-app list, phone notification or push) to the right screen.
+  Future<void> openTarget(NotifTarget t) async {
+    if (!mounted) return;
+    switch (t.kind) {
+      case 'request': setState(() => _tab = 1); await _open(RequestDetailScreen(api: api, id: t.id!, changes: _changes.stream));
+      case 'shipping': setState(() => _tab = 2); await _open(ShippingDetailScreen(api: api, id: t.id!, changes: _changes.stream));
+      case 'premium': await _open(PremiumDetailScreen(api: api, id: t.id!));
+      case 'support': await _open(SupportChatScreen(api: api, signedIn: true, source: 'app'));
+      default: setState(() => _tab = 0);
+    }
+  }
 
   /// Notification tap: opens the record only if it is in this customer's own lists (the server checks again).
   Future<void> _openReference(String ref) async {
@@ -65,6 +105,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _disposed = true;
     _pushSub?.cancel();
     if (widget.session.push?.onOpen == _openReference) widget.session.push?.onOpen = null;
+    if (widget.session.push?.onTarget == openTarget) widget.session.push?.onTarget = null;
+    _notif.dispose();
     _stop?.complete();
     _changes.close();
     WidgetsBinding.instance.removeObserver(this);
@@ -72,13 +114,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState s) { if (s == AppLifecycleState.resumed) _refresh(); }
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s != AppLifecycleState.resumed) return;
+    _refresh(); _notif.refresh();
+    if (widget.live) _takeTapped();
+  }
 
   Future<void> _liveLoop() async {
     while (!_disposed && api.token != null) {
       _stop = Completer<void>();
       try {
-        await api.stream((id, _) { _changes.add(id); _refresh(); }, cancel: _stop!.future);
+        await api.stream((id, type) {
+          if (type == 'notification') { _notif.refresh(); return; }
+          _changes.add(id); _refresh();
+        }, cancel: _stop!.future);
       } catch (_) {}
       if (_disposed) return;
       await Future<void>.delayed(const Duration(seconds: 5));
@@ -88,12 +137,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _refresh() async {
     try {
       final r = await Future.wait([api.requests(), api.shippingList(), api.premiumPublic().catchError((_) => <String, dynamic>{})]);
-      if (mounted) setState(() { _reqs = r[0] as List<Json>; _ships = r[1] as List<Json>; _premium = r[2] as Json; _err = null; });
+      if (mounted) setState(() { _reqs = r[0] as List<Json>; _ships = r[1] as List<Json>; _premium = r[2] as Json; _err = null; _dash++; });
     } on PortalError catch (e) {
       if (mounted) setState(() => _err = e.message);
     } catch (_) {
       if (mounted) setState(() => _err = 'Could not reach Source Easy. Pull down to try again.');
     }
+  }
+
+  Future<void> _openChat() async {
+    // Opening the chat reads its replies: clear their alerts so the bubble badge resets.
+    for (final n in _notif.items.where((n) => n['read'] != true && n['template'] == 'SUPPORT_REPLY').toList()) { unawaited(_notif.markRead('${n['id']}')); }
+    await _open(SupportChatScreen(api: api, signedIn: true, source: 'app'));
   }
 
   Future<void> _open(Widget w) async {
@@ -156,21 +211,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const PopupMenuItem(key: Key('sign-out'), value: 'out', child: Text('Sign out')),
         ])],
       ),
-      body: IndexedStack(index: _tab, children: [
-        MarketplaceTab(api: api, signedIn: true),
+      body: Stack(children: [IndexedStack(index: _tab, children: [
+        MarketplaceTab(api: api, signedIn: true, onRefresh: _refresh, header: DashboardPanel(api: api, refresh: _dash, onOpen: openTarget)),
         _list(_reqs, (r) => RequestTile(r, onTap: () => _open(RequestDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No requests yet. Tap “New request” to tell us what you need.'),
         _list(_ships, (r) => ShippingTile(r, onTap: () => _open(ShippingDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No shipping requests yet.'),
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: Card(child: ListTile(
+        NotificationsList(center: _notif, onOpen: openTarget, header: [
+          Card(margin: const EdgeInsets.only(bottom: 4), child: ListTile(
             key: const Key('fab-chat'),
             leading: const CircleAvatar(backgroundColor: brandContainer, foregroundColor: brandDark, child: Icon(Icons.chat_bubble_outline)),
             title: const Text('Chat with support', style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: const Text('Ask a question — we usually reply quickly'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(SupportChatScreen(api: api, signedIn: true, source: 'app')),
-          ))),
-          Expanded(child: AlertsScreen(api: api, push: widget.session.push)),
+            onTap: _openChat,
+          )),
+          Card(margin: const EdgeInsets.only(bottom: 12), child: ListTile(
+            key: const Key('alert-settings'),
+            leading: const Icon(Icons.tune),
+            title: const Text('Alert settings', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('Email and phone notifications'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(Scaffold(appBar: AppBar(title: const Text('Alert settings')), body: AlertsScreen(api: api, push: widget.session.push))),
+          )),
         ]),
+      ]),
+        // Floating chat bubble: drag anywhere, snaps to the nearest edge, keeps clear of the "New request" button.
+        Positioned.fill(child: ListenableBuilder(listenable: _notif, builder: (_, _) => DraggableChatBubble(
+          tooltip: 'Chat with support', onTap: _openChat, badge: _notif.supportUnread, initial: _bubbleAt,
+          bottomReserve: (_tab == 1 || _tab == 2) ? 88 : 16,
+          onMoved: (right, y) { _bubbleAt = (right: right, y: y); widget.session.store.write(_bubbleKey, '${right ? 'r' : 'l'},${y.toStringAsFixed(3)}'); },
+        ))),
       ]),
       floatingActionButton: (_tab == 1 || _tab == 2)
           ? FloatingActionButton.extended(key: const Key('fab-new'), icon: const Icon(Icons.add), label: Text(_tab == 1 ? 'New request' : 'Ship goods'),
@@ -180,7 +249,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
         NavigationDestination(icon: Badge(isLabelVisible: waiting > 0, label: Text('$waiting'), child: const Icon(Icons.inventory_2_outlined)), selectedIcon: const Icon(Icons.inventory_2), label: 'Requests'),
         const NavigationDestination(icon: Icon(Icons.local_shipping_outlined), selectedIcon: Icon(Icons.local_shipping), label: 'Shipping'),
-        const NavigationDestination(icon: Icon(Icons.inbox_outlined), selectedIcon: Icon(Icons.inbox), label: 'Inbox'),
+        NavigationDestination(key: const Key('nav-inbox'), icon: ListenableBuilder(listenable: _notif, builder: (_, _) => Badge(isLabelVisible: _notif.unread > 0, label: Text('${_notif.unread}'), child: const Icon(Icons.inbox_outlined))),
+            selectedIcon: const Icon(Icons.inbox), label: 'Inbox'),
       ]),
     );
   }

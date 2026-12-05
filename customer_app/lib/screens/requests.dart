@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'inbox.dart' show ManufacturerCard;
+
 import '../api.dart';
 import '../format.dart';
 import '../widgets.dart';
@@ -99,6 +101,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 const _H('Orders'),
                 for (final o in r['orders'] as List) OrderCard(o as Json),
               ],
+              ManufacturerCard(r['manufacturer']),
               if ((r['timeline'] as List?)?.isNotEmpty == true) ...[const _H('Updates'), Timeline(r['timeline'] as List)],
             ])),
     );

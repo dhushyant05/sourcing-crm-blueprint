@@ -66,7 +66,7 @@ const CHAT_TEAM = [...CHAT_OWN, 'chat.view_team', 'chat.manage_canned'];
 const INDIA_STAFF = ['quotes.view', 'quotes.customer', 'prices.inr', 'orders.create', 'orders.production', 'orders.payment', 'leads.all', ...CHAT_OWN, 'chat.see_customer_fields'];
 const CHINA_STAFF = ['suppliers.view', 'suppliers.edit', 'quotes.view', 'quotes.create', 'orders.production', 'leads.all', ...CHAT_OWN, 'chat.see_supplier_fields'];
 const ADMIN_EXTRA = ['reports.view', 'staff.manage', 'data.export', 'chat.view_team', 'chat.manage_canned', 'chat.manage_channels'];
-const MARKETPLACE_TEAM = ['catalog.edit', 'catalog.delete', 'catalog.publish', 'catalog.price', 'catalog.videos', 'sourcing.premium.work', 'sourcing.premium.manage', 'chat.view_own', 'chat.view_team', 'chat.reference_quotes', 'chat.dm', 'chat.channels', 'chat.see_supplier_fields'];
+const MARKETPLACE_TEAM = ['quotes.view', 'leads.all', 'customers.view', 'suppliers.view', 'chat.see_customer_fields', 'catalog.edit', 'catalog.delete', 'catalog.publish', 'catalog.price', 'catalog.videos', 'sourcing.premium.work', 'sourcing.premium.manage', 'chat.view_own', 'chat.view_team', 'chat.reference_quotes', 'chat.dm', 'chat.channels', 'chat.see_supplier_fields'];
 const SUPPLIER = ['catalog.edit', 'catalog.delete'];
 const INDIA_CATALOG = ['catalog.edit', 'catalog.price', 'catalog.delete'];
 export const ROLE_DEFAULTS: Record<Role, string[]> = {
@@ -87,6 +87,8 @@ export function allowedFor(role: Role, key: string): boolean {
   // Marketplace Team is catalog-only (not India staff) but may hold India-side catalog permissions such as selling prices,
   // plus a limited set of chat permissions. They may never receive chat.view_all or customer fields.
   if (role === 'MARKETPLACE_TEAM') {
+    // Full READ visibility of customer and supplier details (leads, quotes, orders, shipments). Never edit rights there.
+    if (['quotes.view', 'leads.all', 'customers.view', 'suppliers.view', 'chat.see_customer_fields'].includes(d.key)) return true;
     if (d.group === 'catalog' && d.side !== 'CHINA') return true;
     if (d.key === 'chat.see_supplier_fields') return true;
     if (d.group === 'sourcing') return true;

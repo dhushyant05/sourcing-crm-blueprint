@@ -37,6 +37,10 @@ String notifText(BuildContext context, AppNotification n) {
       return '$ref · $who$body';
     case 'SHIP_READY' || 'SHIP_REQUEST' || 'SHIP_REQUEST_UPDATE' || 'SHIP_SLA_WARN' || 'SHIP_SLA_BREACH':
       return '${tw(context, 'notif.${n.kind}', {'ref': ref})}${n.product != null ? ' · ${n.product}' : ''}${(n.detail ?? '').isNotEmpty ? ' — ${n.detail}' : ''}';
+    case 'PREMIUM_PAID':
+      return tDel(context, '$ref · $product: Source a product payment received${(n.detail ?? '').isNotEmpty ? ' — ${n.detail}' : ''}', '$ref · $product：已收到付款${(n.detail ?? '').isNotEmpty ? ' — ${n.detail}' : ''}');
+    case 'PREMIUM_NEW':
+      return tDel(context, '$ref · $product: new Source a product request', '$ref · $product：新的代采购申请');
     default: return l.notifAssigned(ref, product, by);
   }
 }

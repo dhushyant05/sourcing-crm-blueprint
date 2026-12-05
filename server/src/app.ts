@@ -9,7 +9,7 @@ import multipart from '@fastify/multipart';
 import { RefCounter } from './refs.js';
 import { diskOf, FILE_RE, inventory, KEY_RE, type StoredFile } from './storage.js';
 import { MAX_FILES, MAX_STAFF_FILES, MAX_VIDEO_BYTES, UploadStore, kindFromField, isVideo, stripImageMetadata, type Staged, type Attachment, type FileKind } from './uploads.js';
-import { capabilities, isRole, manageableRoles, sides, type Role } from './roles.js';
+import { capabilities, isRole, manageableRoles, sides, viewSides, fullView, type Role } from './roles.js';
 import { PermStore, PERMISSIONS } from './permissions.js';
 import { canRead, CHINA_LEAD_STATUSES, FILTERABLE, Forbidden, PLURAL_TO_OBJECT, readFilter, writeCheck, type Ctx, type ObjectName, type Rec } from './policy.js';
 import type { Db } from './db.js';
@@ -31,7 +31,8 @@ import { OrderStore, INDIA_KEYS, CHINA_KEYS, type Order } from './orders.js';
 import { freightQuotePdf, customerQuotePdf } from './pdf.js';
 import { AvatarStore, BadImage, AVATAR_MAX_BYTES } from './avatars.js';
 import { RejectStore, REJECT_REASONS } from './rejections.js';
-import { Notifier, httpEmailFromEnv, customerFcmFromEnv, type TemplateKey } from './notify.js';
+import { registerManufacturerShare, ManufacturerShares } from './manufacturer-share.js';
+import { Notifier, httpEmailFromEnv, customerFcmFromEnv, type TemplateKey, type NotifyTarget, type PushAdapter } from './notify.js';
 import { GreetingStore, GreetingError, cleanGreeting, publishProblems, problemCodes, greetingDto, grKey, checkArtwork, GREETING_IMAGE_BYTES, SURFACES } from './greetings.js';
 import { ShippingStore, SrError, cleanFields, CUSTOMER_FIELDS, SR_OPEN, SR_STAGES, STAGE_LABEL, srKey, type ShippingRequest } from './shipping.js';
 import { ShipmentStore, SHIP_CHINA_KEYS, SHIP_INDIA_KEYS, CHINA_SHIP_STATUS, INDIA_SHIP_STATUS, shipRank, type Shipment } from './shipments.js';
@@ -53,7 +54,7 @@ import { Cashfree, cashfreeConfigFromEnv } from './cashfree.js';
 import { Razorpay, razorpayConfigFromEnv } from './razorpay.js';
 import { PaymentSettings, registerGatewayAdmin } from './payment-settings.js';
 import { IntegrationSettings, registerIntegrationsAdmin, buildMailer, otpSenderFromMailer, emailAdapterFromMailer, smsSenderFrom, supportConfigFrom, aiOverrideFrom, type IntegrationDeps } from './integrations.js';
-import { registerPublicPremium, registerPortalPremium, registerStaffPremium, paymentsFor, type PremiumDeps } from './premium-sourcing.js';
+import { registerPublicPremium, registerPortalPremium, registerStaffPremium, paymentsFor, customerStatusLabel, type PremiumDeps } from './premium-sourcing.js';
 import { syncSourcingDrafts, backfillSourcingDrafts, repairSourcingDrafts, linkSourcingDraftSuppliers } from './catalog-from-sourcing.js';
 import { recordEnquiryEvent } from './catalog-engagement.js';
 
@@ -120,7 +121,7 @@ export async function buildApp(o: AppOptions) {
   // ---- Lead ownership (raisedBy / assignedTo) + notifications ----
   const assign = new AssignStore(o.db, o.bus);
   const push = o.push ?? new PushStore(o.db);
-  const KIND_EN: Record<string, string> = { CHAT_MESSAGE: 'New chat message', ORDER_UPDATE: 'Order updated', ORDER_SHIPPED: 'Order shipped', SHIPMENT_UPDATE: 'Shipment updated', ORDER_NEW: 'New order', ASSIGNED: 'Lead assigned to you', QUEUE: 'New lead in queue', RETURNED: 'Lead returned', QUOTE_ACCEPTED: 'Quote accepted', QUOTE_REJECTED: 'Quote rejected', LEAD_CLOSED: 'Lead closed', LEAD_COMPLETED: 'Lead completed', FOLLOW_UP: 'Follow-up due', REVISE_REQUESTED: 'Revision requested', SENT_BACK: 'Sent back — needs info', INFO_PROVIDED: 'Info added — lead re-sent', QUOTE_REVISED: 'Quote revised', SLA_WARN: 'SLA warning', SLA_BREACH: 'SLA breached', PRIORITY: 'Priority changed', LOGIN_REQUEST: 'Customer portal login requested', PORTAL_REQUEST: 'New request from customer portal', SHIP_REQUEST: 'New shipping request', SHIP_REQUEST_UPDATE: 'Shipping request updated', SHIP_SLA_WARN: 'Shipping request SLA warning', SHIP_SLA_BREACH: 'Shipping request SLA breached', SHIP_READY: 'Shipping request ready to book' };
+  const KIND_EN: Record<string, string> = { CHAT_MESSAGE: 'New chat message', ORDER_UPDATE: 'Order updated', ORDER_SHIPPED: 'Order shipped', SHIPMENT_UPDATE: 'Shipment updated', ORDER_NEW: 'New order', ASSIGNED: 'Lead assigned to you', QUEUE: 'New lead in queue', RETURNED: 'Lead returned', QUOTE_ACCEPTED: 'Quote accepted', QUOTE_REJECTED: 'Quote rejected', LEAD_CLOSED: 'Lead closed', LEAD_COMPLETED: 'Lead completed', FOLLOW_UP: 'Follow-up due', REVISE_REQUESTED: 'Revision requested', SENT_BACK: 'Sent back — needs info', INFO_PROVIDED: 'Info added — lead re-sent', QUOTE_REVISED: 'Quote revised', SLA_WARN: 'SLA warning', SLA_BREACH: 'SLA breached', PRIORITY: 'Priority changed', LOGIN_REQUEST: 'Customer portal login requested', PORTAL_REQUEST: 'New request from customer portal', SHIP_REQUEST: 'New shipping request', SHIP_REQUEST_UPDATE: 'Shipping request updated', SHIP_SLA_WARN: 'Shipping request SLA warning', SHIP_SLA_BREACH: 'Shipping request SLA breached', SHIP_READY: 'Shipping request ready to book', PREMIUM_PAID: 'Source a product request paid', PREMIUM_NEW: 'New Source a product request' };
   // Push (FCM) is configured at runtime by the super admin (Settings → Push notifications); a no-op until then.
   const pushSettings = new PushSettings(o.db, o.jwtSecret, push, app.log);
   await pushSettings.load();
@@ -157,19 +158,40 @@ export async function buildApp(o: AppOptions) {
   const portal = new PortalStore(o.db, o.jwtSecret, o.portalTtl ?? '12h');
   const notifier = o.notifier ?? new Notifier(o.db, httpEmailFromEnv(), customerFcmFromEnv());
   const greetings = new GreetingStore(o.db);
+  const mfrShares = new ManufacturerShares(o.db);
+  notifier.onInApp = (customerUserId) => { void o.bus.publish('se:data', { type: 'customer-notif', customerUserId, at: Date.now() }).catch(() => undefined); };
   /** Enqueue a customer notification only for an active portal login that OWNS the subject (lead shared to it, or its own shipping request). */
-  const notifyCustomer = async (customerId: string | null | undefined, t: TemplateKey, vars: Record<string, unknown>, dedupe: string) => {
+  // Customer-app push: a separate customer service account (env) if set, else the super admin's Firebase project
+  // (Settings → Push notifications) with the customer app registered in it. Disabled until one exists.
+  if (!notifier.push.enabled && !o.notifier) {
+    const viaSettings: PushAdapter = { get enabled() { return push.enabled; }, send: (token, m) => push.sendToken(token, m) };
+    notifier.push = viaSettings;
+  }
+  /** Enqueue a customer notification only for an active portal login that OWNS the subject (lead shared to it, or its own shipping request). */
+  const notifyCustomer = async (customerId: string | null | undefined, t: TemplateKey, vars: Record<string, unknown>, dedupe: string, target?: NotifyTarget | null) => {
     if (!customerId) return;
-    const u = await o.db.get('SELECT id, name FROM customer_users WHERE customer_id = ? AND active', customerId); if (!u) return;
-    await notifier.enqueue(u.id, t, { name: u.name, ...vars }, dedupe);
-    void notifier.dispatch().catch(() => undefined);
+    const us = await o.db.all('SELECT id, name FROM customer_users WHERE customer_id = ? AND active', customerId);
+    for (const u of us) await notifier.enqueue(u.id, t, { name: u.name, ...vars }, `${dedupe}${us.length > 1 ? `:${u.id}` : ''}`, target);
+    if (us.length) void notifier.dispatch().catch(() => undefined);
   };
-  const LEAD_NOTIFY: Partial<Record<string, TemplateKey>> = { CQ_SENT: 'QUOTE_READY', ORDER_CREATED: 'ORDER_CONFIRMED', SHIPPED: 'SHIPPED', COMPLETED: 'DELIVERED' };
-  const notifyLead = async (leadId: string, kind: string, data: Record<string, unknown>) => {
-    const t = LEAD_NOTIFY[kind]; if (!t) return;
+  /** Lead events that come back to the customer (only customer-visible ones; INDIA/CHINA-only events never notify). */
+  const LEAD_NOTIFY: Partial<Record<string, TemplateKey>> = { CQ_SENT: 'QUOTE_READY', ORDER_CREATED: 'ORDER_CONFIRMED', SHIPPED: 'SHIPPED', COMPLETED: 'DELIVERED',
+    CQ_REVERTED: 'QUOTE_REOPENED', ORDER_CANCELLED: 'ORDER_CANCELLED', LEAD_CLOSED: 'REQUEST_CLOSED', CLOSED_PERMANENT: 'REQUEST_CLOSED', ORDER_UPDATE: 'ORDER_UPDATE', SHIPMENT_UPDATE: 'ORDER_UPDATE' };
+  const SHIP_WORDS: Record<string, string> = { BOOKED: 'shipment booked', IN_TRANSIT: 'in transit', ARRIVED: 'arrived at port', CUSTOMS: 'in customs', CLEARED: 'customs cleared', OUT_FOR_DELIVERY: 'out for delivery', DELIVERED: 'delivered' };
+  const PROD_WORDS: Record<string, string> = { IN_PRODUCTION: 'in production', READY: 'ready to ship' };
+  const notifyLead = async (leadId: string, kind: string, data: Record<string, unknown>, vis: string = 'ALL') => {
+    const t = LEAD_NOTIFY[kind]; if (!t || vis !== 'ALL') return;
     const r = await o.db.get('SELECT customer_id, lead_ref FROM leads WHERE id = ? AND portal_customer_id = customer_id', leadId); if (!r) return;
-    const n = Number(data.n), label = Number.isInteger(n) && n > 0 ? `${r.lead_ref}-Q${n}` : r.lead_ref;
-    await notifyCustomer(r.customer_id, t, { reference: r.lead_ref, label }, `${leadId}:${kind}:${Number.isInteger(n) ? n : ''}`);
+    const n = Number(data.n);
+    let label = Number.isInteger(n) && n > 0 ? `${r.lead_ref}-Q${n}` : r.lead_ref, key = Number.isInteger(n) ? String(n) : '';
+    if (kind === 'ORDER_UPDATE') {
+      const prod = String((data.fields as any)?.production ?? '').toUpperCase();
+      if (!prod || !PROD_WORDS[prod]) return; // only production stage changes reach the customer (never prices, payments or notes)
+      label = `production ${PROD_WORDS[prod]}`; key = prod;
+    }
+    if (kind === 'SHIPMENT_UPDATE') { const st = String(data.status ?? '').toUpperCase(); if (!SHIP_WORDS[st] || st === 'DELIVERED') return; label = SHIP_WORDS[st]; key = st; }
+    if (kind === 'CQ_SENT' || kind === 'CQ_REVERTED') key = `${key}:${Date.now()}`; // a re-sent / reopened quote notifies again
+    await notifyCustomer(r.customer_id, t, { reference: r.lead_ref, label }, `${leadId}:${kind}:${key}`, { kind: 'request', id: leadId });
   };
   const officeOf = (r: Role): Office | null => (r.startsWith('INDIA') ? 'INDIA' : r.startsWith('CHINA') ? 'CHINA' : null);
   const staffOf = (office: Office) => o.users.list().filter((u) => u.active && officeOf(u.role) === office);
@@ -201,7 +223,7 @@ export async function buildApp(o: AppOptions) {
   /** Log a timeline event. */
   const ev = async (leadId: string, kind: EventKind, actor: User | null, data: Record<string, unknown> = {}, vis: Vis = 'ALL') => {
     const r = await wf.log(leadId, kind, actorOf(actor), data, vis);
-    await notifyLead(leadId, kind, data).catch(() => undefined);
+    await notifyLead(leadId, kind, data, vis).catch(() => undefined);
     return r;
   };
   const userNames = () => new Map(o.users.list().map((u) => [u.id, u.name]));
@@ -315,7 +337,7 @@ export async function buildApp(o: AppOptions) {
   };
   /** Role filter: China never sees India-only events (customer quote prices, payments); India never sees supplier identity. China does see the customer's rejection reason so it can revise. */
   const viewEvent = (role: Role, e: LeadEvent) => {
-    const s = sides(role);
+    const s = viewSides(role);
     if (s.superAdmin) return e;
     if (e.vis === 'INDIA' && !s.india) return null;
     if (e.vis === 'CHINA' && !s.china) return null;
@@ -859,8 +881,16 @@ export async function buildApp(o: AppOptions) {
     return { leadId: lid, leadRef };
   };
   const premiumDeps: PremiumDeps = { db: o.db, uploads, perms, secret: o.jwtSecret, cashfree, razorpay, activeGateway: () => paymentSettings.activeProvider, gatewayEnabled: () => paymentSettings.gatewayEnabled, readMultipart, mediaSync, log: app.log,
-    notify: (cid, t, vars, dedupe) => notifyCustomer(cid, t, vars, dedupe),
+    notify: (cid, t, vars, dedupe, target) => notifyCustomer(cid, t, vars, dedupe, target),
+    notifyStaff: async (kind, r) => {
+      // Super admin + Marketplace Team + the assigned staff + the lead's India owner when the request already became a lead.
+      const ids = new Set(o.users.list().filter((u) => u.active && (u.role === 'SUPER_ADMIN' || u.role === 'MARKETPLACE_TEAM')).map((u) => u.id));
+      if (r.assignedTo && o.users.byId(r.assignedTo)?.active) ids.add(r.assignedTo);
+      if (r.leadId) { const a = await assign.get(r.leadId); for (const x of [a?.assignedTo, a?.raisedBy]) if (x && o.users.byId(x)?.active && !isChinaRole(o.users.byId(x)!.role)) ids.add(x); }
+      if (ids.size) await assign.notify([...ids], { leadId: r.leadId, leadRef: r.ref, product: r.product.slice(0, 160), kind, office: 'INDIA', byName: null, detail: r.detail });
+    },
     live: async (id) => { await liveData({ type: 'premium', id, leadId: null, at: Date.now() } as any); },
+    manufacturerOf: (leadId) => mfrShares.customerView(leadId),
     startSourcingLead };
   const premiumPay = paymentsFor(premiumDeps);
   registerPublicPremium(app, premiumDeps, { registration: () => signupEnabled(otp), markPaid: premiumPay.markPaid });
@@ -871,7 +901,7 @@ export async function buildApp(o: AppOptions) {
     api.addHook('preHandler', async (req, reply) => {
       const u = req.user; if (!u || u.role !== 'MARKETPLACE_TEAM') return;
       const path = req.routeOptions.url ?? '';
-      if (!marketplaceTeamAllowed(path)) return reply.code(403).send({ error: 'This login can only manage the catalog' });
+      if (!marketplaceTeamAllowed(path, req.method)) return reply.code(403).send({ error: 'This login can only manage the catalog' });
     });
     api.addHook('preHandler', async (req, reply) => {
       const u = req.user; if (!u || u.role !== 'SUPPLIER') return;
@@ -1027,6 +1057,13 @@ export async function buildApp(o: AppOptions) {
     registerStaffChat(api, {
       chat: chatStore, roles: customRoles, quotes, leads: leadDb, uploads, assign, users: o.users, perms,
       attLead, need, liveData, canReadLead, readMultipart, stripImageMetadata, names: userNames, email,
+      // A staff reply on a customer's own support chat → customer inbox / app / email. At most one per chat per 15 minutes.
+      onSupportReply: async (conv, preview) => {
+        const r = await o.db.get("SELECT customer_id FROM chat_conversations WHERE id = ? AND kind = 'CUSTOMER_SUPPORT'", conv.id); if (!r?.customer_id) return;
+        const text = String(preview ?? '').replace(/\s+/g, ' ').trim();
+        await notifyCustomer(r.customer_id, 'SUPPORT_REPLY', { reference: 'Support', label: text.length > 56 ? `${text.slice(0, 55)}…` : text || 'Attachment' },
+          `chat:${conv.id}:${Math.floor(Date.now() / 900_000)}`, { kind: 'support', id: conv.id });
+      },
     });
     registerPublicEmail(app, email);
     registerStaffEmail(api, email, {
@@ -1079,7 +1116,7 @@ export async function buildApp(o: AppOptions) {
         .header('cross-origin-resource-policy', 'cross-origin')
         .send(createReadStream(embedJs));
     });
-        const hideInvoice = (u: User) => sides(u.role).china && u.role !== 'SUPER_ADMIN';
+        const hideInvoice = (u: User) => sides(u.role).china && !fullView(u.role);
     api.get<{ Params: { id: string } }>('/api/leads/:id/attachments', async (req) => {
       const list = uploads.list(await attLead(req));
       return { data: hideInvoice(req.user!) ? list.filter((a) => a.kind !== 'INVOICE') : list };
@@ -1144,7 +1181,7 @@ export async function buildApp(o: AppOptions) {
     /** China + super admin: everything. India: no supplier id/identity/contact, neutral file names. */
     const viewQuote = async (u: { role: Role; id: string }, q: Quote, i: number, ref: string | null) => {
       const role = u.role;
-      const s = sides(role), names = userNames();
+      const s = viewSides(role), names = userNames();
       const files = uploads.list(qKey(q.id));
       const packing = quoteCarton(q);
       const base = { id: q.id, leadId: q.leadId, product: q.product, unitPrice: q.unitPrice, currency: q.currency, moq: q.moq, leadTime: q.leadTime,
@@ -1165,6 +1202,8 @@ export async function buildApp(o: AppOptions) {
     };
     const leadRefOf = async (id: string) => ((await leadDb.get(id))?.leadRef as string | undefined) ?? null;
     const chinaOnly = (role: Role) => { if (!sides(role).china) throw new Forbidden('Only the China office can do this'); };
+    /** Read-only gate: the China office, super admin and the Marketplace Team (full read view). */
+    const chinaView = (role: Role) => { if (!viewSides(role).china) throw new Forbidden('Only the China office can do this'); };
     api.get<{ Params: { id: string } }>('/api/leads/:id/quotes', async (req) => {
       need(req.user!, 'quotes.view');
       const id = await attLead(req), ref = await leadRefOf(id);
@@ -1227,7 +1266,7 @@ export async function buildApp(o: AppOptions) {
       const all = uploads.list(qKey(q.id)), k = all.findIndex((a) => a.id === req.params.fid);
       const f = uploads.file(qKey(q.id), req.params.fid);
       if (!f) return reply.code(404).send({ error: 'Not found' });
-      if (sides(req.user!.role).china) return sendFile(req, reply, f);
+      if (viewSides(req.user!.role).china) return sendFile(req, reply, f);
       const ref = await leadRefOf(q.leadId), i = (await quotes.list(q.leadId)).findIndex((x) => x.id === q.id);
       return sendFile(req, reply, f, `${ref ?? 'quote'}-Q${i + 1}-${k + 1}${(/\.[A-Za-z0-9]{1,5}$/.exec(f.meta.name)?.[0] ?? '').toLowerCase()}`);
     });
@@ -1488,7 +1527,7 @@ export async function buildApp(o: AppOptions) {
 
     // ---- Orders (v1) ----
     const viewOrder = async (u: User, ord: Order, lead: Rec | null) => {
-      const s = sides(u.role), q = await quotes.get(ord.quoteId), shp = await ships.byOrder(ord.id);
+      const s = viewSides(u.role), q = await quotes.get(ord.quoteId), shp = await ships.byOrder(ord.id);
       const base = { id: ord.id, leadId: ord.leadId, quoteId: ord.quoteId, leadRef: ord.leadRef, product: ord.product, qty: ord.qty, expectedShip: ord.expectedShip,
         production: ord.production, tracking: ord.tracking, container: ord.container, etd: ord.etd, eta: ord.eta, indiaStatus: ord.indiaStatus,
         createdAt: ord.createdAt, updatedAt: ord.updatedAt, leadStatus: lead?.status ?? null, shipmentId: shp?.id ?? null, shipmentRef: shp?.ref ?? null, closed: !!ord.closedAt, closedAt: ord.closedAt };
@@ -1502,7 +1541,7 @@ export async function buildApp(o: AppOptions) {
     const orderOf = async (u: User, id: string) => {
       const ord = await orders.get(id); if (!ord) throw Object.assign(new Error('Not found'), { status: 404 });
       const lead = (await readableLeads(u)).get(ord.leadId);
-      if (!lead && !(sides(u.role).china && can(u, 'leads.all'))) throw Object.assign(new Error('Not found'), { status: 404 });
+      if (!lead && !(viewSides(u.role).china && can(u, 'leads.all'))) throw Object.assign(new Error('Not found'), { status: 404 });
       return { ord, lead: lead ?? null };
     };
     api.post<{ Params: { qid: string }; Body: Record<string, unknown> }>('/api/quotes/:qid/order', async (req, reply) => {
@@ -1528,7 +1567,7 @@ export async function buildApp(o: AppOptions) {
       return reply.code(201).send({ data: await viewOrder(u, ord, await decorate(lead, await assign.get(q.leadId), userNames())) });
     });
     api.get('/api/orders', async (req) => {
-      const u = req.user!, leads = await readableLeads(u), china = sides(u.role).china && can(u, 'leads.all');
+      const u = req.user!, leads = await readableLeads(u), china = viewSides(u.role).china && can(u, 'leads.all');
       return { data: await Promise.all((await orders.all()).filter((x) => china || leads.has(x.leadId)).map((x) => viewOrder(u, x, leads.get(x.leadId) ?? null))) };
     });
     api.get<{ Params: { id: string } }>('/api/orders/:id', async (req) => { const { ord, lead } = await orderOf(req.user!, req.params.id); return { data: await viewOrder(req.user!, ord, lead) }; });
@@ -1633,7 +1672,7 @@ export async function buildApp(o: AppOptions) {
     });
     // ---- Shipments (one per order). China: no customer; India: no supplier. ----
     const viewShip = async (u: User, sh: Shipment, lead: Rec | null) => {
-      const s = sides(u.role), ord = await orders.get(sh.orderId), q = ord ? await quotes.get(ord.quoteId) : null;
+      const s = viewSides(u.role), ord = await orders.get(sh.orderId), q = ord ? await quotes.get(ord.quoteId) : null;
       const base = { ...sh, leadRef: (lead?.leadRef as string) ?? ord?.leadRef ?? null, product: ord?.product ?? null, qty: ord?.qty ?? null, leadStatus: lead?.status ?? null,
         production: ord?.production ?? null, expectedShip: ord?.expectedShip ?? null, closed: !!ord?.closedAt, closedAt: ord?.closedAt ?? null };
       const payPending = ord ? ord.paymentStatus !== 'PAID' : false;
@@ -1646,11 +1685,11 @@ export async function buildApp(o: AppOptions) {
     const shipOf = async (u: User, id: string) => {
       const sh = await ships.get(id); if (!sh) throw Object.assign(new Error('Not found'), { status: 404 });
       const lead = (await readableLeads(u)).get(sh.leadId);
-      if (!lead && !(sides(u.role).china && can(u, 'leads.all'))) throw Object.assign(new Error('Not found'), { status: 404 });
+      if (!lead && !(viewSides(u.role).china && can(u, 'leads.all'))) throw Object.assign(new Error('Not found'), { status: 404 });
       return { sh, lead: lead ?? null };
     };
     api.get('/api/shipments', async (req) => {
-      const u = req.user!, leads = await readableLeads(u), china = sides(u.role).china && can(u, 'leads.all');
+      const u = req.user!, leads = await readableLeads(u), china = viewSides(u.role).china && can(u, 'leads.all');
       return { data: await Promise.all((await ships.all()).filter((x) => china || leads.has(x.leadId)).map((x) => viewShip(u, x, leads.get(x.leadId) ?? null))) };
     });
     api.get<{ Params: { id: string } }>('/api/shipments/:id', async (req) => { const { sh, lead } = await shipOf(req.user!, req.params.id); return { data: await viewShip(req.user!, sh, lead) }; });
@@ -1729,15 +1768,15 @@ export async function buildApp(o: AppOptions) {
     };
     const noStats = { quotes: 0, accepted: 0, leads: 0, orders: 0, lastQuoteAt: null };
     api.get<{ Querystring: { q?: string } }>('/api/suppliers', async (req) => {
-      chinaOnly(req.user!.role);
+      chinaView(req.user!.role);
       const term = String(req.query?.q ?? '').trim().toLowerCase(), names = userNames(), st = await supplierStats();
       const list = (await quotes.suppliers()).filter((x) => !term || [x.name, x.contact, x.phone, x.wechat, x.city, x.notes].some((v) => v && v.toLowerCase().includes(term)));
       return { data: list.map((x) => ({ ...x, createdByName: (x.createdBy && names.get(x.createdBy)) || null, ...(st.get(x.id) ?? noStats) })) };
     });
     api.get<{ Params: { id: string } }>('/api/suppliers/:id', async (req, reply) => {
-      chinaOnly(req.user!.role);
+      chinaView(req.user!.role);
       const sup = await quotes.supplier(req.params.id); if (!sup) return reply.code(404).send({ error: 'Not found' });
-      const names = userNames(), st = (await supplierStats()).get(sup.id) ?? noStats, s = sides(req.user!.role);
+      const names = userNames(), st = (await supplierStats()).get(sup.id) ?? noStats, s = viewSides(req.user!.role);
       const qs = await quotes.bySupplier(sup.id);
       const rows = await Promise.all(qs.map(async (q) => {
         const lead = await leadDb.get(q.leadId), ord = await orders.byQuote(q.id);
@@ -1760,18 +1799,20 @@ export async function buildApp(o: AppOptions) {
 
     // ---- Customer directory (India + super admin; customers.view / customers.edit). China never sees customers. ----
     const custOnly = (role: Role) => { if (!sides(role).india) throw new Forbidden('Only the India office can see customers'); };
+    /** Read-only gate: India, super admin and the Marketplace Team (full read view). Writes keep custOnly. */
+    const custView = (role: Role) => { if (!viewSides(role).india) throw new Forbidden('Only the India office can see customers'); };
     let syncing: Promise<number> | null = null;
     const custSync = () => (syncing ??= customers.sync().finally(() => { syncing = null; }));
     void custSync().catch((e) => app.log.error(e)); // back-fill existing leads on boot
     api.get<{ Querystring: { q?: string } }>('/api/customers', async (req) => {
-      custOnly(req.user!.role); await custSync();
+      custView(req.user!.role); await custSync();
       const term = String(req.query?.q ?? '').trim().toLowerCase(), st = await customers.stats(), names = userNames();
       const list = (await customers.list()).filter((x) => !term || [x.name, x.company, x.phone, x.whatsapp, x.email, x.city, x.state, x.gst, x.notes, ...x.tags].some((v) => v && v.toLowerCase().includes(term)));
       return { data: list.map((x) => ({ ...x, createdByName: (x.createdBy && names.get(x.createdBy)) || null, ...(st.get(x.id) ?? NO_STATS)
         , ...(can(req.user!, 'prices.inr') ? {} : { orderTotal: null, paid: null, due: null }) })) };
     });
     api.get<{ Params: { id: string } }>('/api/customers/:id', async (req, reply) => {
-      const u = req.user!; custOnly(u.role);
+      const u = req.user!; custView(u.role);
       const c = await customers.get(req.params.id); if (!c) return reply.code(404).send({ error: 'Not found' });
       const names = userNames(), st = (await customers.stats(c.id)).get(c.id) ?? NO_STATS, inr = can(u, 'prices.inr');
       const leadRows = await o.db.all('SELECT id FROM leads WHERE customer_id = ? ORDER BY created_at DESC', c.id);
@@ -1816,7 +1857,7 @@ export async function buildApp(o: AppOptions) {
     });
     /** The directory customer a lead is linked to (India + super admin), with its totals; null when unlinked. */
     api.get<{ Params: { id: string } }>('/api/leads/:id/customer', async (req, reply) => {
-      const u = req.user!; custOnly(u.role);
+      const u = req.user!; custView(u.role);
       const lead = await leadDb.get(req.params.id); if (!lead) return reply.code(404).send({ error: 'Not found' });
       const cid = await customers.customerOf(req.params.id); const c = cid ? await customers.get(cid) : null;
       if (!c) return { data: null };
@@ -2138,6 +2179,7 @@ export async function buildApp(o: AppOptions) {
       send('hello', { unread: unread0 });
       const off = assign.subscribe(uid, (n, unread) => send('notification', { notification: n, unread }));
       const offData = onLiveData((d) => {
+        if (d?.type === 'customer-notif') return; // customer inbox signal: portal streams only
         // Desk conversations: customer support never reaches China; supplier email only reaches China and super admin.
         if (d?.type === 'chat' && (d.kind === 'CUSTOMER_SUPPORT' || d.kind === 'SUPPLIER_EMAIL') && !canAccessDeskKind(req.user!, d.kind)) return;
         // Internal channels/DMs: only members (plus channel managers / super admin) receive the event.
@@ -2344,6 +2386,15 @@ export async function buildApp(o: AppOptions) {
       return { data: rs.map((r: any) => ({ id: r.id, leadRef: r.lead_ref, product: r.product_interest, sourceChannel: r.source_channel, createdAt: r.created_at,
         shared: r.portal_customer_id === c.id, sharedAt: r.portal_customer_id === c.id ? r.portal_shared_at : null })) };
     });
+    // ---- Manufacturer details reveal (super admin / Marketplace Team; audit-logged; revocable; off by default) ----
+    registerManufacturerShare(api, {
+      db: o.db, attLead, names: userNames,
+      notifyCustomer: async (leadId) => {
+        const r = await o.db.get('SELECT customer_id, lead_ref FROM leads WHERE id = ? AND portal_customer_id = customer_id', leadId); if (!r) return;
+        await notifyCustomer(r.customer_id, 'MANUFACTURER_SHARED', { reference: r.lead_ref, label: r.lead_ref }, `${leadId}:MFR:${Date.now()}`, { kind: 'request', id: leadId });
+      },
+      live: async (leadId) => { await liveData({ type: 'lead', id: leadId, leadId, at: Date.now() }); },
+    });
     /** Verified share / unshare of one lead with the customer it is linked to (India admin / super admin). */
     api.post<{ Params: { id: string }; Body: { shared?: boolean } }>('/api/leads/:id/portal-share', async (req) => {
       const u = req.user!; portalAdmin(u);
@@ -2442,7 +2493,9 @@ export async function buildApp(o: AppOptions) {
       return { ...base, deliveryCity: l.deliveryCity ?? null, message: l.enquiryMessage ?? null,
         targetPrice: tp?.amountMicros != null ? { amount: tp.amountMicros / 1e6, currency: tp.currencyCode || 'INR' } : null,
         files: uploads.list(id).filter((f) => mine.has(f.id)).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.createdAt })),
-        quotes: quoteRows, orders: orderRows, timeline: evs };
+        quotes: quoteRows, orders: orderRows, timeline: evs,
+        // Only when the super admin / Marketplace Team switched it on for this request (exactly the chosen fields).
+        manufacturer: await mfrShares.customerView(id) };
     };
     api.get('/api/portal/requests', async (req) => {
       const c = req.customer!, out = [];
@@ -2572,6 +2625,7 @@ export async function buildApp(o: AppOptions) {
         if (lid && (await isOwnLead(c, lid))) send('change', { type: 'request', id: lid });
         const sid = d.shippingRequestId ? String(d.shippingRequestId) : null;
         if (sid && (await isOwnShipping(c, sid))) send('change', { type: 'shipping', id: sid });
+        if (d.type === 'customer-notif' && d.customerUserId === c.id) send('notification', { unread: await notifier.unread(c.id) });
       })().catch(() => undefined); });
       const ping = setInterval(() => { void (async () => {
         const now = await portal.byId(c.id);
@@ -2594,6 +2648,8 @@ export async function buildApp(o: AppOptions) {
       if (sides(u.role).china && can(u, 'orders.production')) return;
       throw new Forbidden('Only India staff, China shipping staff, or the super admin can handle shipping requests');
     };
+    /** Read-only: also the Marketplace Team (full view, like the super admin). */
+    const srView = (u: User) => { if (fullView(u.role)) return; srHandle(u); };
     const srChinaView = (u: User) => sides(u.role).china && !sides(u.role).superAdmin;
     const srAdmin = (u: User) => !!sides(u.role).admin;
     const srAssigneeOk = (t: User | undefined) => !!t && t.active && (sides(t.role).india || (sides(t.role).china && can(t, 'orders.production')));
@@ -2677,7 +2733,7 @@ export async function buildApp(o: AppOptions) {
             leadRef: await srLeadRef(r.leadId), progress, sla: await srSla(r.id), customer: null, canEdit: true, canPrice: false, canMessage: false }
         : await (async () => { const c = await customers.get(r.customerId);
             return { ...r, customer: c ? { id: c.id, name: c.name, company: c.company, phone: c.phone } : null, assignedToName: (r.assignedTo && names.get(r.assignedTo)) || null,
-              leadRef: await srLeadRef(r.leadId), progress, sla: await srSla(r.id), canEdit: true, canPrice: true, canMessage: true }; })();
+              leadRef: await srLeadRef(r.leadId), progress, sla: await srSla(r.id), ...(u.role === 'MARKETPLACE_TEAM' ? { canEdit: false, canPrice: false, canMessage: false, readOnly: true } : { canEdit: true, canPrice: true, canMessage: true }) }; })();
       if (!full) return base;
       if (hide) {
         const events = (await srs.events(r.id)).map((e: any) => ({ at: e.at, kind: e.kind, by: e.actor_kind === 'CUSTOMER' ? 'Customer' : e.actor_name, data: { status: e.data?.status ?? undefined }, customerVisible: false, customerText: null }));
@@ -2727,11 +2783,11 @@ export async function buildApp(o: AppOptions) {
 
     // ---- Staff (India, China shipping, super admin) ----
     api.get<{ Querystring: { status?: string; customerId?: string } }>('/api/shipping-requests', async (req) => {
-      const u = req.user!; srHandle(u);
+      const u = req.user!; srView(u);
       const list = await srs.list({ status: req.query?.status ? String(req.query.status) : undefined, customerId: srChinaView(u) ? undefined : (req.query?.customerId ? String(req.query.customerId) : undefined) });
       return { data: await Promise.all(list.map((r) => srStaff(u, r, false))) };
     });
-    api.get<{ Params: { id: string } }>('/api/shipping-requests/:id', async (req) => { const u = req.user!; srHandle(u); return { data: await srStaff(u, await srOf(req.params.id), true) }; });
+    api.get<{ Params: { id: string } }>('/api/shipping-requests/:id', async (req) => { const u = req.user!; srView(u); return { data: await srStaff(u, await srOf(req.params.id), true) }; });
     /** Staff raise one on behalf of a customer they name explicitly. */
     api.post('/api/shipping-requests', async (req, reply) => {
       const u = req.user!; srIndia(u);
@@ -2779,7 +2835,7 @@ export async function buildApp(o: AppOptions) {
       const nr = await srs.setStatus(r.id, ['SUBMITTED', 'UNDER_REVIEW', 'QUOTED'], 'NEEDS_INFO', { question: q }).catch(srErr);
       if (r.status === 'QUOTED') await o.db.run("UPDATE freight_quotes SET status = 'WITHDRAWN', decided_at = now() WHERE request_id = ? AND status = 'SENT'", r.id);
       await srs.log(r.id, 'SR_NEEDS_INFO', srActor(u), {}, o.db, `More information needed: ${q}`);
-      await notifyCustomer(r.customerId, 'NEEDS_INFO', { reference: r.ref }, `${r.id}:NEEDS_INFO:${Date.now()}`);
+      await notifyCustomer(r.customerId, 'NEEDS_INFO', { reference: r.ref }, `${r.id}:NEEDS_INFO:${Date.now()}`, { kind: 'shipping', id: r.id });
       await srLive(nr); return { data: await srStaff(u, nr, true) };
     });
     api.post<{ Params: { id: string }; Body: { reason?: string } }>('/api/shipping-requests/:id/reject', async (req) => {
@@ -2812,7 +2868,7 @@ export async function buildApp(o: AppOptions) {
         return q;
       }).catch(srErr);
       await srs.log(r.id, 'FQ_SENT', srActor(u), { n: fq.n, quoteId: fq.id });
-      await notifyCustomer(r.customerId, 'FREIGHT_QUOTE_READY', { reference: r.ref, label: `${r.ref}-F${fq.n}` }, `${r.id}:FQ:${fq.n}`); const nr = (await srs.get(r.id))!; await srLive(nr);
+      await notifyCustomer(r.customerId, 'FREIGHT_QUOTE_READY', { reference: r.ref, label: `${r.ref}-F${fq.n}` }, `${r.id}:FQ:${fq.n}`, { kind: 'shipping', id: r.id }); const nr = (await srs.get(r.id))!; await srLive(nr);
       return reply.code(201).send({ data: await srStaff(u, nr, true) });
     });
     // ---- Super admin only: soft delete a whole shipping request (history, quotes, files, linked lead/order untouched). ----
@@ -2894,7 +2950,7 @@ export async function buildApp(o: AppOptions) {
       // India staff, China shipping staff and super admin may move any forward stage after the freight quote is accepted.
       const nr = await srs.setStatus(r.id, [r.status], to, extra).catch(srErr);
       if (ti !== cur) await srs.log(r.id, 'SR_STAGE', srActor(u), { status: to }); else await srs.log(r.id, 'SR_TRACKING', srActor(u), extra);
-      if (ti !== cur && (to === 'IN_TRANSIT' || to === 'DELIVERED')) await notifyCustomer(r.customerId, to === 'DELIVERED' ? 'DELIVERED' : 'SHIPPED', { reference: r.ref }, `${r.id}:${to}`);
+      if (ti !== cur && (to === 'IN_TRANSIT' || to === 'DELIVERED')) await notifyCustomer(r.customerId, to === 'DELIVERED' ? 'DELIVERED' : 'SHIPPED', { reference: r.ref }, `${r.id}:${to}`, { kind: 'shipping', id: r.id });
       await srLive(nr); return { data: await srStaff(u, nr, true) };
     });
     // ---- China office: booking details of accepted shipping requests (both kinds). Strict allowlist: pickup + cargo + routing + booking.
@@ -2946,7 +3002,7 @@ export async function buildApp(o: AppOptions) {
       const nr = await srs.setStatus(r.id, [r.status], to, extra).catch(srErr);
       if (ti !== cur) await srs.log(r.id, 'SR_STAGE', srActor(u), { status: to }); else await srs.log(r.id, 'SR_TRACKING', srActor(u), extra);
       if (ti !== cur && to === 'IN_TRANSIT') {
-        await notifyCustomer(r.customerId, 'SHIPPED', { reference: r.ref }, `${r.id}:${to}`);
+        await notifyCustomer(r.customerId, 'SHIPPED', { reference: r.ref }, `${r.id}:${to}`, { kind: 'shipping', id: r.id });
         await srNotify(nr, 'SHIP_REQUEST_UPDATE', u.name, 'In transit — India takes over from arrival');
       }
       await srLive(nr); return { data: await srChina(nr) };
@@ -2992,6 +3048,49 @@ export async function buildApp(o: AppOptions) {
     const cActor = (c: CustomerUser) => ({ kind: 'CUSTOMER' as const, id: c.id, name: c.name });
     api.get('/api/portal/shipping-requests', async (req) => ({ data: await Promise.all((await srs.list({ customerId: req.customer!.customerId })).map((r) => srCustomer(r, false))) }));
     api.get<{ Params: { id: string } }>('/api/portal/shipping-requests/:id', async (req) => ({ data: await srCustomer(await ownSr(req.customer!, req.params.id), true) }));
+    // ---- Customer notification centre (in-app; always on) ----
+    api.get<{ Querystring: { limit?: string } }>('/api/portal/notifications', async (req) => ({ data: await notifier.inbox(req.customer!.id, Number(req.query?.limit ?? 50) || 50) }));
+    api.get('/api/portal/notifications/unread', async (req) => ({ data: { unread: await notifier.unread(req.customer!.id) } }));
+    api.post<{ Params: { id: string } }>('/api/portal/notifications/:id/read', async (req) => ({ ok: await notifier.markRead(req.customer!.id, String(req.params.id)), unread: await notifier.unread(req.customer!.id) }));
+    api.post('/api/portal/notifications/read-all', async (req) => ({ ok: await notifier.markRead(req.customer!.id), unread: await notifier.unread(req.customer!.id) }));
+
+    // ---- Customer dashboard: summary cards, "Action needed", recent activity, premium payment status ----
+    api.get('/api/portal/dashboard', async (req) => {
+      const c = req.customer!;
+      const action: { kind: string; title: string; detail: string; reference: string | null; target: { kind: string; id: string }; at: string | null }[] = [];
+      const activity: { at: string; text: string; reference: string | null; target: { kind: string; id: string } }[] = [];
+      let openRequests = 0, quotesToReview = 0, ordersInProgress = 0, shipments = 0;
+      for (const id of await ownLeadIds(c)) {
+        const l = await leadDb.get(id); if (!l) continue;
+        const r = await portalRequest(l, false), ref = (l.leadRef as string) ?? null;
+        if (!r.closed) openRequests++;
+        const qs = await quotes.list(id);
+        qs.forEach((q, i) => { if (q.status === 'SENT' && q.cq) { quotesToReview++; action.push({ kind: 'QUOTE', title: `Review quote ${ref ?? 'Quote'}-Q${i + 1}`, detail: String(l.productInterest ?? ''), reference: ref, target: { kind: 'request', id }, at: q.sentAt ?? null }); } });
+        for (const x of await orders.byLead(id)) {
+          if (x.closedAt || x.indiaStatus === 'DELIVERED') continue;
+          ordersInProgress++;
+          const sh = await ships.byOrder(x.id); if (sh && !['DELIVERED', 'PENDING'].includes(String(sh.status))) shipments++;
+        }
+        for (const e of (await wf.customerEvents(id)).slice(-6)) activity.push({ at: e.at, text: e.text, reference: ref, target: { kind: 'request', id } });
+      }
+      for (const r of await srs.list({ customerId: c.customerId })) {
+        const open = SR_OPEN.includes(r.status as never) || ['BOOKED', 'IN_TRANSIT', 'ARRIVED', 'CUSTOMS', 'CLEARED', 'OUT_FOR_DELIVERY'].includes(r.status);
+        if (open) shipments++;
+        if (r.status === 'NEEDS_INFO') action.push({ kind: 'SHIPPING_INFO', title: `Reply to ${r.ref}`, detail: 'Our team needs more information', reference: r.ref, target: { kind: 'shipping', id: r.id }, at: r.updatedAt ?? null });
+        if ((await srs.quotes(r.id)).some((q) => q.status === 'SENT') && r.status === 'QUOTED') action.push({ kind: 'FREIGHT_QUOTE', title: `Accept freight quote for ${r.ref}`, detail: r.goods.slice(0, 120), reference: r.ref, target: { kind: 'shipping', id: r.id }, at: r.updatedAt ?? null });
+        for (const e of (await srs.customerEvents(r.id)).slice(-4)) activity.push({ at: e.at, text: e.text, reference: r.ref, target: { kind: 'shipping', id: r.id } });
+      }
+      const premium = [];
+      for (const p of await o.db.all<any>("SELECT p.id, p.ref, p.product, p.status, p.billing_mode, p.created_at, p.updated_at, p.service_type, EXISTS (SELECT 1 FROM premium_payments x WHERE x.request_id = p.id AND x.purpose = 'INITIAL' AND x.status = 'PAID') AS paid FROM premium_requests p WHERE p.customer_id = ? ORDER BY p.created_at DESC LIMIT 20", c.customerId)) {
+        const paymentStatus = p.billing_mode === 'free' ? 'FREE' : p.status === 'REFUNDED' ? 'REFUNDED' : p.paid ? 'PAID' : p.status === 'CANCELLED' ? 'CANCELLED' : 'DUE';
+        premium.push({ id: p.id, reference: p.ref, product: p.product, status: p.status, statusLabel: customerStatusLabel(p.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER', p.status), paymentStatus, createdAt: p.created_at });
+        if (!['CLOSED', 'CANCELLED', 'REFUNDED'].includes(p.status)) openRequests++;
+        if (p.status === 'AWAITING_PAYMENT' && paymentStatus === 'DUE') action.push({ kind: 'PREMIUM_PAY', title: `Complete payment for ${p.ref}`, detail: String(p.product).slice(0, 120), reference: p.ref, target: { kind: 'premium', id: p.id }, at: p.created_at });
+      }
+      activity.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      action.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
+      return { data: { summary: { openRequests, awaitingAction: action.length, quotesToReview, ordersInProgress, shipments }, actionNeeded: action.slice(0, 20), activity: activity.slice(0, 15), premium, unread: await notifier.unread(c.id) } };
+    });
     /** Orders of the customer's own (portal-visible) sourcing requests that can still get a shipping request. */
     api.get('/api/portal/shippable-orders', async (req) => {
       const out = [];

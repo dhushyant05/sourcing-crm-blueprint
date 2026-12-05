@@ -1765,8 +1765,13 @@ function bannerDto(r: any) {
   };
 }
 
+const MT_READ = [/^\/api\/records\/:plural(\/:id)?$/, /^\/api\/leads\/:id\/(quotes|timeline|attachments|attachments\/:fid|customer|manufacturer-share)$/, /^\/api\/quotes(\/|$)/,
+  /^\/api\/orders(\/|$)/, /^\/api\/shipments(\/|$)/, /^\/api\/suppliers(\/|$)/, /^\/api\/customers(\/:id)?$/, /^\/api\/shipping-requests(\/|$)/, /^\/api\/staff$/, /^\/api\/people$/, /^\/api\/workflow(\/|$)/, /^\/api\/portal-admin\/premium(\/|$)/];
 /** Routes a Marketplace Team login may call. Everything else is 403. */
-export function marketplaceTeamAllowed(url: string) {
+export function marketplaceTeamAllowed(url: string, method = 'GET') {
+  // Read-only operations view (customer + supplier details). GET/HEAD only; every change there stays with the offices.
+  if ((method === 'GET' || method === 'HEAD') && MT_READ.some((r) => r.test(url))) return true;
+  if (method === 'PUT' && /^\/api\/leads\/:id\/manufacturer-share$/.test(url)) return true;
   return /^\/api\/me(\/|$)/.test(url) || /^\/api\/products(\/|$)/.test(url) || /^\/api\/catalog(\/|$)/.test(url) || /^\/api\/banners(\/|$)/.test(url) || /^\/api\/trending-videos(\/|$)/.test(url) || /^\/api\/premium-sourcing(\/|$)/.test(url) || /^\/api\/supplier(\/|$)/.test(url) || /^\/api\/chat(\/|$)/.test(url) || /^\/api\/leads\/[^/]+\/chat/.test(url) || /^\/api\/quotes\/[^/]+\/files/.test(url) || /^\/api\/notifications(\/|$)/.test(url) || /^\/api\/devices$/.test(url) || /^\/api\/push\/config$/.test(url);
 }
 

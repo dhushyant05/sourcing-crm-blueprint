@@ -24,6 +24,9 @@ class FakeServer {
   bool premiumPaid = false;
   bool premiumFree = false;
   int renewals = 0;
+  /// In-app notification centre + dashboard.
+  final notifs = <Map<String, dynamic>>[];
+  Map<String, dynamic>? dashboard;
   Map<String, dynamic> prefs = {'email': true, 'push': true, 'emailAvailable': false, 'pushAvailable': false};
 
   http.Response _j(Object b, [int s = 200]) => http.Response(jsonEncode(b), s, headers: {'content-type': 'application/json'});
@@ -97,6 +100,12 @@ class FakeServer {
     if (p.startsWith('/api/portal/requests/')) return _j({'data': requests.firstWhere((r) => p.endsWith('/${r['id']}'))});
     if (p == '/api/portal/shipping-requests') return _j({'data': ships});
     if (p.startsWith('/api/portal/shipping-requests/')) return _j({'data': ships.firstWhere((r) => p.endsWith('/${r['id']}'))});
+    if (p == '/api/portal/notifications') return _j({'data': {'unread': notifs.where((n) => n['read'] != true).length, 'data': notifs}});
+    if (p == '/api/portal/notifications/unread') return _j({'data': {'unread': notifs.where((n) => n['read'] != true).length}});
+    if (p == '/api/portal/notifications/read-all') { for (final n in notifs) { n['read'] = true; } return _j({'ok': true, 'unread': 0}); }
+    final nr = RegExp(r'^/api/portal/notifications/(\w+)/read$').firstMatch(p);
+    if (nr != null) { for (final n in notifs) { if (n['id'] == nr.group(1)) n['read'] = true; } return _j({'ok': true}); }
+    if (p == '/api/portal/dashboard') return dashboard == null ? _j({'error': 'Not found'}, 404) : _j({'data': dashboard});
     if (p == '/api/portal/reject-reasons') return _j({'data': ['PRICE', 'OTHER']});
     if (p == '/api/portal/greetings') return _j({'data': greetings});
     if (p == '/api/portal/me/notifications') {

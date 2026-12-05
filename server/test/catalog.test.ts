@@ -113,12 +113,16 @@ describe('search, prices and enquire', () => {
 });
 
 describe('marketplace team isolation and delete', () => {
-  it('can add and soft-delete products, cannot see leads, and only super admin can restore', async () => {
+  it('can add and soft-delete products, sees operations read-only, and only super admin can restore', async () => {
     const { call, mt, app } = await setupCatalog();
-    expect((await mt('GET', '/api/records/leads')).statusCode).toBe(403);
-    expect((await mt('GET', '/api/customers')).statusCode).toBe(403);
-    expect((await mt('GET', '/api/orders')).statusCode).toBe(403);
-    expect((await mt('GET', '/api/shipping-requests')).statusCode).toBe(403);
+    // Marketplace Team: full read-only visibility of operations (customer + supplier details), never writes.
+    expect((await mt('GET', '/api/records/leads')).statusCode).toBe(200);
+    expect((await mt('GET', '/api/customers')).statusCode).toBe(200);
+    expect((await mt('GET', '/api/orders')).statusCode).toBe(200);
+    expect((await mt('GET', '/api/shipping-requests')).statusCode).toBe(200);
+    expect((await mt('POST', '/api/records/leads', { companyName: 'X' })).statusCode).toBe(403);
+    expect((await mt('POST', '/api/shipping-requests', { kind: 'FREIGHT_ONLY' })).statusCode).toBe(403);
+    expect((await mt('GET', '/api/backups')).statusCode).toBe(403);
     const created = await mt('POST', '/api/products', { title: 'Cotton Apron', summary: 'Staff upload', moq: 200, unit: 'pcs' });
     expect(created.statusCode).toBe(201);
     const id = created.json().data.id;

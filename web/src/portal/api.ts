@@ -10,7 +10,18 @@ export interface PortalFlow { steps: PortalFlowStep[]; outcome: 'cancelled' | 'r
 export interface PortalRequest { id: string; type: 'SOURCING'; reference: string | null; product: string | null; quantity: number | null; unit: string | null; createdAt: string;
   stage: string; stageIndex: number; closed: boolean; quotesWaiting: number; workflow?: PortalFlow;
   deliveryCity?: string | null; message?: string | null; targetPrice?: { amount: number; currency: string } | null;
-  files?: PortalFile[]; quotes?: PortalQuote[]; orders?: PortalOrder[]; timeline?: { at: string; kind: string; text: string }[] }
+  files?: PortalFile[]; quotes?: PortalQuote[]; orders?: PortalOrder[]; timeline?: { at: string; kind: string; text: string }[]; manufacturer?: PortalManufacturer | null }
+/** Manufacturer details Source Easy chose to share on this request (only the fields staff picked). */
+export interface PortalManufacturer { details: { field: string; label: string; value: string }[]; sharedAt: string }
+export type PortalTarget = { kind: 'request' | 'premium' | 'shipping' | 'support' | 'home'; id: string | null };
+export interface PortalNotification { id: string; template: string; title: string; body: string; reference: string | null; target: PortalTarget; link: string; createdAt: string; read: boolean }
+export interface PortalDashboard {
+  summary: { openRequests: number; awaitingAction: number; quotesToReview: number; ordersInProgress: number; shipments: number };
+  actionNeeded: { kind: string; title: string; detail: string; reference: string | null; target: PortalTarget; at: string | null }[];
+  activity: { at: string; text: string; reference: string | null; target: PortalTarget }[];
+  premium: { id: string; reference: string; product: string; status: string; statusLabel: string; paymentStatus: 'FREE' | 'PAID' | 'DUE' | 'REFUNDED' | 'CANCELLED'; createdAt: string }[];
+  unread: number;
+}
 export interface PortalTracking { stage: string; carrier: string | null; tracking: string | null; container: string | null; etd: string | null; eta: string | null; deliveredAt: string | null; shipmentRef: string | null }
 export interface PortalFreightQuote { id: string; label: string; version: number; amount: number; currency: string; mode: string | null; incoterm: string | null; transit: string | null; validUntil: string | null;
   note: string | null; status: 'SENT' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN'; createdAt: string; decidedAt: string | null; canDecide: boolean }
@@ -51,6 +62,10 @@ export class PortalApi {
     if (t) void fetch('/api/portal/me/logout', { method: 'POST', cache: 'no-store', keepalive: true, headers: { authorization: `Bearer ${t}` } }).catch(() => undefined);
   }
   me() { return this.call<{ data: PortalMe }>('GET', '/me').then((r) => r.data); }
+  dashboard() { return this.call<{ data: PortalDashboard }>('GET', '/dashboard').then((r) => r.data); }
+  notifications() { return this.call<{ data: { unread: number; data: PortalNotification[] } }>('GET', '/notifications').then((r) => r.data); }
+  readNotification(id: string) { return this.call<{ unread: number }>('POST', `/notifications/${encodeURIComponent(id)}/read`, {}); }
+  readAllNotifications() { return this.call<{ unread: number }>('POST', '/notifications/read-all', {}); }
   async changePassword(currentPassword: string, newPassword: string) {
     const r = await this.call<{ token: string; data: PortalMe }>('POST', '/me/password', { currentPassword, newPassword }); portalToken.set(r.token); return r.data;
   }
@@ -103,6 +118,7 @@ export class PortalApi {
         for (const line of block.split('\n')) { if (line.startsWith('event:')) ev = line.slice(6).trim(); else if (line.startsWith('data:')) data += line.slice(5).trim(); }
         if (ev === 'revoked') { this.onAuthError(); return; }
         if (ev === 'change' && data) { try { { const d = JSON.parse(data); onChange(d.id, d.type); }; } catch { /* ignore */ } }
+        if (ev === 'notification') { try { onChange('', 'notification'); } catch { /* ignore */ } }
       }
     }
   }

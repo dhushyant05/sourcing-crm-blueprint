@@ -57,7 +57,7 @@ function Shell() {
   }, [api]);
   useEffect(() => {
     if (isSupplier && !['products', 'settings'].includes(route)) go('products');
-    else if (catalogOnly && !['products', 'banners', 'videos', 'premium', 'applications', 'chat', 'settings'].includes(route)) go('products');
+    else if (catalogOnly && !['products', 'banners', 'videos', 'premium', 'applications', 'chat', 'settings', ...(session?.role === 'MARKETPLACE_TEAM' ? ['leads', 'quotations', 'orders', 'shipping', 'customers', 'suppliers'] : [])].includes(route)) go('products');
   }, [catalogOnly, isSupplier, route]);
   if (!session) return <Login />;
   return (

@@ -79,6 +79,7 @@ class Session extends ChangeNotifier {
     me = null;
     await store.delete(tokenKey);
     await GreetingCache(store).clear();
+    for (final k in ['notif_alerted_v1', 'chat_bubble_pos_v1']) { try { await store.delete(k); } catch (_) {} }
     try { await clearFiles?.call(); } catch (_) {}
   }
 

@@ -14,6 +14,31 @@ class PushMessage {
   final String? title, body;
   final Map<String, String> data;
   String? get reference { final r = data['reference']; return r != null && RegExp(r'^[A-Z]{2}-\d{4}-\d{3,6}$').hasMatch(r) ? r : null; }
+  /// Deep-link target the server attached ("request" / "shipping" / "premium" / "support" / "home" + id), validated.
+  NotifTarget? get target => NotifTarget.parse(data['target'], data['targetId']);
+}
+
+/// Where a notification opens. Ids are opaque server ids; the server re-checks ownership on open.
+class NotifTarget {
+  const NotifTarget(this.kind, this.id);
+  final String kind;
+  final String? id;
+  static const kinds = {'request', 'shipping', 'premium', 'support', 'home'};
+  static NotifTarget? parse(Object? kind, Object? id) {
+    final k = kind?.toString() ?? '';
+    if (!kinds.contains(k)) return null;
+    final i = id?.toString();
+    final ok = i != null && i.isNotEmpty && i != 'null' && RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(i);
+    if ((k == 'request' || k == 'shipping' || k == 'premium') && !ok) return null;
+    return NotifTarget(k, ok ? i : null);
+  }
+  /// "kind:id" for the Android notification intent.
+  String encode() => id == null ? kind : '$kind:$id';
+  static NotifTarget? decode(String? s) {
+    if (s == null || s.isEmpty) return null;
+    final i = s.indexOf(':');
+    return i < 0 ? parse(s, null) : parse(s.substring(0, i), s.substring(i + 1));
+  }
 }
 
 /// What the app needs from FCM (faked in tests).
@@ -72,7 +97,7 @@ class FirebasePushBackend implements PushBackend {
   Future<PushMessage?> initialMessage() async { final m = await _m.getInitialMessage(); return m == null ? null : _fromRemote(m); }
   @override
   Future<void> show(PushMessage m) async {
-    try { await _native.invokeMethod('show', {'title': m.title ?? 'Source Easy', 'body': m.body ?? '', 'reference': m.reference}); } catch (_) {}
+    try { await _native.invokeMethod('show', {'title': m.title ?? 'Source Easy', 'body': m.body ?? '', 'reference': m.reference, if (m.target != null) 'target': m.target!.encode()}); } catch (_) {}
   }
 }
 
@@ -89,10 +114,18 @@ class PushService extends ChangeNotifier {
   final _subs = <StreamSubscription<Object?>>[];
   /// Called when the customer taps a notification (or a foreground one arrives) with a validated reference.
   void Function(String reference)? onOpen;
+  /// Called instead of [onOpen] when the tapped message carries a deep-link target.
+  void Function(NotifTarget target)? onTarget;
   final _foreground = StreamController<PushMessage>.broadcast();
   Stream<PushMessage> get foreground => _foreground.stream;
 
   bool get configured => _configured == true;
+
+  void _opened(PushMessage m) {
+    final t = m.target, r = m.reference;
+    if (t != null && onTarget != null) { onTarget!(t); return; }
+    if (r != null) onOpen?.call(r);
+  }
 
   Future<PushStatus> start(PortalApi api) async {
     await stop();
@@ -109,9 +142,9 @@ class PushService extends ChangeNotifier {
         try { await api.registerDevice(n); if (old != null && old != n) await api.unregisterDevice(old); } catch (_) {}
       }));
       _subs.add(backend.onForeground.listen((m) { unawaited(backend.show(m)); _foreground.add(m); }));
-      _subs.add(backend.onOpened.listen((m) { final r = m.reference; if (r != null) onOpen?.call(r); }));
+      _subs.add(backend.onOpened.listen(_opened));
       final first = await backend.initialMessage();
-      if (first?.reference != null) onOpen?.call(first!.reference!);
+      if (first != null) _opened(first);
       return _set(PushStatus.registered);
     } catch (_) {
       return _set(PushStatus.failed);

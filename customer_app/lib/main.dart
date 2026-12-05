@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'draggable_bubble.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -70,20 +72,39 @@ class CustomerApp extends StatelessWidget {
 }
 
 
-class _GuestShell extends StatelessWidget {
+class _GuestShell extends StatefulWidget {
   const _GuestShell({required this.session});
   final Session session;
   @override
+  State<_GuestShell> createState() => _GuestShellState();
+}
+
+class _GuestShellState extends State<_GuestShell> {
+  static const _key = 'chat_bubble_pos_v1';
+  ({bool right, double y})? _at;
+  Session get session => widget.session;
+  @override
+  void initState() {
+    super.initState();
+    session.store.read(_key).then((v) {
+      final p = v?.split(',');
+      if (p != null && p.length == 2 && mounted) setState(() => _at = (right: p[0] == 'r', y: double.tryParse(p[1]) ?? 1));
+    }).catchError((Object _) {});
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Row(children: [Image.asset('assets/brand/mark.png', height: 28), const SizedBox(width: 8), const Text('Source Easy')])),
-        body: MarketplaceTab(api: session.api, onSignIn: () {
-          Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LoginScreen(key: const Key('login'), session: session)));
-        }),
-        floatingActionButton: FloatingActionButton(
-          key: const Key('fab-chat'),
-          tooltip: 'Chat with support',
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SupportChatScreen(api: session.api, signedIn: false, source: 'app'))),
-          child: const Icon(Icons.chat_bubble_outline),
-        ),
+        body: Stack(children: [
+          MarketplaceTab(api: session.api, onSignIn: () {
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LoginScreen(key: const Key('login'), session: session)));
+          }),
+          // Floating, draggable chat bubble (remembers where it was left).
+          Positioned.fill(child: DraggableChatBubble(
+            tooltip: 'Chat with support', initial: _at,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SupportChatScreen(api: session.api, signedIn: false, source: 'app'))),
+            onMoved: (right, y) { _at = (right: right, y: y); session.store.write(_key, '${right ? 'r' : 'l'},${y.toStringAsFixed(3)}'); },
+          )),
+        ]),
       );
 }

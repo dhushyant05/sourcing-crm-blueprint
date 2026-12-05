@@ -4,7 +4,7 @@
  * Field names follow twenty-setup/schema.json (+ Twenty standard fields id/name/createdAt/updatedAt
  * and relation foreign keys `<relation>Id`).
  */
-import { sides, type Role } from './roles.js';
+import { sides, viewSides, type Role } from './roles.js';
 
 export type Rec = Record<string, unknown>;
 export const OBJECTS = {
@@ -52,7 +52,8 @@ export class BadRequest extends Error { status = 400; }
 
 /** Which objects a role may read at all. */
 export function canRead(role: Role, obj: ObjectName): boolean {
-  const s = sides(role);
+  const s = viewSides(role);
+  if (role === 'MARKETPLACE_TEAM' && obj === 'teamMember') return false;
   switch (obj) {
     case 'supplier': return s.china;
     case 'teamMember': return s.admin;
@@ -62,7 +63,7 @@ export function canRead(role: Role, obj: ObjectName): boolean {
 
 /** Strip fields and drop records the role must not see. Returns null when the record is hidden. */
 export function readFilter(obj: ObjectName, rec: Rec, ctx: Ctx): Rec | null {
-  const s = sides(ctx.role);
+  const s = viewSides(ctx.role); // Marketplace Team: full read view (writes still go through writable()/sides())
   if (!canRead(ctx.role, obj)) return null;
   const base = pick(rec, FIELDS[obj]);
   if (s.superAdmin) return base;
