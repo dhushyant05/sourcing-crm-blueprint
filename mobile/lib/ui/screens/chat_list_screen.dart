@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/l10n.dart';
 import 'package:provider/provider.dart';
 
+import '../../services/customer_seen.dart';
 import '../../services/session.dart';
 import '../widgets/language_switch.dart';
 import '../widgets/common.dart';
@@ -27,10 +28,22 @@ class _ChatListScreenState extends State<ChatListScreen> {
   String _supportTab = 'all';
   static const _supportInbox = 'inbox-customer-support';
 
+  CustomerSeen? _seen;
+
   @override
   void initState() {
     super.initState();
+    final ses = context.read<Session>();
+    _seen = CustomerSeen.of(ses.repo, changes: ses.lastChange)..addListener(_onSeen);
     _f = _load();
+  }
+
+  void _onSeen() { if (mounted) setState(() {}); }
+
+  @override
+  void dispose() {
+    _seen?.dispose();
+    super.dispose();
   }
 
   Future<_InboxData> _load() async {
@@ -50,6 +63,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final id = _inboxId ?? (supportFirst ? support['id'] as String? : personal?['id'] as String?);
     _inboxId = id;
     final threads = id == null ? <Map<String, dynamic>>[] : await repo.inboxConversations(id);
+    _seen?.track(threads.where((t) => t['kind'] == 'CUSTOMER_SUPPORT').map((t) => t['customerId'] as String?));
     var channels = <Map<String, dynamic>>[];
     var dms = <Map<String, dynamic>>[];
     try {
@@ -215,11 +229,20 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       : [if (kind == 'CUSTOMER_SUPPORT') siteLabel(th['sourceSite'] as String?), th['leadRef'], th['product']]
                           .whereType<String>().where((s) => s.isNotEmpty).join(' · ');
                   return ListTile(
-                    leading: CircleAvatar(
+                    leading: Stack(clipBehavior: Clip.none, children: [CircleAvatar(
                       backgroundColor: unread > 0 ? Theme.of(c).colorScheme.primary : Theme.of(c).colorScheme.primaryContainer,
                       foregroundColor: unread > 0 ? Theme.of(c).colorScheme.onPrimary : Theme.of(c).colorScheme.onPrimaryContainer,
                       child: Text(title.isEmpty ? '?' : title.characters.first.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),
+                      if (kind == 'CUSTOMER_SUPPORT' && _seen?.of(th['customerId'] as String?) != null)
+                        Positioned(right: -1, bottom: -1, child: Container(
+                          key: Key('seen-${th['customerId']}'),
+                          width: 12, height: 12,
+                          decoration: BoxDecoration(
+                            color: _seen!.of(th['customerId'] as String?)!.online ? const Color(0xFF16A34A) : Theme.of(c).disabledColor,
+                            shape: BoxShape.circle, border: Border.all(color: Theme.of(c).colorScheme.surface, width: 2)),
+                        )),
+                    ]),
                     title: Text(title, style: TextStyle(fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w500)),
                     subtitle: _subtitle(c, th),
                     trailing: unread > 0
@@ -277,6 +300,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final who = th['assignedToName'] as String?;
     final me = c.read<Session>().userId;
     final tags = [
+      if (th['kind'] == 'CUSTOMER_SUPPORT' && _seen?.of(th['customerId'] as String?) != null) seenText(_seen!.of(th['customerId'] as String?)!, zh: Localizations.localeOf(c).languageCode == 'zh'),
       if (waiting != null) tDel(c, 'Waiting ${waitedFor(waiting)}', '已等待 ${waitedFor(waiting)}'),
       if (th['assignedTo'] != null) th['assignedTo'] == me ? tDel(c, 'Mine', '我的') : tDel(c, 'Taken by ${who ?? '—'}', '${who ?? '—'} 处理中'),
     ];

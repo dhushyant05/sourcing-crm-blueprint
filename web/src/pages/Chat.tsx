@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { LeadChat } from '../components/LeadChat';
 import { SupportThread } from '../components/SupportThread';
 import { SiteBadge, type SourceSite } from '../components/SiteBadge';
+import { SeenBadge, useCustomerSeen } from '../components/CustomerSeen';
 import { InternalThread } from '../components/InternalThread';
 import { Empty, PageHeader } from '../components/ui';
 import { fmtDate } from '../i18n';
@@ -24,6 +25,7 @@ export function ChatPage({ openLead }: { openLead: (l: Lead) => void }) {
   const [inboxes, setInboxes] = useState<ChatInbox[]>([]);
   const [inboxId, setInboxId] = useState<string | null>(null);
   const [threads, setThreads] = useState<ChatThread[]>([]);
+  const seen = useCustomerSeen(threads.map((th) => (th.kind === 'CUSTOMER_SUPPORT' ? th.customerId : null)));
   const [active, setActive] = useState<ChatThread | null>(null);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<ChatThread[] | null>(null);
@@ -202,6 +204,7 @@ export function ChatPage({ openLead }: { openLead: (l: Lead) => void }) {
                 <div className="flex items-center gap-2">
                   <span className="truncate font-mono text-xs font-medium text-ink-800 dark:text-ink-100">{th.leadRef ?? th.id.slice(0, 8)}</span>
                   {th.kind === 'CUSTOMER_SUPPORT' && <SiteBadge site={th.sourceSite ?? 'sourceeasy'} />}
+                  {th.kind === 'CUSTOMER_SUPPORT' && th.customerId && <SeenBadge info={seen[th.customerId]} dotOnly />}
                   {th.unread > 0 && <span className="rounded-full bg-rose-500 px-1.5 text-[10px] font-semibold text-white">{th.unread}</span>}
                   <span className="ml-auto text-[10px] text-ink-400">{th.lastAt ? fmtDate(th.lastAt) : ''}</span>
                 </div>

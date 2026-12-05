@@ -55,14 +55,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    companion object { const val CHANNEL = "customer_updates" }
+    companion object { const val CHANNEL = "customer_alerts_v2" }
 
     /** One channel for quote / order / shipment updates, with the default notification sound. */
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) != null) return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Quotes, orders and shipments", NotificationManager.IMPORTANCE_HIGH).apply {
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Messages and updates", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             enableVibration(true)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bell, CheckCheck, ChevronRight, ClipboardList, Clock3, CreditCard, Factory, FileText, MessageCircle, Package, Truck } from 'lucide-react';
+import { desktopNotify, playPortalBell, portalMuted, setPortalMuted, setupAlerts } from '../lib/live';
+import { AlertCircle, Bell, BellRing, CheckCheck, ChevronRight, ClipboardList, Clock3, CreditCard, Factory, FileText, MessageCircle, Package, Truck, Volume2, VolumeX } from 'lucide-react';
 import type { PortalApi, PortalDashboard, PortalManufacturer, PortalNotification, PortalTarget } from './api';
 import { openSupportWidget } from '../support/open-support';
 
@@ -23,8 +24,24 @@ const ICON: Record<string, typeof Bell> = { QUOTE_READY: FileText, QUOTE_REOPENE
 export function PortalBell({ api, go, refreshKey }: { api: PortalApi; go: (h: string) => void; refreshKey: number }) {
   const [open, setOpen] = useState(false), [rows, setRows] = useState<PortalNotification[] | null>(null), [unread, setUnread] = useState(0);
   const box = useRef<HTMLDivElement>(null);
-  const load = useCallback(() => api.notifications().then((r) => { setRows(r.data); setUnread(r.unread); }).catch(() => undefined), [api]);
+  const [muted, setMuted] = useState(portalMuted), [perm, setPerm] = useState<string>(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
+  const seen = useRef<Set<string> | null>(null), goRef = useRef(go); goRef.current = go;
+  // Same behaviour as the staff bell: a new alert (staff message, quote, payment…) rings once, and shows a desktop notification when the tab is in the background.
+  const load = useCallback(() => api.notifications().then((r) => {
+    const first = !seen.current; seen.current ??= new Set();
+    const fresh = r.data.filter((n) => !n.read && !seen.current!.has(n.id));
+    r.data.forEach((n) => seen.current!.add(n.id));
+    setRows(r.data); setUnread(r.unread);
+    dispatchEvent(new CustomEvent('portal-chat-unread', { detail: r.data.filter((n) => !n.read && n.template === 'SUPPORT_REPLY').length }));
+    if (first || !fresh.length) return;
+    const watching = document.visibilityState === 'visible' && (window as any).__seChatOpen === true && fresh.every((n) => n.template === 'SUPPORT_REPLY');
+    if (watching) return; // they are reading that very chat
+    playPortalBell();
+    if (document.hidden && !portalMuted()) desktopNotify(fresh[0]!.title, fresh[0]!.body, `se-${fresh[0]!.id}`, () => openTarget(fresh[0]!.target, goRef.current));
+  }).catch(() => undefined), [api]);
+  useEffect(() => { setupAlerts({ askPermission: false }); }, []);
   useEffect(() => { void load(); }, [load, refreshKey]);
+  useEffect(() => { const h = () => void load(); addEventListener('portal-notif-refresh', h); return () => removeEventListener('portal-notif-refresh', h); }, [load]);
   useEffect(() => { const t = setInterval(() => void load(), 60_000); return () => clearInterval(t); }, [load]); // fallback if the live stream drops
   useEffect(() => {
     if (!open) return;
@@ -49,10 +66,15 @@ export function PortalBell({ api, go, refreshKey }: { api: PortalApi; go: (h: st
           <div className="flex items-center justify-between border-b border-ink-100 px-4 py-3">
             <span className="font-semibold text-ink-900">Notifications</span>
             <div className="flex items-center gap-1">
+              <button onClick={() => { const m = !muted; setPortalMuted(m); setMuted(m); }} data-testid="portal-bell-mute" aria-pressed={muted} aria-label={muted ? 'Turn notification sound on' : 'Mute notification sound'} title={muted ? 'Sound is off' : 'Sound is on'}
+                className="grid h-7 w-7 place-items-center rounded-lg text-ink-500 hover:bg-ink-50">{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button>
               {unread > 0 && <button onClick={() => { setRows((x) => x?.map((y) => ({ ...y, read: true })) ?? x); setUnread(0); void api.readAllNotifications().catch(() => undefined); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"><CheckCheck size={14} />Mark all read</button>}
               <button onClick={() => { setOpen(false); go('#/alerts'); }} className="rounded-lg px-2 py-1 text-xs text-ink-500 hover:bg-ink-50">Settings</button>
             </div>
           </div>
+          {perm === 'default' && (
+            <button data-testid="portal-bell-allow" onClick={() => void Notification.requestPermission().then((p) => setPerm(p)).catch(() => undefined)}
+              className="flex w-full items-center gap-2 border-b border-ink-100 bg-brand-50/60 px-4 py-2 text-left text-xs text-brand-700 hover:bg-brand-50"><BellRing size={14} />Get a pop-up when we reply while this tab is in the background</button>)}
           <ul className="max-h-[60vh] divide-y divide-ink-50 overflow-y-auto">
             {rows === null ? <li className="p-4 text-sm text-ink-400">Loading…</li> : rows.length === 0 ? <li className="p-6 text-center text-sm text-ink-500">No notifications yet. We will tell you here when a quote is ready, a payment is received or your order moves.</li>
               : rows.map((n) => { const I = ICON[n.template] ?? Bell; return (

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -5,6 +7,9 @@ import '../chat_kit.dart';
 import '../widgets.dart';
 
 /// Customer support chat for signed-in accounts and (with a stored visitor cookie) guests.
+/// Bumped when the live stream says the support desk went Online / Offline; an open chat screen re-reads its status at once.
+final ValueNotifier<int> deskSignal = ValueNotifier<int>(0);
+
 class SupportChatScreen extends StatefulWidget {
   const SupportChatScreen({
     super.key,
@@ -39,10 +44,26 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
     super.initState();
     if (widget.productTitle != null) _draft.text = "I'd like to ask about ${widget.productTitle}";
     _boot();
+    deskSignal.addListener(_pollDesk);
+    // The stream tells us instantly; this keeps Online / Offline right even when it drops.
+    _deskTimer = Timer.periodic(const Duration(seconds: 10), (_) => _pollDesk());
+  }
+
+  Timer? _deskTimer;
+  bool _polling = false;
+  Future<void> _pollDesk() async {
+    if (_polling || !mounted) return;
+    _polling = true;
+    try {
+      final d = await widget.api.supportStatus(portal: widget.signedIn);
+      if (mounted) setState(() => _desk = {...?_desk, ...d, if (_desk?['challenge'] != null && d['challenge'] == null) 'challenge': _desk!['challenge']});
+    } catch (_) {/* keep what we show */} finally { _polling = false; }
   }
 
   @override
   void dispose() {
+    deskSignal.removeListener(_pollDesk);
+    _deskTimer?.cancel();
     _name.dispose();
     _email.dispose();
     _phone.dispose();

@@ -34,7 +34,7 @@ function authHeaders(): Record<string, string> {
   return t ? { authorization: `Bearer ${t}` } : {};
 }
 
-async function readSse(url: string, headers: Record<string, string>, onEvent: (d: { conversationId?: string; sub?: string }) => void, signal: AbortSignal) {
+async function readSse(url: string, headers: Record<string, string>, onEvent: (d: { type?: string; online?: boolean; conversationId?: string; sub?: string; staff?: boolean }) => void, signal: AbortSignal) {
   const res = await fetch(url, { headers: { accept: 'text/event-stream', ...headers }, credentials: 'include', signal, cache: 'no-store' });
   if (!res.ok || !res.body) return;
   const rd = res.body.getReader();
@@ -139,6 +139,7 @@ export function SupportWidget({ mode }: { mode: Mode }) {
 
   const loadPortalThread = useCallback(async (id: string) => {
     const r = await pub<{ data: Conv }>('GET', `/api/portal/support/conversations/${encodeURIComponent(id)}`, undefined, authHeaders());
+    setTimeout(() => dispatchEvent(new Event('portal-notif-refresh')), 400);
     setConv(r.data);
     setView('thread');
     knownIds.current = new Set((r.data.messages ?? []).map((m) => m.id));
@@ -146,8 +147,27 @@ export function SupportWidget({ mode }: { mode: Mode }) {
   }, []);
 
   useEffect(() => { void loadDesk().catch(() => undefined); }, [loadDesk]);
+  // The portal bell tells the bubble how many chat alerts are unread (also right after sign-in, for messages sent while away).
+  useEffect(() => { (window as any).__seChatOpen = open; return () => { (window as any).__seChatOpen = false; }; }, [open]);
+  useEffect(() => {
+    if (!isPortal) return;
+    const h = (e: Event) => { if (!open) setUnread(Number((e as CustomEvent).detail) || 0); };
+    addEventListener('portal-chat-unread', h); return () => removeEventListener('portal-chat-unread', h);
+  }, [isPortal, open]);
 
-  // Live "Online / Offline": refresh from the public presence endpoint (a single boolean) every 45 s while the tab is visible.
+  // The signed-in customer's open portal tab tells the support desk "I'm here" (Online / Last seen on their side), every 30 s.
+  useEffect(() => {
+    if (!isPortal) return;
+    let stop = false;
+    const beat = () => { if (!stop) void fetch('/api/portal/presence/heartbeat', { method: 'POST', headers: authHeaders(), credentials: 'include', cache: 'no-store' }).catch(() => undefined); };
+    beat();
+    const t = setInterval(beat, 30_000);
+    const vis = () => { if (document.visibilityState === 'visible') beat(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, [isPortal]);
+
+  // Live "Online / Offline": the stream pushes every change instantly; this poll (public endpoint, a single boolean, never cached) is only the fallback.
   useEffect(() => {
     let stop = false;
     const tick = async () => {
@@ -157,7 +177,7 @@ export function SupportWidget({ mode }: { mode: Mode }) {
         if (!stop) setDesk((d) => (d ? { ...d, ...deskLines(!!r.online) } : d));
       } catch { /* keep last */ }
     };
-    const t = setInterval(() => void tick(), 45_000);
+    const t = setInterval(() => void tick(), 15_000);
     const vis = () => { if (document.visibilityState === 'visible') void tick(); };
     document.addEventListener('visibilitychange', vis);
     return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', vis); };
@@ -201,13 +221,16 @@ export function SupportWidget({ mode }: { mode: Mode }) {
       while (!ctl.signal.aborted) {
         try {
           await readSse(url, headers, (d) => {
+            // The desk went Online / Offline: show it now (no waiting for the next poll).
+            if (d.type === 'presence') { setDesk((x) => (x ? { ...x, ...deskLines(!!d.online) } : x)); return; }
             if (d.conversationId && conv && d.conversationId === conv.id) {
               if (isPortal) void loadPortalThread(conv.id);
               else void loadGuest();
             } else if (isPortal) {
               void loadPortalList();
             }
-            if (!open) setUnread((n) => n + 1);
+            if (!open && (!isPortal || d.staff) && d.sub !== 'read') setUnread((n) => n + 1);
+            if (isPortal) dispatchEvent(new Event('portal-notif-refresh')); // the bell row for this message is already saved; pick it up now
           }, ctl.signal);
         } catch { /* retry */ }
         if (!ctl.signal.aborted) await new Promise((r) => setTimeout(r, 3000));

@@ -133,6 +133,8 @@ export interface Api {
   convertSupportLead?(id: string): Promise<{ leadId: string; leadRef: string | null }>;
   /** Staff start / continue a chat with the customer of a lead (lands in that customer's own chat list). */
   messageCustomer?(b: { leadId?: string; customerId?: string; message: string }): Promise<{ conversationId: string; created: boolean; customerName: string }>;
+  /** Customer online / last seen (support desk only; the server refuses China). Keyed by customer id. */
+  customerPresence?(ids: string[]): Promise<Record<string, { online: boolean; lastSeenAt: string | null }>>;
   markChatRead?(id: string): Promise<void>;
   notificationPrefs?(): Promise<{ chatEmail: boolean; emailConfigured: boolean }>;
   setNotificationPrefs?(p: { chatEmail: boolean }): Promise<{ chatEmail: boolean; emailConfigured: boolean }>;
@@ -446,6 +448,7 @@ export class ServerApi implements Api {
   }
   convertSupportLead(id: string) { return this.req<{ leadId: string; leadRef: string | null }>('POST', `/chat/conversations/${encodeURIComponent(id)}/convert-lead`, {}); }
   messageCustomer(b: { leadId?: string; customerId?: string; message: string }) { return this.req<{ conversationId: string; created: boolean; customerName: string }>('POST', '/chat/customer-conversations', b); }
+  async customerPresence(ids: string[]) { return this.req<Record<string, { online: boolean; lastSeenAt: string | null }>>('GET', `/chat/customer-presence?ids=${encodeURIComponent(ids.join(','))}`); }
   async markChatRead(id: string) { await this.req('POST', `/chat/conversations/${encodeURIComponent(id)}/read`, {}); }
   notificationPrefs() { return this.req<{ chatEmail: boolean; emailConfigured: boolean }>('GET', '/me/notification-prefs'); }
   setNotificationPrefs(p: { chatEmail: boolean }) { return this.req<{ chatEmail: boolean; emailConfigured: boolean }>('PUT', '/me/notification-prefs', p); }

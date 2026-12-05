@@ -5,6 +5,7 @@ import 'package:source_easy_customer/draggable_bubble.dart';
 import 'package:source_easy_customer/notifications.dart';
 import 'package:source_easy_customer/push.dart';
 import 'package:source_easy_customer/screens/home.dart';
+import 'package:source_easy_customer/screens/support_chat.dart';
 import 'package:source_easy_customer/session.dart';
 
 import 'fake_server.dart';
@@ -70,6 +71,31 @@ void main() {
     c.dispose(); c2.dispose();
   });
 
+  test('every staff chat message rings (not one per chat), shows on the chat badge, and is silent while that chat is open', () async {
+    final (s, session) = await signedIn();
+    final local = FakeLocal();
+    var chatOpen = false;
+    final c = NotificationCenter(session.api, store: session.store, local: local, pushActive: () => false,
+        suppress: (n) => chatOpen && n['template'] == 'SUPPORT_REPLY');
+    await c.refresh(); // sign-in backlog: nothing rings
+    final sup = {'kind': 'support', 'id': 'C1'};
+    s.notifs.insert(0, notif('S1', 'Source Easy replied to your chat', template: 'SUPPORT_REPLY', target: sup));
+    await c.refresh();
+    s.notifs.insert(0, notif('S2', 'Source Easy replied to your chat', template: 'SUPPORT_REPLY', target: sup));
+    await c.refresh();
+    expect(local.shown.length, 2);
+    expect(local.shown.every((e) => e.$3 == 'support:C1'), isTrue);
+    expect(c.supportUnread, 2);
+    chatOpen = true; // reading the conversation right now: remembered, never rings
+    s.notifs.insert(0, notif('S3', 'Source Easy replied to your chat', template: 'SUPPORT_REPLY', target: sup));
+    await c.refresh();
+    chatOpen = false;
+    await c.refresh();
+    expect(local.shown.length, 2);
+    expect(c.supportUnread, 3);
+    c.dispose();
+  });
+
   testWidgets('Inbox badge + alerts list; tapping an alert marks it read and opens the request; dashboard shows action needed', (t) async {
     final (s, session) = await signedIn();
     s.notifs.addAll([notif('N1', 'Quote ready for SE-2611-0001'), notif('N0', 'Request received', read: true)]);
@@ -122,5 +148,27 @@ void main() {
     expect(await kv.read('pos'), isNotNull);
     await t.tap(b);
     expect(taps, 1);
+  });
+
+  testWidgets('support chat shows the desk Online/Offline within seconds (stream signal or the 10 s refresh)', (t) async {
+    final s = FakeServer()..mustChange = false;
+    final api = PortalApi(baseUrl: 'https://x.test', client: s.client);
+    await api.login('9876543210', 'temp-pass-1');
+    await t.pumpWidget(MaterialApp(home: SupportChatScreen(api: api, signedIn: true)));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('Online'), findsNothing);
+    s.deskOnline = true;
+    deskSignal.value++;                                   // the live stream said "presence"
+    await t.pump(const Duration(milliseconds: 50));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('Online'), findsOneWidget);
+    s.deskOnline = false;                                 // no signal: the 10 s refresh still catches it
+    await t.pump(const Duration(seconds: 10));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.textContaining('Online'), findsNothing);
+    await t.pumpWidget(const SizedBox());                 // leaving the screen stops the timer
+    await t.pump(const Duration(seconds: 30));
+    await api.presenceHeartbeat();
+    expect(s.presenceBeats, 1);
   });
 }

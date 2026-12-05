@@ -8,6 +8,7 @@ import type { ChatInbox, ChatThread, InternalItem } from '../lib/types';
 import { LeadChat } from './LeadChat';
 import { SupportThread } from './SupportThread';
 import { SiteBadge } from './SiteBadge';
+import { SeenBadge, useCustomerSeen } from './CustomerSeen';
 import { InternalThread } from './InternalThread';
 import { PresenceToggle, usePresence } from './PresenceToggle';
 
@@ -26,6 +27,7 @@ export function ChatDock({ route, go, openLeadId }: { route: string; go: (r: 'ch
   const [quoteId, setQuoteId] = useState<string | null>(saved.quoteId);
   const [inboxes, setInboxes] = useState<ChatInbox[]>([]);
   const [threads, setThreads] = useState<ChatThread[]>([]);
+  const seen = useCustomerSeen(threads.map((th) => (th.kind === 'CUSTOMER_SUPPORT' ? th.customerId : null)));
   const [active, setActive] = useState<ChatThread | null>(null);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<ChatThread[] | null>(null);
@@ -277,6 +279,7 @@ export function ChatDock({ route, go, openLeadId }: { route: string; go: (r: 'ch
                     <div className="flex items-center gap-2">
                       <span className="truncate font-mono text-xs font-medium text-ink-800 dark:text-ink-100">{th.leadRef ?? th.id.slice(0, 8)}</span>
                       {th.kind === 'CUSTOMER_SUPPORT' && <SiteBadge site={th.sourceSite ?? 'sourceeasy'} />}
+                      {th.kind === 'CUSTOMER_SUPPORT' && th.customerId && <SeenBadge info={seen[th.customerId]} dotOnly />}
                       {th.unread > 0 && <span className="rounded-full bg-rose-500 px-1.5 text-[10px] font-semibold text-white">{th.unread}</span>}
                       <span className="ml-auto text-[10px] text-ink-400">{th.lastAt ? fmtDate(th.lastAt) : ''}</span>
                     </div>

@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'api.dart';
 import 'push.dart';
 
-/// Shows a phone notification for an in-app alert (Android channel "customer_updates"); faked in tests.
+/// Shows a phone notification for an in-app alert (Android channel "customer_alerts_v2"); faked in tests.
 abstract class LocalNotifier {
   Future<void> show(String title, String body, NotifTarget? target);
   /// The target of the local notification the customer tapped to open the app (taken once).
@@ -31,12 +31,14 @@ class NativeLocalNotifier implements LocalNotifier {
 /// (skipped when Firebase push is registered, which already draws them). Already-alerted ids are remembered so an
 /// alert never rings twice, and the backlog present at sign-in never rings.
 class NotificationCenter extends ChangeNotifier {
-  NotificationCenter(this.api, {this.store, this.local, this.pushActive});
+  NotificationCenter(this.api, {this.store, this.local, this.pushActive, this.suppress});
   final PortalApi api;
   final KeyValue? store;
   final LocalNotifier? local;
   /// True when Firebase push is registered (then the system already shows the alerts).
   final bool Function()? pushActive;
+  /// True for an alert the customer is already looking at (their chat screen is open): it is remembered but never rings.
+  final bool Function(Json n)? suppress;
   static const _key = 'notif_alerted_v1';
 
   List<Json> items = [];
@@ -49,7 +51,8 @@ class NotificationCenter extends ChangeNotifier {
   /// Unread support replies (for the chat bubble badge).
   int get supportUnread => items.where((n) => n['read'] != true && n['template'] == 'SUPPORT_REPLY').length;
 
-  void start({Duration every = const Duration(seconds: 45)}) {
+  /// While the app is open it re-reads every 12 s (the live stream refreshes it instantly; this is the fallback when the stream drops).
+  void start({Duration every = const Duration(seconds: 12)}) {
     _timer?.cancel();
     unawaited(refresh());
     _timer = Timer.periodic(every, (_) => refresh());
@@ -76,7 +79,7 @@ class NotificationCenter extends ChangeNotifier {
       if (fresh.isNotEmpty || first) {
         // First load after sign-in: remember the backlog without ringing.
         if (!first && local != null && !(pushActive?.call() ?? false)) {
-          for (final n in fresh.reversed.take(3)) {
+          for (final n in fresh.reversed.where((n) => !(suppress?.call(n) ?? false)).take(3)) {
             final t = n['target'] is Map ? NotifTarget.parse((n['target'] as Map)['kind'], (n['target'] as Map)['id']) : null;
             await local!.show('${n['title'] ?? 'Source Easy'}', '${n['body'] ?? ''}', t);
           }

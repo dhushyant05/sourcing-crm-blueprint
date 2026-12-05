@@ -24,7 +24,7 @@ import { registerPublicEmail, registerStaffEmail } from './email-routes.js';
 import { CustomRoleStore } from './custom-roles.js';
 import { registerStaffChat } from './chat-routes.js';
 import { SupportStore } from './support-chat.js';
-import { Presence } from './presence.js';
+import { Presence, CustomerPresence } from './presence.js';
 import { registerPublicSupport, registerPortalSupport, registerStaffSupport, registerEmbedSupport } from './support-chat-routes.js';
 import { DEFAULT_EMBED_ORIGINS, parseEmbedOrigins } from './support-embed.js';
 import { OrderStore, INDIA_KEYS, CHINA_KEYS, type Order } from './orders.js';
@@ -177,10 +177,10 @@ export async function buildApp(o: AppOptions) {
     notifier.push = viaSettings;
   }
   /** Enqueue a customer notification only for an active portal login that OWNS the subject (lead shared to it, or its own shipping request). */
-  const notifyCustomer = async (customerId: string | null | undefined, t: TemplateKey, vars: Record<string, unknown>, dedupe: string, target?: NotifyTarget | null) => {
+  const notifyCustomer = async (customerId: string | null | undefined, t: TemplateKey, vars: Record<string, unknown>, dedupe: string, target?: NotifyTarget | null, inAppDedupe?: string) => {
     if (!customerId) return;
     const us = await o.db.all('SELECT id, name FROM customer_users WHERE customer_id = ? AND active', customerId);
-    for (const u of us) await notifier.enqueue(u.id, t, { name: u.name, ...vars }, `${dedupe}${us.length > 1 ? `:${u.id}` : ''}`, target);
+    for (const u of us) await notifier.enqueue(u.id, t, { name: u.name, ...vars }, `${dedupe}${us.length > 1 ? `:${u.id}` : ''}`, target, inAppDedupe ? `${inAppDedupe}${us.length > 1 ? `:${u.id}` : ''}` : undefined);
     if (us.length) void notifier.dispatch().catch(() => undefined);
   };
   /** Lead events that come back to the customer (only customer-visible ones; INDIA/CHINA-only events never notify). */
@@ -1120,12 +1120,13 @@ export async function buildApp(o: AppOptions) {
     registerStaffChat(api, {
       chat: chatStore, roles: customRoles, quotes, leads: leadDb, uploads, assign, users: o.users, perms,
       attLead, need, liveData, canReadLead, readMultipart, stripImageMetadata, names: userNames, email,
-      // A staff reply on a customer's own support chat → customer inbox / app / email. At most one per chat per 15 minutes.
-      onSupportReply: async (conv, preview) => {
+      // A staff reply on a customer's own support chat → the customer's bell / app inbox for EVERY message (so the sound and badge never miss one);
+      // only the email and app-push rows are throttled to one per chat per 15 minutes.
+      onSupportReply: async (conv, preview, messageId) => {
         const r = await o.db.get("SELECT customer_id FROM chat_conversations WHERE id = ? AND kind = 'CUSTOMER_SUPPORT'", conv.id); if (!r?.customer_id) return;
         const text = String(preview ?? '').replace(/\s+/g, ' ').trim();
         await notifyCustomer(r.customer_id, 'SUPPORT_REPLY', { reference: 'Support', label: text.length > 56 ? `${text.slice(0, 55)}…` : text || 'Attachment' },
-          `chat:${conv.id}:${Math.floor(Date.now() / 900_000)}`, { kind: 'support', id: conv.id });
+          `chat:${conv.id}:${Math.floor(Date.now() / 900_000)}`, { kind: 'support', id: conv.id }, `chat:${conv.id}:${messageId ?? randomUUID()}`);
       },
     });
     registerPublicEmail(app, email);
@@ -1158,8 +1159,15 @@ export async function buildApp(o: AppOptions) {
     // Who can make the desk show "Online": active India side / Marketplace / super admin users who may work the Customer support desk
     // (never China or suppliers), whether or not they have opened the chat yet.
     const presence = new Presence(o.bus, async () => o.users.list().filter((u) => u.active && chatStore.supportDesk(u)).map((u) => u.id));
+    // Staff Online/Offline flips and customers coming/going are pushed over the live streams the moment they happen.
+    presence.onChange = (online) => { void liveData({ type: 'presence', online }); };
+    presence.start();
+    const customerPresence = new CustomerPresence(o.bus, o.db);
+    customerPresence.onChange = (customerId, online) => { void liveData({ type: 'cpresence', customerId, online }); };
+    customerPresence.start();
+    app.addHook('onClose', async () => { presence.stop(); customerPresence.stop(); });
     const supportDeps = {
-      presence,
+      presence, customerPresence,
       support: supportStore, chat: chatStore, uploads, assign, jwtSecret: o.jwtSecret, liveData,
       readMultipart, stripImageMetadata, names: userNames, lookupProduct, createSupportLead,
       customerOwnsLead, customerOwnsOrder,
@@ -1172,10 +1180,14 @@ export async function buildApp(o: AppOptions) {
         const c = cid ? await customers.get(cid) : null;
         return c ? { id: c.id, name: String(c.name ?? ''), email: (c.email as string | null) ?? null, phone: (c.phone as string | null) ?? null } : null;
       },
-      onStaffMessage: async (conv: { id: string; customerId: string }, preview: string) => {
+      onCustomerSeen: async (customerUserId: string, conversationId: string) => {
+        const n = await o.db.run("UPDATE customer_notifications SET read_at = now() WHERE customer_user_id = ? AND target_kind = 'support' AND target_id = ? AND read_at IS NULL", customerUserId, conversationId);
+        if (n > 0) notifier.onInApp?.(customerUserId); // refresh the bell count in the portal's other tabs
+      },
+      onStaffMessage: async (conv: { id: string; customerId: string }, preview: string, messageId?: string) => {
         const text = String(preview ?? '').replace(/\s+/g, ' ').trim();
         await notifyCustomer(conv.customerId, 'SUPPORT_REPLY', { reference: 'Support', label: text.length > 56 ? `${text.slice(0, 55)}…` : text || 'Message' },
-          `chat:${conv.id}:${Math.floor(Date.now() / 900_000)}`, { kind: 'support', id: conv.id });
+          `chat:${conv.id}:${Math.floor(Date.now() / 900_000)}`, { kind: 'support', id: conv.id }, `chat:${conv.id}:${messageId ?? randomUUID()}`);
       },
     };
     registerStaffSupport(api, supportDeps);
@@ -2297,6 +2309,8 @@ export async function buildApp(o: AppOptions) {
       const off = assign.subscribe(uid, (n, unread) => send('notification', { notification: n, unread }));
       const offData = onLiveData((d) => {
         if (d?.type === 'customer-notif') return; // customer inbox signal: portal streams only
+        // Customer online / last seen is customer identity: only the Customer support desk (never China) receives it.
+        if (d?.type === 'cpresence' && (isChinaRole(req.user!.role) || !canAccessSupportInbox(req.user!))) return;
         // Desk conversations: customer support never reaches China; supplier email only reaches China and super admin.
         if (d?.type === 'chat' && (d.kind === 'CUSTOMER_SUPPORT' || d.kind === 'SUPPLIER_EMAIL') && !canAccessDeskKind(req.user!, d.kind)) return;
         // Internal channels/DMs: only members (plus channel managers / super admin) receive the event.
@@ -2789,6 +2803,12 @@ export async function buildApp(o: AppOptions) {
     });
     api.get('/api/portal/reject-reasons', async () => ({ data: REJECT_REASONS }));
     // Live updates: only "request X changed" for the customer's own requests (ids only; the app refetches through the scoped API).
+    // The customer's portal tab / app says "I'm here" every ~30 s; the support desk sees Online / Last seen. Authenticated customer id only.
+    api.post('/api/portal/presence/heartbeat', async (req) => {
+      const c = req.customer!;
+      await customerPresence.beat(c.customerId, c.id);
+      return { ok: true, support: await presence.anyOnline() };
+    });
     api.get('/api/portal/stream', async (req, reply) => {
       const c = req.customer!;
       reply.hijack(); const res = reply.raw;
@@ -2796,6 +2816,8 @@ export async function buildApp(o: AppOptions) {
       const send = (e: string, d: unknown) => res.write(`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`);
       res.write('retry: 3000\n\n'); send('hello', {});
       const off = onLiveData((d) => { void (async () => {
+        if (d.type === 'presence') { send('presence', { online: !!d.online }); return; } // support desk went Online/Offline
+        if (d.type === 'cpresence') return; // customer presence is for staff only
         if (d.type === 'chat') return; // staff chat events carry a lead id; they are not request changes (customer chat has its own stream)
         const lid = d.leadId ? String(d.leadId) : null;
         if (lid && (await isOwnLead(c, lid))) send('change', { type: 'request', id: lid });
