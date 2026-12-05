@@ -10,7 +10,7 @@ import { sanitizeComposerHtml, snippetOf, htmlToText, parseAddressList } from '.
 
 export interface MailRouteDeps {
   mail: MailService; uploads: UploadStore;
-  settings: () => { enabled: boolean; domain: string };
+  settings: () => { enabled: boolean; domain: string; notifyMailbox: string | null };
   users: () => User[]; userById: (id: string) => User | undefined;
   readMultipart: (req: FastifyRequest, maxFiles: number) => Promise<{ fields: Record<string, string>; files: Staged[]; err: { status: number; error: string; code: string } | null }>;
   leadRef: (leadId: string) => Promise<string | null>;
