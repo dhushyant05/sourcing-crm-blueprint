@@ -43,7 +43,7 @@ import { WorkflowStore, warnAt, type LeadEvent, type EventKind, type Vis } from 
 import { PortalStore, PortalError, loginView, tempPassword, customerStage, sourcingFlow, freightFlow, PORTAL_MIN_PASSWORD, type CustomerUser } from './portal.js';
 import { phoneKey } from './customers.js';
 import { AiSearch, loadAiConfig, registerAiSearch, registerAiSearchAdmin, type AiSearchDeps } from './ai-search.js';
-import { registerPublicCatalog, registerStaffCatalog, registerPortalCatalog, marketplaceTeamAllowed, supplierAllowed, CatalogStore, isActiveMember } from './catalog.js';
+import { ownerKey, registerPublicCatalog, registerStaffCatalog, registerPortalCatalog, marketplaceTeamAllowed, supplierAllowed, CatalogStore, isActiveMember } from './catalog.js';
 import { SupplierAccountStore } from './supplier-accounts.js';
 import { registerPublicSupplier, registerStaffSupplier } from './supplier-routes.js';
 import { registerCatalogSeo } from './catalog-seo.js';
@@ -948,6 +948,7 @@ export async function buildApp(o: AppOptions) {
       'PATCH /api/quotes/:qid': (u) => (sides(u.role).china ? ['quotes.create'] : ['quotes.customer', 'prices.inr']),
       'PUT /api/quotes/:qid/customer': () => ['quotes.customer', 'prices.inr'],
       'POST /api/quotes/:qid/pdf': () => ['quotes.customer', 'prices.inr'],
+      'GET /api/quotes/:qid/pdf': (u) => (fullView(u.role) ? [] : ['quotes.customer', 'prices.inr']),
       'POST /api/quotes/:qid/status': () => ['quotes.customer'],
       'POST /api/leads/:id/rejection/revise': () => ['quotes.customer'],
       'POST /api/quotes/:qid/send-back': () => ['quotes.view'],
@@ -1516,14 +1517,57 @@ export async function buildApp(o: AppOptions) {
       return reply.header('Content-Type', 'application/pdf').header('Content-Disposition', `${req.query?.dl ? 'attachment' : 'inline'}; filename="Quotation-${label}.pdf"`)
         .header('Cache-Control', 'private, no-store').header('X-Robots-Tag', 'noindex').send(pdf);
     });
-    async function renderCq(q: NonNullable<Awaited<ReturnType<typeof quotes.get>>>) {
+    /**
+     * Renders the customer quote PDF. Generated per request (never stored), so the manufacturer-share state is always current:
+     * `includeSupplier` is true for the customer's own views (portal / bearer link) and, for staff, only for the super admin and
+     * Marketplace Team. Even then the supplier block only appears when sharing is ON, with exactly the ticked fields.
+     */
+    async function renderCq(q: NonNullable<Awaited<ReturnType<typeof quotes.get>>>, includeSupplier = true) {
       const lead = (await leadDb.get(q.leadId)) as any;
       const i = (await quotes.list(q.leadId)).findIndex((x) => x.id === q.id), ref = lead?.leadRef ?? 'SE', label = `${ref}-Q${i + 1}`;
-      const photos = uploads.list(qKey(q.id)).filter((f) => /^image\/(png|jpe?g)$/.test(f.mime)).map((f) => uploads.file(qKey(q.id), f.id)?.path).filter((p): p is string => !!p);
-      const pdf = await customerQuotePdf({ ref, label, product: q.product, customer: lead?.clientName ?? null, cq: q.cq!, moq: q.moq, leadTime: q.leadTime,
-        date: new Date(q.sentAt ?? q.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }), photos });
+      const photoPaths: string[] = [];
+      for (const f of uploads.list(qKey(q.id))) if (/^image\//.test(f.mime)) { const p = uploads.file(qKey(q.id), f.id)?.path; if (p) photoPaths.push(p); }
+      // Catalogue product linked to the request (supplier_id is never read here).
+      let description: string | null = null, category: string | null = null, hsCode: string | null = null, moq = q.moq, leadTime = q.leadTime;
+      let specs: { k: string; v: string }[] = [];
+      const lp = await o.db.get<{ catalog_product_id: string | null }>('SELECT catalog_product_id FROM leads WHERE id = ?', q.leadId);
+      if (lp?.catalog_product_id) {
+        const pr = await o.db.get<any>('SELECT p.id, p.title, p.summary, p.specs, p.moq, p.unit, p.lead_time, c.name AS category FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.id = ? AND p.deleted_at IS NULL', lp.catalog_product_id);
+        if (pr) {
+          description = pr.summary ? String(pr.summary).trim() : null; category = pr.category ?? null;
+          moq = moq || (pr.moq ? `${pr.moq}${pr.unit ? ' ' + pr.unit : ''}` : null); leadTime = leadTime || pr.lead_time || null;
+          let raw = pr.specs; if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { raw = null; } }
+          if (raw && typeof raw === 'object') for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            const val = String(v ?? '').trim(); if (!val) continue;
+            if (/^(hs[\s_-]?code|hsn([\s_-]?code)?|hs)$/i.test(k.trim())) hsCode = val; else specs.push({ k: k.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), v: val });
+          }
+          specs = specs.slice(0, 20);
+          const imgs = await o.db.all<{ file_id: string; kind: string; group_id: string | null; sort: number }>('SELECT file_id, kind, group_id, sort FROM product_images WHERE product_id = ? ORDER BY is_cover DESC, sort, created_at', pr.id);
+          const rank: Record<string, number> = { GALLERY: 0, CARD: 1, ORIGINAL: 2 }, best = new Map<string, { file_id: string; kind: string }>(), order: string[] = [];
+          for (const im of imgs) { const g = im.group_id ?? im.file_id; if (!best.has(g)) order.push(g); const cur = best.get(g); if (!cur || (rank[im.kind] ?? 9) < (rank[cur.kind] ?? 9)) best.set(g, im); }
+          const prod: string[] = [];
+          for (const g of order) { const p = uploads.file(ownerKey('p', pr.id), best.get(g)!.file_id)?.path; if (p) prod.push(p); }
+          photoPaths.unshift(...prod.slice(0, 4));
+        }
+      }
+      const share = includeSupplier ? await mfrShares.customerView(q.leadId) : null;
+      const asg = await assign.get(q.leadId);
+      const amId = asg?.ownerOffice === 'INDIA' && asg.assignedTo ? asg.assignedTo : asg?.raisedBy ?? null, am = amId ? o.users.byId(amId) : null;
+      const pdf = await customerQuotePdf({ ref, label, product: q.product, customer: lead?.clientName ?? null, cq: q.cq!, moq, leadTime,
+        date: new Date(q.sentAt ?? q.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }), photos: photoPaths,
+        description, category, specs, hsCode, requestedQty: lead?.quantity ? `${lead.quantity}${lead.unit ? ' ' + lead.unit : ''}` : null,
+        manufacturer: share ? share.details.map((d) => ({ label: d.label, value: d.value })) : null, manufacturerSharedAt: share?.sharedAt ?? null,
+        accountManager: am && am.active !== false && !isChinaRole(am.role) ? { name: am.name, email: am.email ?? null } : null });
       return { pdf, label };
     }
+    /** Staff preview/download of the same PDF. India sees the product, price and contacts; the supplier block only for super admin / Marketplace Team. China is refused. */
+    api.get<{ Params: { qid: string }; Querystring: { dl?: string } }>('/api/quotes/:qid/pdf', async (req, reply) => {
+      const u = req.user!; if (!viewSides(u.role).india) throw new Forbidden('Only the India office can see the customer quote');
+      const q = await quoteOf(req); if (!q.cq) throw bad('Prepare the customer quote first');
+      const { pdf, label } = await renderCq(q, fullView(u.role));
+      return reply.header('Content-Type', 'application/pdf').header('Content-Disposition', `${req.query?.dl ? 'attachment' : 'inline'}; filename="Quotation-${label}.pdf"`)
+        .header('Cache-Control', 'private, no-store').header('X-Robots-Tag', 'noindex').send(pdf);
+    });
 
     // ---- Orders (v1) ----
     const viewOrder = async (u: User, ord: Order, lead: Rec | null) => {

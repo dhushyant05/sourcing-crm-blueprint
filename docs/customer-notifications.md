@@ -35,3 +35,11 @@ Lead page → **Manufacturer details for the customer** card (below the lead inf
 ## Marketplace Team visibility
 
 Marketplace Team users keep catalog tools and now get read-only access to leads, quotes, orders, shipping, customers and suppliers (customer + supplier details). All operational writes stay blocked (server allowlist: GET/HEAD plus the manufacturer-share toggle). China roles still never see customer identity or customer prices; India roles still never see supplier identity.
+
+## Quotation PDF
+
+The customer quotation PDF (portal / app `pdfUrl`, the shareable bearer link and the staff preview `GET /api/quotes/:qid/pdf`) is rendered on every request, never stored, so it always reflects the current share state. It contains: Source Easy logo, header/footer with "Page X of Y"; quote no., date, validity, customer, requested quantity; the product (name, photos, description, category, MOQ, lead time, HS code and specs when the product is linked to the request); line items, shipping, GST and total in INR; shipping terms; terms & notes; and a Source Easy contact block with the account manager.
+
+- **Manufacturer details** are drawn only when sharing is ON for the lead, and only the ticked fields. With sharing off there is no supplier heading or hint. Turning sharing off (or changing the fields) takes effect on the next render, including links already issued.
+- Staff preview: super admin and Marketplace Team see the supplier block (when shared); other India roles never do; China roles get 403 (no customer identity or prices).
+- Chinese text uses the bundled Noto Sans SC (OFL, `server/assets`), ₹ uses Noto Sans. Photos are converted to JPEG with sharp (webp/png/jpeg); unreadable images are skipped.
