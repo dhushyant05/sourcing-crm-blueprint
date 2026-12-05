@@ -245,6 +245,9 @@ class PortalApi {
   /// In-app notification centre (always on, independent of email / push).
   /// `{unread, data: [{id, template, title, body, reference, target: {kind, id}, createdAt, read}]}`, newest first.
   Future<Json> notifications({int limit = 50}) async => (await call('GET', '/api/portal/notifications', query: {'limit': '$limit'}))['data'] as Json;
+  /// Cheap check for the background job: unread alerts newer than [since] (server clock, from the last call's `cursor`), the
+  /// customer's own App-notifications choice (`push`) and the next `cursor`. Without [since] only a starting cursor comes back.
+  Future<Json> pollNotifications({String? since}) async => (await call('GET', '/api/portal/notifications/poll', query: {if (since != null) 'since': since}))['data'] as Json;
   Future<int> unreadNotifications() async => ((await _data('GET', '/api/portal/notifications/unread'))['unread'] as num?)?.toInt() ?? 0;
   Future<void> readNotification(String id) async { await call('POST', '/api/portal/notifications/${_e(id)}/read', body: {}); }
   Future<void> readAllNotifications() async { await call('POST', '/api/portal/notifications/read-all', body: {}); }

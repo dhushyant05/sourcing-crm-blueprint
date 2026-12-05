@@ -1,0 +1,19 @@
+name: se_alert_notify
+description: "Shows Source Easy customer alerts as phone notifications from any Flutter engine, including the background worker's."
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.9.2
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.sourceeasy.alertnotify
+        pluginClass: AlertNotifyPlugin

@@ -26,6 +26,8 @@ class FakeServer {
   int renewals = 0;
   /// In-app notification centre + dashboard.
   final notifs = <Map<String, dynamic>>[];
+  final pollCalls = <String?>[];
+  int pollStatus = 200;
   Map<String, dynamic>? dashboard;
   Map<String, dynamic> prefs = {'email': true, 'push': true, 'emailAvailable': false, 'pushAvailable': false};
 
@@ -100,6 +102,15 @@ class FakeServer {
     if (p == '/api/portal/shipping-requests') return _j({'data': ships});
     if (p.startsWith('/api/portal/shipping-requests/')) return _j({'data': ships.firstWhere((r) => p.endsWith('/${r['id']}'))});
     if (p == '/api/portal/notifications') return _j({'data': {'unread': notifs.where((n) => n['read'] != true).length, 'data': notifs}});
+    if (p == '/api/portal/notifications/poll') {
+      // Mirrors the server: unread alerts newer than `since` when the customer's App notifications choice is on; cursor = newest alert time.
+      pollCalls.add(req.url.queryParameters['since']);
+      if (pollStatus != 200) return _j({'error': 'poll failed'}, pollStatus);
+      final since = DateTime.tryParse(req.url.queryParameters['since'] ?? '');
+      final newest = notifs.map((n) => DateTime.parse('${n['createdAt']}')).fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+      final rows = since == null || prefs['push'] != true ? [] : notifs.where((n) => n['read'] != true && DateTime.parse('${n['createdAt']}').isAfter(since)).toList().reversed.take(10).toList();
+      return _j({'data': {'push': prefs['push'] == true, 'unread': notifs.where((n) => n['read'] != true).length, 'cursor': (newest ?? DateTime.utc(2026, 12, 1)).toUtc().toIso8601String(), 'serverTime': DateTime.utc(2026, 12, 6).toIso8601String(), 'data': rows}});
+    }
     if (p == '/api/portal/notifications/unread') return _j({'data': {'unread': notifs.where((n) => n['read'] != true).length}});
     if (p == '/api/portal/notifications/read-all') { for (final n in notifs) { n['read'] = true; } return _j({'ok': true, 'unread': 0}); }
     final nr = RegExp(r'^/api/portal/notifications/(\w+)/read$').firstMatch(p);

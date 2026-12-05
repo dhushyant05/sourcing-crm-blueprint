@@ -43,7 +43,6 @@ class NotificationCenter extends ChangeNotifier {
   int unread = 0;
   bool loaded = false;
   String? error;
-  Set<String>? _alerted;
   Timer? _timer;
   bool _busy = false;
 
@@ -56,10 +55,12 @@ class NotificationCenter extends ChangeNotifier {
     _timer = Timer.periodic(every, (_) => refresh());
   }
 
+  /// Re-read every time: the background job (another isolate) also records the alerts it showed.
+  Set<String> _mem = {};
   Future<Set<String>> _seen() async {
-    if (_alerted != null) return _alerted!;
-    try { final s = await store?.read(_key); if (s != null) return _alerted = (jsonDecode(s) as List).map((e) => '$e').toSet(); } catch (_) {}
-    return _alerted = <String>{};
+    final seen = {..._mem};
+    try { final s = await store?.read(_key); if (s != null) seen.addAll((jsonDecode(s) as List).map((e) => '$e')); } catch (_) {}
+    return seen;
   }
 
   Future<void> refresh() async {
@@ -82,7 +83,7 @@ class NotificationCenter extends ChangeNotifier {
         }
         seen.addAll(list.map((n) => '${n['id']}'));
         final keep = seen.length > 300 ? seen.skip(seen.length - 300).toSet() : seen;
-        _alerted = keep;
+        _mem = keep;
         try { await store?.write(_key, jsonEncode(keep.toList())); } catch (_) {}
       }
     } on PortalError catch (e) {

@@ -1,0 +1,35 @@
+group = "com.sourceeasy.alertnotify"
+version = "1.0.0"
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle:8.9.1")
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "kotlin-android"
+
+android {
+    namespace = "com.sourceeasy.alertnotify"
+    compileSdk = 36
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    kotlinOptions { jvmTarget = JavaVersion.VERSION_11 }
+    sourceSets { main.java.srcDirs += "src/main/kotlin" }
+    defaultConfig { minSdk = 23 }
+    dependencies { implementation("androidx.core:core-ktx:1.13.1") }
+}
