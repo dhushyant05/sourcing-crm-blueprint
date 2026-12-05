@@ -131,6 +131,23 @@ function Composer({ box, initial, onClose, onSent }: { box: Box; initial: Draft;
   );
 }
 
+function SignatureDialog({ onClose }: { onClose: () => void }) {
+  const [html, setHtml] = useState<string | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  useEffect(() => { void staffReq<{ data: { html: string } }>('GET', '/api/mail/signature').then((r) => setHtml(r.data.html)).catch(() => setHtml('')); }, []);
+  const save = async () => { setBusy(true); try { await staffReq('PUT', '/api/mail/signature', { html: html ?? '' }); onClose(); } catch (e) { setErr((e as Error).message); setBusy(false); } };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/30 p-4" role="dialog" aria-label="Signature" data-testid="mail-signature">
+      <div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-lift dark:bg-ink-900">
+        <h2 className="font-semibold text-ink-900 dark:text-white">Your email signature</h2>
+        <p className="mt-1 text-xs text-ink-500">Added to new messages and replies from any mailbox.</p>
+        <div className="mt-3">{html === null ? <p className="text-sm text-ink-500">Loading…</p> : <Editor html={html} onChange={setHtml} />}</div>
+        {err && <p role="alert" className="mt-2 text-sm text-rose-600">{err}</p>}
+        <div className="mt-4 flex gap-2"><button className="btn-primary" disabled={busy || html === null} onClick={() => void save()}>Save</button><button className="btn-ghost" onClick={onClose}>Cancel</button></div>
+      </div>
+    </div>
+  );
+}
+
 function Setup({ superAdmin, enabled }: { superAdmin: boolean; enabled: boolean }) {
   return (
     <div className="card mx-auto mt-8 max-w-xl p-8 text-center" data-testid="mail-setup">
@@ -152,6 +169,7 @@ export function MailPage({ openLead }: { openLead: (id: string) => void }) {
   const [rows, setRows] = useState<ThreadRow[] | null>(null), [more, setMore] = useState(false);
   const [counts, setCounts] = useState<Record<string, { total: number; unread: number }>>({});
   const [threadId, setThreadId] = useState<string | null>(() => hashQ().get('thread')), [thread, setThread] = useState<Thread | null>(null);
+  const [sigOpen, setSigOpen] = useState(false);
   const [compose, setCompose] = useState<Draft | null>(null), [toast, setToast] = useState<string | null>(null), [err, setErr] = useState<string | null>(null), [syncing, setSyncing] = useState(false);
   const box = boxes?.find((b) => b.id === boxId) ?? null;
 
@@ -296,12 +314,14 @@ export function MailPage({ openLead }: { openLead: (id: string) => void }) {
         </nav>
         {box?.syncError && <p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950">{box.syncError}. Ask the super admin to check the login in Settings → Mailboxes.</p>}
         {box?.lastSyncAt && <p className="mt-3 text-[11px] text-ink-400">Checked {short(box.lastSyncAt)}</p>}
+        <button className="btn-ghost mt-2 hidden w-full justify-start px-2 text-xs lg:flex" onClick={() => setSigOpen(true)} data-testid="mail-signature-open"><Pencil size={13} />Signature</button>
       </aside>
       <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(300px,380px)_1fr]">
         {list}
         {view ?? <section className="hidden items-center justify-center text-sm text-ink-400 lg:flex">Select a conversation to read it.</section>}
       </div>
       {compose && box && <Composer box={box} initial={compose} onClose={() => setCompose(null)} onSent={(m) => { setCompose(null); setToast(m); void loadList(); void loadBoxes(); }} />}
+      {sigOpen && <SignatureDialog onClose={() => setSigOpen(false)} />}
       {(toast || err) && <div role={err ? 'alert' : 'status'} className={clsx('fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-sm text-white shadow-lift md:bottom-6', err ? 'bg-rose-600' : 'bg-ink-900')} onClick={() => setErr(null)}>{err ?? toast}</div>}
     </div>
   );

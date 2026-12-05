@@ -332,6 +332,7 @@ export class MailService {
     const fmt = (x: { email: string; name: string | null }) => (x.name ? `"${x.name.replace(/["\\\r\n]/g, '')}" <${x.email}>` : x.email);
     const m: Record<string, unknown> = {
       from: `"${mail.fromName.replace(/["\\\r\n]/g, '')}" <${mb.address}>`, to: mail.to.map(fmt).join(', '), cc: (mail.cc ?? []).map(fmt).join(', ') || undefined, bcc: (mail.bcc ?? []).map(fmt).join(', ') || undefined,
+      replyTo: mb.address, // replies come back to the same mailbox (also when sending through a plain @gmail.com login)
       subject: mail.subject.replace(/[\r\n]+/g, ' '), html: mail.html, text: mail.text, messageId: mail.messageId, date: new Date(this.now()),
       inReplyTo: mail.inReplyTo || undefined, references: mail.references?.length ? mail.references.join(' ') : undefined,
       attachments: mail.attachments ?? [], headers: mail.sensitive ? { [SENSITIVE_HEADER]: '1' } : {},
@@ -414,8 +415,11 @@ export class MailService {
   }
   async systemMailbox(): Promise<Mailbox | null> {
     const s = this.d.settings(); const all = (await this.store.mailboxes()).filter((m) => m.enabled && m.accountId);
-    const want = (s.notifyMailbox || `support@${s.domain}`).toLowerCase();
-    return all.find((m) => m.address === want) ?? null;
+    // An explicit choice wins (switching from Gmail to Zoho later is just this setting). Otherwise support@<domain>, then the
+    // India catch-all, then the first India shared mailbox — so a single Gmail mailbox works with no extra setup.
+    if (s.notifyMailbox) return all.find((m) => m.address === s.notifyMailbox!.toLowerCase()) ?? null;
+    const shared = all.filter((m) => m.kind === 'SHARED' && m.audience === 'INDIA');
+    return all.find((m) => m.address === `support@${s.domain}`.toLowerCase()) ?? shared.find((m) => m.catchAll) ?? shared[0] ?? null;
   }
   async systemReady(): Promise<boolean> {
     if (!this.d.settings().enabled) return false;

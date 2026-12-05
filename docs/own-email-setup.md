@@ -9,7 +9,7 @@ What you get:
 
 - Inbox, Sent, Drafts, Archive, Spam and Trash, plus Starred. Threads, read/unread, search, star.
 - Compose, reply, reply-all and forward with a rich-text editor (web). Attachments up to 10 MB each and 20 MB per message.
-- A signature per user (web: Mail → compose uses it; set it via `PUT /api/mail/signature`).
+- A signature per user (web: Mail → **Signature**). It is added to new messages and replies on web and phone.
 - Customer mail is matched to the customer and their leads by the sender's address.
   - The assigned staff member, the Marketplace Team and the super admin get an in-app alert.
   - Staff reply from the app, and the reply goes out from the mailbox address.
@@ -27,7 +27,35 @@ What you get:
 
 ---
 
-## 1. Zoho Mail (India) — recommended
+## 0. Quick start: your existing Gmail account (no DNS changes)
+
+You can start today with an existing Gmail address, for example the company's `…@gmail.com`, and move to Zoho @sourceeasy.in later.
+
+1. **Google**:
+   - Turn on 2-Step Verification for the account (https://myaccount.google.com/security).
+   - Create an App Password at https://myaccount.google.com/apppasswords (name it "Source Easy").
+   - Check that IMAP is enabled in Gmail: Settings → *Forwarding and POP/IMAP*.
+2. **Source Easy → Settings → Integrations → Mail server (own email)**: switch it **on** and save. Leave the domain as `sourceeasy.in`.
+3. **Settings → Mailboxes → Add login**:
+   - Provider **Google (Gmail / Workspace)**.
+   - Enter the Gmail address and paste the App Password. Spaces don't matter, and only you type it: nobody else stores it.
+   - Keep **"Also add it as a shared India inbox and use it to send login details and customer emails"** ticked → **Save** → **Test**.
+4. That's it:
+   - Customer mail sent to the Gmail address shows up in **Mail** (shared with India staff, the Marketplace Team and the super admin).
+   - **Send by email** (login details) and customer notifications go out as **"Source Easy" <the Gmail address>**.
+   - Replies come back to the same address (Reply-To).
+   - Gmail keeps its own copy in *Sent Mail*.
+5. Limits: a free Gmail account can send to about **500 recipients a day**.
+
+**Switching to Zoho later:**
+
+1. Set up Zoho (section 1) and add the Zoho login and mailboxes in Settings → Mailboxes.
+2. In **Settings → Mailboxes → "Send login details and customer emails from"**, pick the Zoho mailbox, e.g. `support@sourceeasy.in`.
+3. Keep the Gmail mailbox as long as customers still write to it, then switch it off.
+
+---
+
+## 1. Zoho Mail (India) — recommended for @sourceeasy.in
 
 ### 1.1 Choose a plan (prices seen on zoho.com/en-in, 6 Dec 2026, per user/month, billed annually)
 
@@ -71,7 +99,7 @@ Paying for fewer users:
 
 1. **Settings → Integrations → Mail server (own email)**.
    - Domain: `sourceeasy.in`.
-   - Notification mailbox: `support@sourceeasy.in` (leave it blank to use `support@<domain>`).
+   - The sending mailbox is chosen in Settings → Mailboxes → *Send login details and customer emails from*. **Automatic** means `support@<domain>`, then the shared catch-all, then the first shared India mailbox.
    - Optional: From name, poll seconds (default 60) and days to import at first sync (default 30).
    - Switch it **on** and save.
 2. **Settings → Mailboxes → Add login**: Provider **Zoho Mail (India)**, the full address, and the app password → **Save**, then **Test**.

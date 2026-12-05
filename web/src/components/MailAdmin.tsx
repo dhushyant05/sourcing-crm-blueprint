@@ -5,7 +5,7 @@ import { staffReq } from '../catalog/api';
 interface Preset { id: string; label: string; imap: string; smtp: string; help: string }
 interface Account { id: string; login: string; provider: string; providerLabel: string; servers: { imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; smtpSecurity: string }; enabled: boolean; passwordSaved: boolean; lastOkAt: string | null; lastError: string | null }
 interface Mailbox { id: string; address: string; displayName: string; kind: 'PERSONAL' | 'SHARED'; ownerUserId: string | null; ownerName: string | null; audience: 'INDIA' | 'CHINA'; roles: string[]; memberIds: string[]; accountId: string | null; catchAll: boolean; enabled: boolean }
-interface Admin { presets: Preset[]; accounts: Account[]; mailboxes: Mailbox[]; staff: { id: string; name: string; email: string; role: string }[]; roleOptions: { INDIA: string[]; CHINA: string[] }; domain: string; audit: { action: string; by: string; at: string; detail: unknown }[] }
+interface Admin { presets: Preset[]; accounts: Account[]; mailboxes: Mailbox[]; staff: { id: string; name: string; email: string; role: string }[]; roleOptions: { INDIA: string[]; CHINA: string[] }; domain: string; notifyMailbox: string | null; defaultSender: string | null; audit: { action: string; by: string; at: string; detail: unknown }[] }
 type MbForm = Partial<Mailbox> & { address: string };
 
 const when = (s: string | null) => (s ? new Date(s).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST' : '—');
@@ -14,7 +14,7 @@ const roleName = (r: string) => r.toLowerCase().replace(/_/g, ' ').replace(/^\w/
 /** Super admin: mailbox logins (Zoho Mail India / Google app passwords) and the mailboxes people see. */
 export function MailAdmin() {
   const [d, setD] = useState<Admin | null>(null), [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
-  const [acc, setAcc] = useState<{ id?: string; login: string; provider: string; password: string } | null>(null);
+  const [acc, setAcc] = useState<{ id?: string; login: string; provider: string; password: string; inbox?: boolean } | null>(null);
   const [mb, setMb] = useState<MbForm | null>(null), [busy, setBusy] = useState(false);
   const load = useCallback(async () => { try { setD((await staffReq<{ data: Admin }>('GET', '/api/mail/admin')).data); } catch (e) { setErr((e as Error).message); } }, []);
   useEffect(() => { void load(); if (new URLSearchParams(location.hash.split('?')[1] || '').get('section') === 'mailboxes') setTimeout(() => document.getElementById('mail-admin')?.scrollIntoView({ behavior: 'smooth' }), 300); }, [load]);
@@ -41,14 +41,32 @@ export function MailAdmin() {
           </li>
         ))}
       </ul>
-      {!acc && <button className="btn-outline mt-2" onClick={() => setAcc({ login: '', provider: 'zoho_in', password: '' })} data-testid="mail-add-account"><Plus size={15} />Add login</button>}
-      {acc && <form className="mt-3 grid gap-3 rounded-lg bg-ink-50 p-4 dark:bg-ink-800/50 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void run(() => staffReq(acc.id ? 'PUT' : 'POST', `/api/mail/admin/accounts${acc.id ? `/${acc.id}` : ''}`, { login: acc.login, provider: acc.provider, ...(acc.password ? { password: acc.password } : {}) }), 'Login saved').then((ok) => ok && setAcc(null)); }} data-testid="mail-account-form">
+      {!acc && <button className="btn-outline mt-2" onClick={() => setAcc({ login: '', provider: d.accounts.length ? 'zoho_in' : 'google', password: '', inbox: d.mailboxes.length === 0 })} data-testid="mail-add-account"><Plus size={15} />Add login</button>}
+      {acc && <form className="mt-3 grid gap-3 rounded-lg bg-ink-50 p-4 dark:bg-ink-800/50 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+          const r = await staffReq<{ data: { id: string; login: string } }>(acc.id ? 'PUT' : 'POST', `/api/mail/admin/accounts${acc.id ? `/${acc.id}` : ''}`, { login: acc.login, provider: acc.provider, ...(acc.password ? { password: acc.password } : {}) });
+          // Quick start (e.g. one Gmail address): a shared India inbox for this address that catches all mail and sends system email.
+          if (!acc.id && acc.inbox && !d.mailboxes.some((b) => b.address === r.data.login)) {
+            await staffReq('POST', '/api/mail/admin/mailboxes', { address: r.data.login, displayName: 'Source Easy', kind: 'SHARED', audience: 'INDIA', catchAll: !d.mailboxes.some((b) => b.catchAll), accountId: r.data.id });
+            if (!d.notifyMailbox) await staffReq('PUT', '/api/integrations/mail_server', { values: { notifyMailbox: r.data.login } });
+          }
+        }, 'Login saved').then((ok) => ok && setAcc(null)); }} data-testid="mail-account-form">
         <label className="label">Provider<select className="input mt-1" value={acc.provider} onChange={(e) => setAcc({ ...acc, provider: e.target.value })}>{d.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
         <label className="label">Email address (login)<input className="input mt-1" type="email" value={acc.login} onChange={(e) => setAcc({ ...acc, login: e.target.value })} placeholder={`support@${d.domain || 'sourceeasy.in'}`} required /></label>
         <label className="label sm:col-span-2">App password<input className="input mt-1" type="password" autoComplete="new-password" value={acc.password} onChange={(e) => setAcc({ ...acc, password: e.target.value })} placeholder={acc.id ? 'Leave blank to keep the saved one' : ''} /></label>
+        {!acc.id && <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={!!acc.inbox} onChange={(e) => setAcc({ ...acc, inbox: e.target.checked })} data-testid="mail-account-inbox" />Also add it as a shared India inbox{d.notifyMailbox ? '' : ' and use it to send login details and customer emails'}</label>}
         {preset && <p className="text-xs text-ink-500 sm:col-span-2">IMAP {preset.imap} · SMTP {preset.smtp}. {preset.help}</p>}
         <div className="flex gap-2 sm:col-span-2"><button className="btn-primary" disabled={busy}>Save login</button><button type="button" className="btn-ghost" onClick={() => setAcc(null)}>Cancel</button></div>
       </form>}
+
+      <div className="mt-6 rounded-lg border border-ink-100 p-4 dark:border-ink-800" data-testid="mail-default-sender">
+        <label className="label">Send login details and customer emails from
+          <select className="input mt-1 max-w-md" value={d.notifyMailbox ?? ''} disabled={busy}
+            onChange={(e) => void run(() => staffReq('PUT', '/api/integrations/mail_server', { values: { notifyMailbox: e.target.value } }), 'Default sender saved')}>
+            <option value="">Automatic{d.defaultSender && !d.notifyMailbox ? ` (now ${d.defaultSender})` : ''}</option>
+            {d.mailboxes.filter((b) => b.enabled && b.accountId).map((b) => <option key={b.id} value={b.address}>{b.displayName} &lt;{b.address}&gt;</option>)}
+          </select></label>
+        <p className="mt-1 text-xs text-ink-500">{d.defaultSender ? <>System emails go out as “Source Easy” &lt;{d.defaultSender}&gt;, and replies come back to the same address.</> : 'No mailbox can send yet. Add a login and a mailbox first.'} Moving to Zoho later? Add the Zoho login and mailbox, then pick it here.</p>
+      </div>
 
       <h3 className="mt-6 text-sm font-semibold text-ink-800 dark:text-ink-100">Mailboxes</h3>
       <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-100 dark:divide-ink-800 dark:border-ink-800" data-testid="mail-mailboxes">

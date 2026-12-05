@@ -83,7 +83,7 @@ export const DEFS: Record<ProviderId, ProviderDef> = {
     description: 'The in-app mailbox: staff read and send @sourceeasy.in mail inside Source Easy. Mail stays in real mailboxes at Zoho Mail (India, default) or Google; each mailbox login and app password is added under Settings → Mailboxes. When on, login details and customer notification emails are also sent from the mailbox below (copy in its Sent folder).',
     fields: [
       { name: 'domain', label: 'Email domain', kind: 'host', default: 'sourceeasy.in' },
-      { name: 'notifyMailbox', label: 'Send login details and customer emails from', kind: 'email', placeholder: 'support@sourceeasy.in', help: 'Must be one of the mailboxes in Settings → Mailboxes. Defaults to support@ your domain.' },
+      { name: 'notifyMailbox', label: 'Send login details and customer emails from', kind: 'email', placeholder: 'support@sourceeasy.in', help: 'One of the mailboxes in Settings → Mailboxes (a Gmail address works too). Blank = support@ your domain, else the shared catch-all mailbox.' },
       { name: 'fromName', label: 'Sender name for those emails', kind: 'text', default: 'Source Easy' },
       { name: 'pollSeconds', label: 'Check for new mail every (seconds)', kind: 'number', default: 60, min: 20, max: 3600 },
       { name: 'initialDays', label: 'On first connect, import the last (days)', kind: 'number', default: 30, min: 1, max: 365 },

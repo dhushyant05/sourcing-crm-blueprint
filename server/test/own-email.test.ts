@@ -314,4 +314,38 @@ describe('own email: login details and customer notifications', () => {
     for (const tbl of ['mail_messages', 'mail_audit', 'mail_ops', 'portal_audit', 'notifications', 'integration_audit']) expect(JSON.stringify(await e.db.all(`SELECT * FROM ${tbl}`))).not.toContain(ap.tempPassword);
     expect((await e.db.get("SELECT text_body FROM mail_messages WHERE folder = 'SENT' AND to_list::text LIKE '%riya.test%'"))?.text_body).toContain('not stored');
   });
+
+  it('Gmail-first: one plain @gmail.com mailbox is the default sender with no extra setup; switching to Zoho later is one setting', async () => {
+    const e = await env();
+    await e.enable();
+    const g = await e.acct('team@gmail.com', 'google', GPASS);
+    expect((await e.box({ address: 'team@gmail.com', displayName: 'Source Easy', kind: 'SHARED', audience: 'INDIA', catchAll: true, accountId: g.id })).statusCode).toBe(201);
+    const admin = (await e.call('sa', 'GET', '/api/mail/admin')).json().data;
+    expect(admin.defaultSender).toBe('team@gmail.com'); expect(admin.notifyMailbox).toBeNull();
+    expect((await e.call('sa', 'GET', '/api/mail/status')).json().data.configured).toBe(true);
+    // Customer mail to the Gmail address lands in it and is linked to the customer.
+    e.gmail.put('INBOX', eml({ from: 'Buyer <buyer@arora.in>', to: 'team@gmail.com', subject: 'TEST need a quote', id: '<g1@arora.test>' }));
+    await e.svc.tick(); // initial import
+    const bid = await idOf(e, 'is', 'team@gmail.com');
+    expect((await e.call('is', 'GET', `/api/mail/threads?mailbox=${bid}&folder=INBOX`)).json().data[0]).toMatchObject({ subject: 'TEST need a quote' });
+    // Login details go out from the Gmail mailbox, From "Source Easy", Reply-To the same address; Gmail saves Sent itself (no APPEND).
+    const reg = await e.app.inject({ method: 'POST', url: '/api/portal/auth/register', remoteAddress: '10.9.9.8', payload: { name: 'TEST Asha', phone: '+91 98450 88888', email: 'asha.test@example.test', company: 'TEST Asha Traders' } });
+    expect(reg.statusCode).toBeLessThan(300);
+    const r = (await e.call('sa', 'GET', '/api/portal-admin/login-requests?status=PENDING')).json().data[0];
+    const ap = (await e.call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/approve`, { createNew: true })).json().data;
+    expect(ap.canEmail).toBe(true);
+    expect((await e.call('sa', 'POST', `/api/portal-admin/login-requests/${r.id}/send-login-email`, { password: ap.tempPassword })).json().data.sent).toBe(true);
+    const m = e.smtp.sent.find((x) => String(x.to).includes('asha.test@example.test'));
+    expect(m.from).toBe('"Source Easy" <team@gmail.com>'); expect(m.replyTo).toBe('team@gmail.com');
+    expect(e.smtp.opts.at(-1)).toMatchObject({ host: 'smtp.gmail.com', user: 'team@gmail.com' });
+    await new Promise((res) => setTimeout(res, 80));
+    expect(e.gmail.appends).toHaveLength(0);
+    // Later: Zoho support@ added; switching the default sender is just the notifyMailbox setting.
+    const z = await e.acct('desk@sourceeasy.in', 'zoho_in', ZPASS);
+    await e.box({ address: 'sales', displayName: 'Sales', kind: 'SHARED', audience: 'INDIA', accountId: z.id });
+    expect((await e.call('sa', 'GET', '/api/mail/admin')).json().data.defaultSender).toBe('team@gmail.com'); // unchanged until chosen
+    await e.call('sa', 'PUT', '/api/integrations/mail_server', { values: { notifyMailbox: 'sales@sourceeasy.in' } });
+    expect((await e.call('sa', 'GET', '/api/mail/admin')).json().data.defaultSender).toBe('sales@sourceeasy.in');
+    expect((await e.call('sa', 'GET', '/api/integrations/mail_server')).json().data.active).toBe(true); // still on
+  });
 });

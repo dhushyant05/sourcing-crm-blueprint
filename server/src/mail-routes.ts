@@ -155,6 +155,7 @@ export function registerMail(api: FastifyInstance, d: MailRouteDeps) {
       staff: users.map((x) => ({ id: x.id, name: x.name, email: x.email, role: x.role })),
       roleOptions: { INDIA: allowedRoles('INDIA'), CHINA: allowedRoles('CHINA') },
       domain: d.settings().domain,
+      notifyMailbox: d.settings().notifyMailbox, defaultSender: (await d.mail.systemMailbox())?.address ?? null,
       audit: audit.map((x: any) => ({ action: x.action, by: userName(x.actor_id), at: x.at, mailboxId: x.mailbox_id, accountId: x.account_id, detail: x.detail })),
     } };
   });
