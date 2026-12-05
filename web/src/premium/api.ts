@@ -42,9 +42,9 @@ export const signup = {
   status: () => req<{ data: SignupStatus }>('GET', '/api/portal/auth/register/status').then((r) => r.data),
   generate: (email: string) => req<{ message: string; resendInSec: number; expiresInSec: number }>('POST', '/api/portal/auth/register/otp/generate', { channel: 'email', email }),
   verify: (email: string, otp: string) => req<{ message: string; ticket: string }>('POST', '/api/portal/auth/register/otp/verify', { channel: 'email', email, otp }),
-  register: async (b: { name: string; company: string; city: string; email: string; phone: string; password: string; emailTicket: string }) => {
-    const r = await req<{ token: string; customer: { name: string } }>('POST', '/api/portal/auth/register', b); portalToken.set(r.token); return r;
-  },
+  /** Manual verification: creates a pending registration only (no password, no session). */
+  register: (b: { name: string; phone: string; email: string; company?: string; city?: string; gst?: string; website?: string; app?: boolean }) =>
+    req<{ ok: true; status: 'PENDING'; message: string }>('POST', '/api/portal/auth/register', b),
 };
 export const premiumPortal = {
   home: () => req<{ data: { info: PremiumInfo; requests: PremiumRequest[]; contact: { email: string | null; phone: string } } }>('GET', '/api/portal/premium', undefined, true).then((r) => r.data),

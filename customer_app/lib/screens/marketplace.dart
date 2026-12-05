@@ -296,7 +296,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   int _img = 0;
   bool _fav = false;
   List<Json> _related = [];
-  final _name = TextEditingController(), _phone = TextEditingController(), _qty = TextEditingController(), _msg = TextEditingController();
+  final _qty = TextEditingController(), _msg = TextEditingController();
   String? _result;
 
   @override
@@ -318,7 +318,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     }).catchError((e) { if (mounted) setState(() => _err = e is PortalError ? e.message : 'Not found'); });
   }
   @override
-  void dispose() { _name.dispose(); _phone.dispose(); _qty.dispose(); _msg.dispose(); super.dispose(); }
+  void dispose() { _qty.dispose(); _msg.dispose(); super.dispose(); }
 
   Widget _gallery(Json p) {
     final images = ((p['images'] as List?) ?? []).cast<Json>();
@@ -381,7 +381,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   Future<void> _enquire() async {
     try {
       final r = await widget.api.catalogEnquire('${_p!['id']}', {
-        'name': _name.text.trim(), 'phone': _phone.text.trim(), 'phoneCode': '+91',
         if (_qty.text.trim().isNotEmpty) 'quantity': num.tryParse(_qty.text.trim()),
         if (_msg.text.trim().isNotEmpty) 'message': _msg.text.trim(),
       });
@@ -443,12 +442,18 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ],
               const SizedBox(height: 16),
               const Text('Request a quote', style: TextStyle(fontWeight: FontWeight.w700)),
-              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Your name')),
-              TextField(controller: _phone, decoration: const InputDecoration(labelText: 'Mobile number'), keyboardType: TextInputType.phone),
-              TextField(controller: _qty, decoration: const InputDecoration(labelText: 'Quantity'), keyboardType: TextInputType.number),
-              TextField(controller: _msg, decoration: const InputDecoration(labelText: 'Message'), maxLines: 3),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: _enquire, child: const Text('Request quote')),
+              // Requests are for verified, signed-in customers only (manual verification by the Source Easy team).
+              if (!widget.signedIn) ...[
+                const SizedBox(height: 6),
+                const Text('Log in or register to raise a request. Our team verifies new accounts by phone and emails the login details.', key: Key('enquire-login-required')),
+                const SizedBox(height: 10),
+                FilledButton(key: const Key('enquire-sign-in'), onPressed: widget.onSignIn, child: const Text('Log in or register')),
+              ] else ...[
+                TextField(controller: _qty, decoration: const InputDecoration(labelText: 'Quantity'), keyboardType: TextInputType.number),
+                TextField(controller: _msg, decoration: const InputDecoration(labelText: 'Message'), maxLines: 3),
+                const SizedBox(height: 12),
+                FilledButton(key: const Key('enquire-submit'), onPressed: _enquire, child: const Text('Request quote')),
+              ],
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SupportChatScreen(

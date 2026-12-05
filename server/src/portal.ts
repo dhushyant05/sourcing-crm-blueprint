@@ -19,6 +19,7 @@ export interface CustomerUser {
 export interface LoginRequest {
   id: string; leadId: string | null; name: string; phone: string; email: string | null; company: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reason: string | null; customerId: string | null; decidedBy: string | null; decidedAt: string | null; createdAt: string;
+  source: 'ENQUIRY' | 'REGISTER'; city: string | null; gst: string | null; note: string | null; noteBy: string | null; noteAt: string | null;
 }
 export class PortalError extends Error { constructor(msg: string, public status = 400, public code?: string) { super(msg); } }
 
@@ -26,7 +27,8 @@ const cu = (r: any): CustomerUser => ({ id: r.id, customerId: r.customer_id, pho
   mustChangePassword: !!r.must_change_password, tokenVersion: Number(r.token_version ?? 0), lastLoginAt: r.last_login_at ?? null, issuedBy: r.issued_by ?? null,
   createdAt: r.created_at, updatedAt: r.updated_at });
 const lr = (r: any): LoginRequest => ({ id: r.id, leadId: r.lead_id, name: r.name, phone: r.phone, email: r.email, company: r.company, status: r.status, reason: r.reason,
-  customerId: r.customer_id, decidedBy: r.decided_by, decidedAt: r.decided_at, createdAt: r.created_at });
+  customerId: r.customer_id, decidedBy: r.decided_by, decidedAt: r.decided_at, createdAt: r.created_at,
+  source: r.source === 'REGISTER' ? 'REGISTER' : 'ENQUIRY', city: r.city ?? null, gst: r.gst ?? null, note: r.note ?? null, noteBy: r.note_by ?? null, noteAt: r.note_at ?? null });
 const DUMMY = bcrypt.hashSync('not-a-real-portal-password', 10);
 export const PORTAL_MIN_PASSWORD = 8;
 /** Readable temporary password (no 0/O/1/l), shown once to the issuing staff member. */
@@ -99,6 +101,24 @@ export class PortalStore {
     if (open) return this.requestById(open.id);
     const id = randomUUID();
     await this.db.run('INSERT INTO portal_login_requests (id, lead_id, name, phone, phone_key, email, company) VALUES (?,?,?,?,?,?,?)', id, b.leadId, b.name.slice(0, 120), b.phone.slice(0, 40), k, b.email || null, b.company || null);
+    return this.requestById(id);
+  }
+  /** Self-registration from the public form: always a NEW pending request (duplicates are refused by the caller). */
+  async register(b: { name: string; phone: string; email: string; company?: string | null; city?: string | null; gst?: string | null }) {
+    const k = phoneKey(b.phone); if (!k) throw new PortalError('Enter a valid mobile number', 400, 'phone');
+    const id = randomUUID();
+    await this.db.run("INSERT INTO portal_login_requests (id, lead_id, name, phone, phone_key, email, company, city, gst, source) VALUES (?,NULL,?,?,?,?,?,?,?,'REGISTER')",
+      id, b.name.slice(0, 120), b.phone.slice(0, 40), k, b.email.slice(0, 160), b.company || null, b.city || null, b.gst || null);
+    return (await this.requestById(id))!;
+  }
+  /** True when this phone or email already has a login, or an open / approved registration. Callers must not say which. */
+  async identityTaken(phone: string, email: string) {
+    const k = phoneKey(phone), e = email.trim().toLowerCase();
+    if (await this.db.get('SELECT 1 FROM customer_users WHERE phone_key = ? OR lower(email) = ?', k ?? '-', e)) return true;
+    return !!(await this.db.get("SELECT 1 FROM portal_login_requests WHERE status IN ('PENDING','APPROVED') AND (phone_key = ? OR lower(email) = ?)", k ?? '-', e));
+  }
+  async setNote(id: string, note: string, by: string) {
+    await this.db.run('UPDATE portal_login_requests SET note = ?, note_by = ?, note_at = now() WHERE id = ?', note || null, by, id);
     return this.requestById(id);
   }
   async requestById(id: string) { const r = await this.db.get('SELECT * FROM portal_login_requests WHERE id = ?', id); return r ? lr(r) : null; }

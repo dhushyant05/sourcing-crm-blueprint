@@ -1,4 +1,4 @@
-import type { Attachment, BackupLink, Currency, Lead, LeadStatus, Shipment, Supplier, SupplierDetail, Customer, CustomerDetail, User , AppNotification, StaffLite, Office, LeadQuote, QuoteInput, QuoteSupplier, Order, CustomerQuote, Timeline, Sla, SlaSettings, SlaReport, PermMatrix, PortalLogin, PortalLoginRequest, PortalLeadShare, ShippingRequestStaff, ShippingRequestChina, GreetingStaff, LeadChat, LeadChatMessage, ChatInbox, ChatThread, CustomRole, TeamInboxAdmin, CannedReply } from './types';
+import type { Attachment, BackupLink, Currency, Lead, LeadStatus, Shipment, Supplier, SupplierDetail, Customer, CustomerDetail, User , AppNotification, StaffLite, Office, LeadQuote, QuoteInput, QuoteSupplier, Order, CustomerQuote, Timeline, Sla, SlaSettings, SlaReport, PermMatrix, PortalLogin, PortalLoginRequest, IssuedLogin, PortalLeadShare, ShippingRequestStaff, ShippingRequestChina, GreetingStaff, LeadChat, LeadChatMessage, ChatInbox, ChatThread, CustomRole, TeamInboxAdmin, CannedReply } from './types';
 import type { Role } from './roles';
 import { demo } from './demo';
 
@@ -32,7 +32,10 @@ export interface Api {
   deleteCustomer(id: string): Promise<void>;
   /** Customer portal logins (India admin / super admin with portal.logins.manage). Optional: the demo API has none. */
   portalRequests?(status?: string): Promise<PortalLoginRequest[]>;
-  approvePortalRequest?(id: string, b: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean }): Promise<{ login: PortalLogin; tempPassword: string }>;
+  approvePortalRequest?(id: string, b: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean; note?: string }): Promise<IssuedLogin>;
+  notePortalRequest?(id: string, note: string): Promise<PortalLoginRequest>;
+  resetPortalRequest?(id: string): Promise<IssuedLogin>;
+  emailPortalLogin?(id: string, password: string): Promise<{ sent: boolean }>;
   portalLeads?(customerId: string): Promise<PortalLeadShare[]>;
   setPortalShare?(leadId: string, shared: boolean): Promise<{ shared: boolean }>;
   /** Share manufacturer details with the customer (super admin / Marketplace Team toggle). Optional: not in the demo API. */
@@ -335,7 +338,10 @@ export class ServerApi implements Api {
   leadCustomer(leadId: string) { return this.req<Customer | null>('GET', `/leads/${encodeURIComponent(leadId)}/customer`); }
   async deleteCustomer(id: string) { await this.req('DELETE', `/customers/${encodeURIComponent(id)}`); }
   portalRequests(status?: string) { return this.req<PortalLoginRequest[]>('GET', `/portal-admin/login-requests${status ? `?status=${status}` : ''}`); }
-  approvePortalRequest(id: string, b: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean }) { return this.req<{ login: PortalLogin; tempPassword: string }>('POST', `/portal-admin/login-requests/${encodeURIComponent(id)}/approve`, b); }
+  approvePortalRequest(id: string, b: { customerId?: string; createNew?: boolean; confirmMismatch?: boolean; shareEnquiry?: boolean; note?: string }) { return this.req<IssuedLogin>('POST', `/portal-admin/login-requests/${encodeURIComponent(id)}/approve`, b); }
+  notePortalRequest(id: string, note: string) { return this.req<PortalLoginRequest>('POST', `/portal-admin/login-requests/${encodeURIComponent(id)}/note`, { note }); }
+  resetPortalRequest(id: string) { return this.req<IssuedLogin>('POST', `/portal-admin/login-requests/${encodeURIComponent(id)}/reset-password`); }
+  emailPortalLogin(id: string, password: string) { return this.req<{ sent: boolean }>('POST', `/portal-admin/login-requests/${encodeURIComponent(id)}/send-login-email`, { password }); }
   portalLeads(customerId: string) { return this.req<PortalLeadShare[]>('GET', `/customers/${encodeURIComponent(customerId)}/portal-leads`); }
   setPortalShare(leadId: string, shared: boolean) { return this.req<{ shared: boolean }>('POST', `/leads/${encodeURIComponent(leadId)}/portal-share`, { shared }); }
   manufacturerShare(leadId: string) { return this.req<ManufacturerShare>('GET', `/leads/${encodeURIComponent(leadId)}/manufacturer-share`); }

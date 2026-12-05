@@ -52,12 +52,17 @@ describe('shipping request reject placeholder', () => {
   });
 });
 
-describe('EnquireForm success reset', () => {
-  it('clears fields and attachments after a successful send, and remounts the file inputs', () => {
+describe('public request forms are gated', () => {
+  it('home / product enquiry slots show the log in / register prompt, not an anonymous form', () => {
     const src = read('web/src/catalog/EnquireForm.tsx');
-    expect(src).toMatch(/setF\(\{ \.\.\.emptyQuoteFields/);
-    expect(src).toMatch(/setFiles\(emptyQuoteFiles\(\)\)/);
-    expect(src).toMatch(/setFileTick/);
-    expect(src).toMatch(/key=\{`\$\{x\.key\}-\$\{fileTick\}`\}/);
+    expect(src).toMatch(/<RequestGate/);
+    expect(src).not.toMatch(/publicCatalog\.enquire/);
+    const home = read('web/src/catalog/CompanySections.tsx');
+    expect(home).not.toMatch(/Request a quote/);
+    expect(home).toMatch(/<RequestGate \/>/);
+    const gate = read('web/src/components/RequestGate.tsx');
+    expect(gate).toMatch(/Log in or register to raise a request/);
+    expect(gate).toMatch(/\/portal\?register=1/);
+    expect(read('web/src/pages/Landing.tsx')).not.toMatch(/<EnquiryForm/);
   });
 });

@@ -51,9 +51,8 @@ class FakeServer {
     }
     if (p == '/api/portal/auth/register') {
       final b = jsonDecode(req.body) as Map; signupBodies.add(b);
-      if (b['emailTicket'] != 'tkt') return _j({'error': 'Verify your email first'}, 400);
-      mustChange = false; validToken = 'tok${++tokenN}';
-      return _j({'token': validToken, 'customer': {'name': b['name'], 'mustChangePassword': false}}, 201);
+      if (b['phone'] == '9845012345') return _j({'error': 'We could not register these details. If you already have an account, sign in or contact Source Easy.', 'code': 'exists'}, 409);
+      return _j({'ok': true, 'status': 'PENDING', 'message': 'Thanks, our team will call you to verify and email your login details.'}, 202);
     }
     if (p == '/api/portal/auth/login') {
       final b = jsonDecode(req.body) as Map;

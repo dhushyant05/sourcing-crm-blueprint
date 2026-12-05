@@ -21,7 +21,7 @@ function form(fields: Record<string, string>, files: { name: string; data: Buffe
 
 async function setup() {
   const { db, bus, users, twenty } = await testEnv();
-  const app = await buildApp({ db, bus, users, jwtSecret: 'x'.repeat(40), uploadsDir: mkdtempSync(join(tmpdir(), 'se-up-')) });
+  const app = await buildApp({ allowAnonymousRequests: true, db, bus, users, jwtSecret: 'x'.repeat(40), uploadsDir: mkdtempSync(join(tmpdir(), 'se-up-')) });
   return { app, twenty, users };
 }
 const base = { name: 'Ravi', company: 'Ravi Traders', phoneCode: '+91', phone: '90000 00000', product: 'LED bulbs' };

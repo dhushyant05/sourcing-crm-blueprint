@@ -1,5 +1,5 @@
 import { ClipboardList, Factory, FileText, Mail, MapPin, MessageCircle, Phone, Ship, Sparkles } from 'lucide-react';
-import { EnquireForm } from './EnquireForm';
+import { RequestGate } from '../components/RequestGate';
 import { serviceOf, usePremiumInfo } from '../premium/api';
 
 const PHONE = '+91 72995 41489', TEL = '+917299541489', EMAIL = 'fortuneengineering05@gmail.com';
@@ -60,10 +60,8 @@ export function CompanySections() {
           <a href={WA} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 hover:text-brand-700"><MessageCircle size={16} />WhatsApp {PHONE}</a>
           <p className="inline-flex items-center gap-2"><MapPin size={16} />India and China offices</p>
         </div>
-        <div id="quote" className="mt-10 scroll-mt-56 rounded-2xl border border-ink-100 bg-white p-5 shadow-soft sm:p-8">
-          <h3 className="text-xl font-semibold tracking-tight text-ink-800">Request a quote</h3>
-          <p className="mt-1 text-sm text-ink-500">Tell us what you need. We’ll come back with a Source Easy quote. This is not a checkout.</p>
-          <div className="mt-5"><EnquireForm /></div>
+        <div id="quote" className="mt-10 max-w-2xl scroll-mt-56">
+          <RequestGate />
         </div>
       </section>
     </div>

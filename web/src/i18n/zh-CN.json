@@ -559,7 +559,8 @@
     "PREMIUM_NEW": "{{ref}}：新的代采购请求",
     "PREMIUM_NEW_nobody": "{{ref}}：新的代采购请求",
     "CHAT_MESSAGE": "{{by}} 在 {{ref}} 发了一条消息",
-    "CHAT_MESSAGE_nobody": "{{ref}} 有新消息"
+    "CHAT_MESSAGE_nobody": "{{ref}} 有新消息",
+    "customerRegistration": "新客户注册：{{name}}"
   },
   "lq": {
     "title": "供应商报价",

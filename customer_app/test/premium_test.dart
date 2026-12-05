@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:source_easy_customer/api.dart';
 import 'package:source_easy_customer/main.dart';
 import 'package:source_easy_customer/screens/premium.dart';
+import 'package:source_easy_customer/screens/register.dart';
 import 'package:source_easy_customer/session.dart';
 
 import 'fake_server.dart';
@@ -23,9 +24,9 @@ void main() {
     expect(await kv.read(Session.tokenKey), 'tok2');
   });
 
-  testWidgets('new customer registers with an email code (mobile collected, not verified) and lands signed in', (t) async {
+  testWidgets('new customer registers (name, mobile, email required) and sees the pending-verification message; no session yet', (t) async {
     t.view.physicalSize = const Size(800, 3000); t.view.devicePixelRatio = 1; addTearDown(t.view.reset);
-    final s = FakeServer()..signupEnabled = true;
+    final s = FakeServer();
     final session = Session(PortalApi(baseUrl: 'https://x.test', client: s.client), MemoryKeyValue());
     await session.restore();
     await t.pumpWidget(CustomerApp(session: session, live: false));
@@ -34,23 +35,33 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('login-register')));
     await t.pumpAndSettle();
-    for (final e in {'name': 'New Buyer', 'email': 'new@example.test', 'phone': '9000000001', 'password': 'long-pass-1', 'again': 'long-pass-1'}.entries) {
-      await t.enterText(find.byKey(Key('reg-${e.key}')), e.value);
-    }
+    // Client-side validation: bad mobile / email never reach the server.
+    await t.enterText(find.byKey(const Key('reg-name')), 'New Buyer');
+    await t.enterText(find.byKey(const Key('reg-phone')), '12345');
     await t.tap(find.byKey(const Key('reg-submit')));
     await t.pumpAndSettle();
-    expect(find.byKey(const Key('reg-note')), findsOneWidget);
-    await t.enterText(find.byKey(const Key('reg-code')), '000000');
+    expect(find.textContaining('10-digit Indian mobile'), findsOneWidget);
+    await t.enterText(find.byKey(const Key('reg-phone')), '+91 90000 00001');
+    await t.enterText(find.byKey(const Key('reg-email')), 'nope');
     await t.tap(find.byKey(const Key('reg-submit')));
     await t.pumpAndSettle();
-    expect(find.text('Invalid OTP'), findsOneWidget);
-    await t.enterText(find.byKey(const Key('reg-code')), '123456');
+    expect(find.textContaining('valid email'), findsOneWidget);
+    expect(s.signupBodies, isEmpty);
+    await t.enterText(find.byKey(const Key('reg-email')), 'new@example.test');
+    await t.enterText(find.byKey(const Key('reg-company')), 'TEST Co');
     await t.tap(find.byKey(const Key('reg-submit')));
     await t.pumpAndSettle();
-    expect(session.signedIn, isTrue);
+    expect(find.byKey(const Key('reg-done')), findsOneWidget);
+    expect(find.textContaining('our team will call you to verify'), findsOneWidget);
+    expect(session.signedIn, isFalse);
     expect(s.signupBodies.single['app'], true);
-    expect(s.signupBodies.single['phone'], '9000000001');
-    expect(s.signupBodies.single.containsKey('phoneTicket'), isFalse);
+    expect(s.signupBodies.single['phone'], '+91 90000 00001');
+    expect(s.signupBodies.single.containsKey('password'), isFalse);
+  });
+
+  test('Indian mobile validation', () {
+    for (final ok in ['9876543210', '+91 98765 43210', '919876543210', '09876543210']) { expect(validIndianMobile(ok), isTrue, reason: ok); }
+    for (final bad in ['12345', '5876543210', '+1 9876543210', '98765432101']) { expect(validIndianMobile(bad), isFalse, reason: bad); }
   });
 
   testWidgets('premium request: fee shown before paying, checkout opens outside the app, payment confirmed on return', (t) async {

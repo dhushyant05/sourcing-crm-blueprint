@@ -559,7 +559,8 @@
     "PREMIUM_NEW": "{{ref}}: new Source a product request",
     "PREMIUM_NEW_nobody": "{{ref}}: new Source a product request",
     "CHAT_MESSAGE": "{{by}} sent a message on {{ref}}",
-    "CHAT_MESSAGE_nobody": "New message on {{ref}}"
+    "CHAT_MESSAGE_nobody": "New message on {{ref}}",
+    "customerRegistration": "New customer registration: {{name}}"
   },
   "lq": {
     "title": "Supplier quotes",

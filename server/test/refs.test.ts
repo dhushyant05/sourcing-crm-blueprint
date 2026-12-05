@@ -9,7 +9,7 @@ import { testEnv } from './fixtures.js';
 async function setup(shared?: Db) {
   const env = await testEnv(), twenty = env.twenty;
   const db = shared ?? env.db, users = shared ? await new UserStore(db).load() : env.users;
-  const app = await buildApp({ db, bus: new MemoryBus(), users, jwtSecret: 'x'.repeat(40) });
+  const app = await buildApp({ allowAnonymousRequests: true, db, bus: new MemoryBus(), users, jwtSecret: 'x'.repeat(40) });
   for (const r of ['INDIA_STAFF', 'CHINA_STAFF', 'SUPER_ADMIN'] as const) if (!users.row(`${r}@x.in`)) await users.create(`${r}@x.in`, r, r, 'demo-password-1');
   const tok: Record<string, string> = {};
   for (const r of ['INDIA_STAFF', 'CHINA_STAFF', 'SUPER_ADMIN'])

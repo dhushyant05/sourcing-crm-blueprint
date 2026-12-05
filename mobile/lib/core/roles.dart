@@ -55,6 +55,8 @@ class Permissions {
   bool get canCreateLead => _india;
   /// India-side customer directory (never China).
   bool get canSeeCustomers => _india && can('customers.view');
+  /// Customer registrations queue: super admin / Marketplace Team decide; India with customers.view read-only.
+  bool get canSeeRegistrations => role == Role.superAdmin || role == Role.marketplaceTeam || canSeeCustomers;
   /// Shipping requests (SH-…): India staff, China staff with orders.production, and the super admin — even without customers.view.
   /// China still never sees customer identity or prices (the server redacts the DTO).
   bool get canHandleShippingRequests => _india || (_china && can('orders.production'));

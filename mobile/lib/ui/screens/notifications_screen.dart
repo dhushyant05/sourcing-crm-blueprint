@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import '../widgets/delete_lead.dart' show tDel;
 import '../../l10n/web_strings.dart';
 import 'lead_detail_screen.dart';
+import 'registrations_screen.dart';
 import 'shipping_requests_screen.dart';
 
 /// Privacy: text uses only the SE reference, product summary and the staff name of who handed it over.
@@ -39,6 +40,8 @@ String notifText(BuildContext context, AppNotification n) {
       return '${tw(context, 'notif.${n.kind}', {'ref': ref})}${n.product != null ? ' · ${n.product}' : ''}${(n.detail ?? '').isNotEmpty ? ' — ${n.detail}' : ''}';
     case 'PREMIUM_PAID':
       return tDel(context, '$ref · $product: Source a product payment received${(n.detail ?? '').isNotEmpty ? ' — ${n.detail}' : ''}', '$ref · $product：已收到付款${(n.detail ?? '').isNotEmpty ? ' — ${n.detail}' : ''}');
+    case 'CUSTOMER_REGISTRATION':
+      return tDel(context, 'New customer registration: ${n.product ?? ''} — verify by phone', '新客户注册：${n.product ?? ''}');
     case 'PREMIUM_NEW':
       return tDel(context, '$ref · $product: new Source a product request', '$ref · $product：新的代采购申请');
     default: return l.notifAssigned(ref, product, by);
@@ -90,6 +93,7 @@ class NotificationsScreen extends StatelessWidget {
 /// Chat notifications open the conversation itself (support chats, channels and DMs have no lead).
 Widget notifTarget(AppNotification n) => switch (n.kind) {
       _ when n.isChat => ConversationScreen(conversationId: n.conversationId!),
+      'CUSTOMER_REGISTRATION' => const RegistrationsScreen(),
       'SHIP_READY' => ChinaShippingRequestsScreen(openId: n.leadId),
       'SHIP_REQUEST' || 'SHIP_REQUEST_UPDATE' || 'SHIP_SLA_WARN' || 'SHIP_SLA_BREACH' => IndiaShippingRequestsScreen(openId: n.leadId),
       _ when n.leadId != null => LeadDetailScreen(leadId: n.leadId!),

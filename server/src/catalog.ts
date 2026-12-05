@@ -72,6 +72,8 @@ export function convertAmount(amount: number, from: Currency, to: Currency, rate
 
 export interface CatalogDeps {
   db: Db;
+  /** False in production: product / shipping enquiries need an approved customer login (portal endpoints). */
+  anonymousRequests?: () => boolean;
   uploads: UploadStore;
   perms: PermStore;
   mediaSync?: (key: string, list: Attachment[]) => Promise<void>;
@@ -1344,7 +1346,9 @@ export function registerPublicCatalog(app: FastifyInstance, deps: CatalogDeps) {
     }
   }
 
+  const closed = () => deps.anonymousRequests ? !deps.anonymousRequests() : true;
   app.post('/api/public/catalog/enquire', async (req, reply) => {
+    if (closed()) return reply.code(401).send({ error: 'Please log in or register to raise a request.', code: 'login_required' });
     const parsed = await parseEnquireBody(req, reply); if (!parsed) return;
     const id = (parsed.b.productId || parsed.b.product || '').trim();
     let row = null as { id: string; title: string; slug: string; status: string } | null;
@@ -1357,6 +1361,7 @@ export function registerPublicCatalog(app: FastifyInstance, deps: CatalogDeps) {
   });
 
   app.post<{ Params: { id: string } }>('/api/public/catalog/products/:id/enquire', async (req, reply) => {
+    if (closed()) return reply.code(401).send({ error: 'Please log in or register to raise a request.', code: 'login_required' });
     const row = await store.get(req.params.id);
     if (!row || row.status !== 'PUBLISHED') return reply.code(404).send({ error: 'Not found' });
     const parsed = await parseEnquireBody(req, reply); if (!parsed) return;
@@ -1766,12 +1771,14 @@ function bannerDto(r: any) {
 }
 
 const MT_READ = [/^\/api\/records\/:plural(\/:id)?$/, /^\/api\/leads\/:id\/(quotes|timeline|attachments|attachments\/:fid|customer|manufacturer-share)$/, /^\/api\/quotes(\/|$)/,
-  /^\/api\/orders(\/|$)/, /^\/api\/shipments(\/|$)/, /^\/api\/suppliers(\/|$)/, /^\/api\/customers(\/:id)?$/, /^\/api\/shipping-requests(\/|$)/, /^\/api\/staff$/, /^\/api\/people$/, /^\/api\/workflow(\/|$)/, /^\/api\/portal-admin\/premium(\/|$)/];
+  /^\/api\/orders(\/|$)/, /^\/api\/shipments(\/|$)/, /^\/api\/suppliers(\/|$)/, /^\/api\/customers(\/:id)?$/, /^\/api\/shipping-requests(\/|$)/, /^\/api\/staff$/, /^\/api\/people$/, /^\/api\/workflow(\/|$)/, /^\/api\/portal-admin\/premium(\/|$)/, /^\/api\/portal-admin\/login-requests$/];
 /** Routes a Marketplace Team login may call. Everything else is 403. */
 export function marketplaceTeamAllowed(url: string, method = 'GET') {
   // Read-only operations view (customer + supplier details). GET/HEAD only; every change there stays with the offices.
   if ((method === 'GET' || method === 'HEAD') && MT_READ.some((r) => r.test(url))) return true;
   if (method === 'PUT' && /^\/api\/leads\/:id\/manufacturer-share$/.test(url)) return true;
+  // Customer registrations: the Marketplace Team approves / rejects / resets (see app.ts regDecide).
+  if (method === 'POST' && /^\/api\/portal-admin\/login-requests\/:id\/(approve|reject|note|reset-password|send-login-email)$/.test(url)) return true;
   return /^\/api\/me(\/|$)/.test(url) || /^\/api\/products(\/|$)/.test(url) || /^\/api\/catalog(\/|$)/.test(url) || /^\/api\/banners(\/|$)/.test(url) || /^\/api\/trending-videos(\/|$)/.test(url) || /^\/api\/premium-sourcing(\/|$)/.test(url) || /^\/api\/supplier(\/|$)/.test(url) || /^\/api\/chat(\/|$)/.test(url) || /^\/api\/leads\/[^/]+\/chat/.test(url) || /^\/api\/quotes\/[^/]+\/files/.test(url) || /^\/api\/notifications(\/|$)/.test(url) || /^\/api\/devices$/.test(url) || /^\/api\/push\/config$/.test(url);
 }
 
