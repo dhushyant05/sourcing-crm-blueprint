@@ -1,17 +1,18 @@
-/** Premium "Find a supplier" + new-customer registration clients (public + portal realm). */
+/** Premium "Source a product" + new-customer registration clients (public + portal realm). */
 import { useEffect, useState } from 'react';
 import { portalToken } from '../portal/api';
 
 export interface PremiumBanner { id: string; title: string; link: string | null; imageUrl: string; mobileUrl: string | null }
 export type ServiceType = 'FIND_SUPPLIER' | 'SOURCE_PRODUCT';
-export interface PremiumFee { currency: 'INR'; from: number; sourcingFee: number; expressSurcharge: number; gstPct: number; categories: string[] }
+export interface PremiumFee { currency: 'INR'; from: number; sourcingFee: number; expressSurcharge: number; gstPct: number; total?: number; categories: string[] }
 export interface PremiumServiceInfo {
   key: ServiceType; title: string; slug: string; enabled: boolean; comingSoon: boolean; billingMode: 'free' | 'paid'; requestedBillingMode: 'free' | 'paid';
   promo: string | null; paymentMode: 'sandbox' | 'production' | null; pitch: string | null; fee: PremiumFee | null;
+  retired?: boolean; gateway?: 'razorpay' | 'cashfree' | null; paymentsOpeningSoon?: boolean;
 }
 export interface PremiumInfo {
   enabled: boolean; comingSoon: boolean; billingMode: 'free' | 'paid'; promo: string | null; paymentMode: 'sandbox' | 'production' | null; pitch: string | null; registration: boolean; banners: PremiumBanner[];
-  fee: PremiumFee | null;
+  fee: PremiumFee | null; gateway?: 'razorpay' | 'cashfree' | null; paymentsOpeningSoon?: boolean;
   services?: { FIND_SUPPLIER: PremiumServiceInfo; SOURCE_PRODUCT: PremiumServiceInfo };
 }
 export interface PremiumPrice { versionId: number; currency: 'INR'; libraryFee: number; sourcingFee: number; express: number; amount: number; gstPct: number; gst: number; total: number; category: string | null; urgency: 'STANDARD' | 'EXPRESS' }
@@ -47,10 +48,11 @@ export const signup = {
 };
 export const premiumPortal = {
   home: () => req<{ data: { info: PremiumInfo; requests: PremiumRequest[]; contact: { email: string | null; phone: string } } }>('GET', '/api/portal/premium', undefined, true).then((r) => r.data),
-  quote: (category: string, urgency: string, serviceType: ServiceType = 'FIND_SUPPLIER') => req<{ data: PremiumPrice & { serviceType?: ServiceType; topUpIfNewSourcing: { amount: number; gst: number; total: number } } }>('POST', '/api/portal/premium/quote', { category, urgency, serviceType }, true).then((r) => r.data),
+  quote: (category: string, urgency: string, serviceType: ServiceType = 'SOURCE_PRODUCT') => req<{ data: PremiumPrice & { serviceType?: ServiceType; topUpIfNewSourcing: { amount: number; gst: number; total: number } } }>('POST', '/api/portal/premium/quote', { category, urgency, serviceType }, true).then((r) => r.data),
   create: (fd: FormData) => req<{ data: PremiumRequest }>('POST', '/api/portal/premium/requests', fd, true).then((r) => r.data),
   get: (id: string) => req<{ data: PremiumRequest }>('GET', `/api/portal/premium/requests/${encodeURIComponent(id)}`, undefined, true).then((r) => r.data),
-  pay: (id: string, purpose: 'INITIAL' | 'TOPUP') => req<{ data: { orderId: string; paymentSessionId: string; mode: 'sandbox' | 'production'; total: number } }>('POST', `/api/portal/premium/requests/${encodeURIComponent(id)}/pay`, { purpose }, true).then((r) => r.data),
+  pay: (id: string, purpose: 'INITIAL' | 'TOPUP') => req<{ data: { gateway?: 'razorpay' | 'cashfree'; orderId: string; paymentSessionId?: string | null; keyId?: string | null; amount?: number; mode: 'sandbox' | 'production' | 'test' | 'live'; total: number; currency?: string; name?: string; description?: string } }>('POST', `/api/portal/premium/requests/${encodeURIComponent(id)}/pay`, { purpose }, true).then((r) => r.data),
+  confirmRazorpay: (id: string, body: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => req<{ data: { paymentStatus: string; request: PremiumRequest } }>('POST', `/api/portal/premium/requests/${encodeURIComponent(id)}/confirm-payment`, body, true).then((r) => r.data),
   verify: (orderId: string) => req<{ data: { paymentStatus: string; request: PremiumRequest } }>('POST', `/api/portal/premium/payments/${encodeURIComponent(orderId)}/verify`, undefined, true).then((r) => r.data),
   cancel: (id: string) => req<{ data: PremiumRequest }>('POST', `/api/portal/premium/requests/${encodeURIComponent(id)}/cancel`, undefined, true).then((r) => r.data),
 };
@@ -61,6 +63,33 @@ export async function cashfreeCheckout(paymentSessionId: string, mode: 'sandbox'
   if (!w.Cashfree) await new Promise<void>((ok, bad) => { const s = document.createElement('script'); s.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'; s.onload = () => ok(); s.onerror = () => bad(new Error('Could not load the payment page. Check your connection and try again.')); document.head.appendChild(s); });
   const cf = w.Cashfree({ mode });
   return cf.checkout({ paymentSessionId, redirectTarget: '_self' });
+}
+export async function razorpayCheckout(opts: { keyId: string; orderId: string; amount: number; currency?: string; name?: string; description?: string; requestId?: string }) {
+  const w = window as any;
+  if (!w.Razorpay) await new Promise<void>((ok, bad) => { const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js'; s.onload = () => ok(); s.onerror = () => bad(new Error('Could not load the payment page. Check your connection and try again.')); document.head.appendChild(s); });
+  return new Promise<void>((ok, bad) => {
+    const rzp = new w.Razorpay({
+      key: opts.keyId, amount: opts.amount, currency: opts.currency ?? 'INR', name: opts.name ?? 'Source Easy',
+      description: opts.description ?? 'Source a product', order_id: opts.orderId,
+      handler: async (res: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+        try {
+          if (opts.requestId && portalToken.get()) await premiumPortal.confirmRazorpay(opts.requestId, res);
+          else location.replace(`/pay/premium?order_id=${encodeURIComponent(res.razorpay_order_id)}`);
+          ok();
+        } catch (e) { bad(e instanceof Error ? e : new Error('Payment could not be confirmed')); }
+      },
+      modal: { ondismiss: () => bad(new Error('Payment was cancelled. You have not been charged.')) },
+    });
+    rzp.on('payment.failed', (e: { error?: { description?: string } }) => bad(new Error(e?.error?.description ? `Payment failed: ${e.error.description}. You have not been charged.` : 'Payment failed. You have not been charged. Please try again.')));
+    rzp.open();
+  });
+}
+export async function startCheckout(p: { gateway?: string; orderId: string; paymentSessionId?: string | null; keyId?: string | null; amount?: number; mode: string; total: number; currency?: string; name?: string; description?: string }, requestId?: string) {
+  if (p.gateway === 'razorpay' && p.keyId && p.orderId) {
+    return razorpayCheckout({ keyId: p.keyId, orderId: p.orderId, amount: p.amount ?? Math.round(p.total * 100), currency: p.currency, name: p.name, description: p.description, requestId });
+  }
+  if (!p.paymentSessionId) throw new Error('This payment link is not valid. Start the payment again.');
+  return cashfreeCheckout(p.paymentSessionId, p.mode === 'production' ? 'production' : 'sandbox');
 }
 export const inr = (n: number | null | undefined) => (n == null ? '—' : `₹${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
 

@@ -119,10 +119,10 @@ export function IntegrationsSection() {
       {err && <p className="mt-3 text-sm text-rose-600">{err}</p>}
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
         {list?.map((v) => <IntegrationCard key={v.provider} v={v} onChange={upd}>{v.provider === 'ai_search' && api.aiIndex ? <div className="-mx-5 -mb-5 border-t border-ink-100 dark:border-ink-800"><AiIndexCard embedded key={`${v.updatedAt}-${v.active}`} /></div> : null}</IntegrationCard>)}
-        <section className="card flex items-start gap-3 p-5 text-sm" data-testid="integration-cashfree">
+        <section className="card flex items-start gap-3 p-5 text-sm" data-testid="integration-razorpay">
           <CreditCard size={18} className="mt-0.5 text-ink-400" />
-          <div><h3 className="font-semibold text-ink-900 dark:text-white">Payment gateway (Cashfree)</h3>
-            <p className="mt-1 text-xs text-ink-500">App ID, Secret Key and webhook secret for Premium sourcing payments are kept with the Premium sourcing settings, with the same encryption.</p>
+          <div><h3 className="font-semibold text-ink-900 dark:text-white">Payment gateway (Razorpay)</h3>
+            <p className="mt-1 text-xs text-ink-500">Key ID, Key Secret and webhook secret for Source a product payments are entered under Premium sourcing → Fees &amp; payment → Payment gateway, with the same encryption. Cashfree keys are still kept there if you ever switch back.</p>
             <a className="btn-outline mt-3 inline-flex" href="#/premium">Open Premium sourcing → Fees &amp; payment</a></div>
         </section>
         {api.storage && <FirebasePushCard />}

@@ -188,17 +188,25 @@ class PortalApi {
   Future<String> signupVerify(String email, String otp) async => (await _anon('/api/portal/auth/register/otp/verify', {'channel': 'email', 'email': email, 'otp': otp}))['ticket'] as String;
   Future<Json> register(Json body) async { final j = await _anon('/api/portal/auth/register', {...body, 'app': true}); token = j['token'] as String?; return j; }
 
-  // ---- Premium "Find a supplier" ----
+  // ---- Premium "Source a product" ----
   Future<Json> premiumPublic() async => (await _public('GET', '/api/public/premium'))['data'] as Json;
   Future<Json> premiumHome() async => (await call('GET', '/api/portal/premium'))['data'] as Json;
-  Future<Json> premiumQuote(String category, String urgency, [String serviceType = 'FIND_SUPPLIER']) => _data('POST', '/api/portal/premium/quote', {'category': category, 'urgency': urgency, 'serviceType': serviceType});
+  Future<Json> premiumQuote(String category, String urgency, [String serviceType = 'SOURCE_PRODUCT']) => _data('POST', '/api/portal/premium/quote', {'category': category, 'urgency': urgency, 'serviceType': serviceType});
   Future<Json> premiumCreate(Map<String, String> fields, List<UploadFile> files) async => (await multipart('/api/portal/premium/requests', fields, files))['data'] as Json;
   Future<Json> premiumGet(String id) => _data('GET', '/api/portal/premium/requests/${_e(id)}');
   Future<Json> premiumPay(String id, String purpose) => _data('POST', '/api/portal/premium/requests/${_e(id)}/pay', {'purpose': purpose});
   Future<Json> premiumVerify(String orderId) => _data('POST', '/api/portal/premium/payments/${_e(orderId)}/verify', {});
   Future<Json> premiumCancel(String id) => _data('POST', '/api/portal/premium/requests/${_e(id)}/cancel', {});
   /// Web checkout hand-off opened in the phone's browser (Cashfree hosted payment); amounts are fixed server-side.
-  Uri premiumCheckoutUrl(String paymentSessionId, String mode) => base.replace(path: '/pay/premium/checkout', queryParameters: {'s': paymentSessionId, 'm': mode == 'production' ? 'production' : 'sandbox'});
+  Uri premiumCheckoutUrl(Map p) {
+    if (p['gateway'] == 'razorpay') {
+      return base.replace(path: '/pay/premium/checkout', queryParameters: {
+        'g': 'razorpay', 'order': '${p['orderId']}', 'key': '${p['keyId']}', 'amount': '${p['amount']}',
+        'm': p['mode'] == 'live' || p['mode'] == 'production' ? 'live' : 'test',
+      });
+    }
+    return base.replace(path: '/pay/premium/checkout', queryParameters: {'s': '${p['paymentSessionId']}', 'm': p['mode'] == 'production' ? 'production' : 'sandbox'});
+  }
 
   Future<Json> me() async => (await call('GET', '/api/portal/me'))['data'] as Json;
   Future<Json> changePassword(String current, String next) async {

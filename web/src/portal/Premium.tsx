@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, BadgeCheck, CheckCircle2, CreditCard, FileText, ImagePlus, Library, Mail, Plus, Sparkles, X } from 'lucide-react';
-import { ApiError, cashfreeCheckout, inr, isFree as serviceIsFree, premiumPortal, serviceOf, signup, type PremiumInfo, type PremiumPrice, type PremiumRequest, type ServiceType, type SignupStatus } from '../premium/api';
+import { ApiError, startCheckout, inr, isFree as serviceIsFree, premiumPortal, serviceOf, signup, type PremiumInfo, type PremiumPrice, type PremiumRequest, type ServiceType, type SignupStatus } from '../premium/api';
 import { FreePromo, PremiumBanners } from '../premium/Banners';
 
 const field = 'min-h-[48px] w-full rounded-xl border border-ink-200 bg-white px-4 text-[16px] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10';
@@ -15,7 +15,7 @@ const Lbl = ({ htmlFor, children }: { htmlFor: string; children: string }) => <l
 
 async function payNow(id: string, purpose: 'INITIAL' | 'TOPUP') {
   const p = await premiumPortal.pay(id, purpose);
-  await cashfreeCheckout(p.paymentSessionId, p.mode);
+  await startCheckout(p, id);
 }
 
 export function PremiumList({ go }: { go: (h: string) => void }) {
@@ -25,10 +25,9 @@ export function PremiumList({ go }: { go: (h: string) => void }) {
     <div className="space-y-4" data-testid="premium-list">
       <button onClick={() => go('#/')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My requests</button>
       <div className="flex items-center justify-between gap-3">
-        <div><h1 className="text-xl font-semibold text-ink-900">My premium requests</h1><p className="text-sm text-ink-500">Find a supplier and Source a product requests.</p></div>
+        <div><h1 className="text-xl font-semibold text-ink-900">My premium requests</h1><p className="text-sm text-ink-500">Source a product requests. Earlier Find a supplier requests stay in this list.</p></div>
         {d?.info.enabled && <div className="flex flex-wrap gap-2">
-          <button onClick={() => go('#/premium/new/find-supplier')} className={primary} data-testid="premium-new"><Plus size={18} />Find a supplier</button>
-          <button onClick={() => go('#/premium/new/source-product')} className={ghost} data-testid="premium-new-source"><Plus size={18} />Source a product</button>
+          <button onClick={() => go('#/premium/new/source-product')} className={primary} data-testid="premium-new-source"><Plus size={18} />Source a product</button>
         </div>}
       </div>
       {d && <FreePromo promo={d.info.promo} />}
@@ -51,29 +50,19 @@ export function PremiumNew({ go, service }: { go: (h: string) => void; service?:
   const [price, setPrice] = useState<(PremiumPrice & { topUpIfNewSourcing: { total: number } }) | null>(null);
   const [files, setFiles] = useState<File[]>([]), [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
   useEffect(() => { premiumPortal.home().then((d) => { setInfo(d.info); setContact(d.contact); }).catch((e) => setErr((e as Error).message)); }, []);
-  const svc = serviceOf(info, service ?? 'FIND_SUPPLIER');
+  const svc = serviceOf(info, service ?? 'SOURCE_PRODUCT');
   const isFree = serviceIsFree(svc);
-  useEffect(() => { if (!info || (svc && !svc.enabled)) return; const t = setTimeout(() => { premiumPortal.quote(cat, urg, service ?? 'FIND_SUPPLIER').then(setPrice).catch(() => setPrice(null)); }, 250); return () => clearTimeout(t); }, [info, cat, urg, service]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!info || (svc && !svc.enabled)) return; const t = setTimeout(() => { premiumPortal.quote(cat, urg, service ?? 'SOURCE_PRODUCT').then(setPrice).catch(() => setPrice(null)); }, 250); return () => clearTimeout(t); }, [info, cat, urg, service]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); if (!isFree && !price) return;
-    const fd = new FormData(e.currentTarget); fd.set('category', cat); fd.set('urgency', urg); fd.set('expectedTotal', String(isFree ? 0 : price!.total)); fd.set('serviceType', service ?? 'FIND_SUPPLIER');
+    const fd = new FormData(e.currentTarget); fd.set('category', cat); fd.set('urgency', urg); fd.set('expectedTotal', String(isFree ? 0 : price!.total)); fd.set('serviceType', service ?? 'SOURCE_PRODUCT');
     fd.delete('files'); for (const f of files) fd.append('files', f);
     setBusy(true); setErr(null);
     try { const r = await premiumPortal.create(fd); if (r.canPay) await payNow(r.id, 'INITIAL'); go(`#/premium/${r.id}`); }
-    catch (x) { setErr(x instanceof ApiError && x.code === 'fee_changed' ? 'The fee was just updated. Please check the new amount and try again.' : (x as Error).message); if (x instanceof ApiError && x.code === 'fee_changed') void premiumPortal.quote(cat, urg, service ?? 'FIND_SUPPLIER').then(setPrice); }
+    catch (x) { setErr(x instanceof ApiError && x.code === 'fee_changed' ? 'The fee was just updated. Please check the new amount and try again.' : (x as Error).message); if (x instanceof ApiError && x.code === 'fee_changed') void premiumPortal.quote(cat, urg, service ?? 'SOURCE_PRODUCT').then(setPrice); }
     finally { setBusy(false); }
   };
-  if (!service) return (
-    <div className="space-y-4" data-testid="premium-choose">
-      <button type="button" onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />My premium requests</button>
-      <h1 className="text-xl font-semibold text-ink-900">Choose a premium service</h1>
-      <p className="text-sm text-ink-500">Both are premium services, currently free for a limited time.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <button type="button" onClick={() => go('#/premium/new/find-supplier')} className="rounded-2xl border border-ink-100 bg-white p-5 text-left shadow-sm hover:border-brand-300" data-testid="choose-find-supplier"><p className="font-semibold text-ink-900">Find a supplier</p><p className="mt-1 text-sm text-ink-500">We match a manufacturer contact from our library, or find a new one.</p></button>
-        <button type="button" onClick={() => go('#/premium/new/source-product')} className="rounded-2xl border border-ink-100 bg-white p-5 text-left shadow-sm hover:border-brand-300" data-testid="choose-source-product"><p className="font-semibold text-ink-900">Source a product</p><p className="mt-1 text-sm text-ink-500">We source and procure a specific product, then quote it in your portal.</p></button>
-      </div>
-    </div>
-  );
+  if (!service) { go('#/premium/new/source-product'); return null; }
   if (info && svc && !svc.enabled) return <div className="space-y-4"><button onClick={() => go('#/premium')} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button><p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">This service opens soon.</p></div>;
   const source = service === 'SOURCE_PRODUCT';
   return (
@@ -139,7 +128,7 @@ export function PremiumNew({ go, service }: { go: (h: string) => void; service?:
       <button disabled={busy || (!isFree && !price)} className={`${primary} w-full`} data-testid="premium-pay">{isFree
         ? <><Sparkles size={18} />{busy ? 'Sending request…' : 'Submit request'}</>
         : <><CreditCard size={18} />{busy ? 'Opening secure payment…' : price ? `Pay ${inr(price.total)} securely` : 'Pay'}</>}</button>
-      {!isFree && <p className="text-center text-xs text-ink-400">Payments are processed by Cashfree. Source Easy never sees your card or UPI details.</p>}
+      {!isFree && <p className="text-center text-xs text-ink-400">Payments are processed by Razorpay. Source Easy never sees your card or UPI details.</p>}
     </form>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BadgeCheck, FileText, Library, Package, Search, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
-import { cashfreeCheckout, isFree, premiumPortal, premiumPublic, inr, type PremiumInfo, type PremiumServiceInfo, type ServiceType } from './api';
+import { ArrowLeft, BadgeCheck, FileText, Library, Package, Search, Sparkles, UserRound } from 'lucide-react';
+import { startCheckout, isFree, premiumPortal, premiumPublic, inr, type PremiumInfo, type PremiumServiceInfo, type ServiceType } from './api';
 import { FreePromo, PremiumBanners } from './Banners';
 import { portalToken } from '../portal/api';
 
@@ -21,7 +21,7 @@ const COPY: Record<ServiceType, { steps: [typeof Search, string, string][]; head
     heading: 'Source a product',
     testid: 'source-product-page',
     next: 'source-product',
-    feeFree: 'Raise a request and we will source and quote the product for you — no payment today.',
+    feeFree: 'Tell us the product, specifications, quantity, target price and a reference. We source and procure it, then send a Source Easy quote through the usual order flow.',
     steps: [
       [Package, 'Tell us the product', 'Specifications, quantity, target price, and photos or a reference link.'],
       [Search, 'We source it', 'Our India and China team find a factory and work the request like any Source Easy order.'],
@@ -59,8 +59,8 @@ export function PremiumServicePage({ service }: { service: ServiceType }) {
       <section className="relative overflow-hidden bg-gradient-to-br from-brand-700 via-brand-600 to-accent-600 text-white">
         <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 md:grid-cols-[1.2fr_1fr] md:py-16">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide"><Sparkles size={14} />{free ? (promo || 'Premium service') : 'Premium service'}</span>
-            <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{copy.heading}</h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide"><Sparkles size={14} />{svc?.paymentsOpeningSoon ? (promo || 'Premium service') : 'Premium service'}</span>
+            <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{copy.heading}{service === 'SOURCE_PRODUCT' && svc?.fee ? ` — ${inr(svc.fee.total ?? svc.fee.from)} per request` : ''}</h1>
             <p className="mt-4 max-w-xl text-brand-50">{svc?.pitch || (service === 'FIND_SUPPLIER' ? 'Tell us what you want to buy. If we already have a trusted supplier in our library we share them right away; if not, our team in China sources one for you.' : 'Tell us the product you need. We source and procure it, then send you a Source Easy quote through the usual order flow.')}</p>
             <div className="mt-6 flex flex-wrap gap-3">
               <a href={start} data-testid="premium-start" className="inline-flex min-h-[48px] items-center rounded-xl bg-warm-500 px-6 font-semibold text-white shadow hover:bg-warm-600">{signedIn ? 'Raise a request' : 'Log in to raise a request'}</a>
@@ -69,28 +69,24 @@ export function PremiumServicePage({ service }: { service: ServiceType }) {
             {!signedIn && <p className="mt-3 text-sm text-brand-100">You need a Source Easy customer login to use this service.</p>}
           </div>
           <div className="rounded-2xl bg-white/10 p-6 backdrop-blur" data-testid="premium-fee-box">
-            {!free && svc?.fee ? (
+            {svc?.fee ? (
               <>
                 <p className="text-sm font-medium text-brand-100">Service fee</p>
-                <p className="mt-1 text-4xl font-semibold">{inr(svc.fee.from)}<span className="ml-1 text-base font-normal text-brand-100">+ {svc.fee.gstPct}% GST</span></p>
-                <ul className="mt-4 space-y-2 text-sm text-brand-50">
-                  {service === 'FIND_SUPPLIER' ? (
-                    <>
-                      <li className="flex gap-2"><Library size={16} className="mt-0.5 shrink-0" />From our supplier library: {inr(svc.fee.from)}</li>
-                      <li className="flex gap-2"><Sparkles size={16} className="mt-0.5 shrink-0" />New sourcing: {inr(svc.fee.sourcingFee)} (you pay the difference only if we need to source)</li>
-                    </>
-                  ) : (
-                    <li className="flex gap-2"><Package size={16} className="mt-0.5 shrink-0" />Sourcing and quoting this product: {inr(svc.fee.from)}</li>
-                  )}
-                  {svc.fee.expressSurcharge > 0 && <li className="flex gap-2"><ShieldCheck size={16} className="mt-0.5 shrink-0" />Express handling: +{inr(svc.fee.expressSurcharge)}</li>}
-                </ul>
-                <p className="mt-4 text-xs text-brand-100">Secure online payment by Cashfree. The exact fee is shown before you pay.</p>
+                <p className="mt-1 text-4xl font-semibold" data-testid="premium-price">{inr(svc.fee.total ?? svc.fee.from)}<span className="ml-1 text-base font-normal text-brand-100">per request{svc.fee.gstPct > 0 ? ` incl. ${svc.fee.gstPct}% GST` : ''}</span></p>
+                <p className="mt-3 text-sm text-brand-50">{copy.feeFree}</p>
+                {svc.paymentsOpeningSoon ? (
+                  <p className="mt-4 text-sm text-brand-50" data-testid="premium-opening-soon">{promo || 'Payments opening soon — this request is free for now.'}</p>
+                ) : !free ? (
+                  <p className="mt-4 text-xs text-brand-100">Secure online payment by Razorpay. The exact fee is shown before you pay.</p>
+                ) : (
+                  <p className="mt-4 text-sm text-brand-50">{promo}</p>
+                )}
               </>
             ) : (
               <>
                 <p className="text-sm font-medium text-brand-100">Service fee</p>
                 <p className="mt-1 text-4xl font-semibold" data-testid="premium-free-price">Free</p>
-                <p className="mt-2 text-brand-50">{err ? 'Details are not available right now.' : info ? `${promo}. ${copy.feeFree}` : 'Loading…'}</p>
+                <p className="mt-2 text-brand-50">{err ? 'Details are not available right now.' : info ? `${promo ? promo + '. ' : ''}${copy.feeFree}` : 'Loading…'}</p>
               </>
             )}
           </div>
@@ -141,9 +137,18 @@ export function PayReturnPage() {
 export function PayCheckoutPage() {
   const [msg, setMsg] = useState('Opening secure payment…');
   useEffect(() => {
-    const q = new URLSearchParams(location.search), s = q.get('s') ?? '', m = q.get('m') === 'production' ? 'production' : 'sandbox';
+    const q = new URLSearchParams(location.search);
+    if (q.get('g') === 'razorpay' || (q.get('order') && q.get('key'))) {
+      const order = q.get('order') ?? '', key = q.get('key') ?? '', amount = Number(q.get('amount') ?? '0');
+      if (!order || !key || !(amount >= 100)) { setMsg('This payment link is not valid. Start the payment again from the app.'); return; }
+      startCheckout({ gateway: 'razorpay', orderId: order, keyId: key, amount, total: amount / 100, currency: 'INR', mode: q.get('m') === 'live' ? 'live' : 'test', name: 'Source Easy', description: 'Source a product' })
+        .then(() => { setMsg('Payment submitted. Go back to the Source Easy app — your request updates automatically.'); })
+        .catch((e) => setMsg((e as Error).message));
+      return;
+    }
+    const s = q.get('s') ?? '', m = q.get('m') === 'production' ? 'production' : 'sandbox';
     if (!/^[\w-]{10,600}$/.test(s)) { setMsg('This payment link is not valid. Start the payment again from the app.'); return; }
-    cashfreeCheckout(s, m).catch((e) => setMsg((e as Error).message));
+    startCheckout({ gateway: 'cashfree', orderId: 'session', paymentSessionId: s, mode: m, total: 0 }).catch((e) => setMsg((e as Error).message));
   }, []);
   return <div className="grid min-h-screen place-items-center p-6 text-center"><div><img src="/brand/mark.png" alt="" className="mx-auto h-12 w-12" /><p className="mt-4 text-ink-700" role="status">{msg}</p></div></div>;
 }

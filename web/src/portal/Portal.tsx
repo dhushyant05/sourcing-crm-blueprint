@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Camera, CheckCircle2, ChevronRight, FileText, ImagePlus, LogOut, Package, Plus, RefreshCw, Search, Send, Truck, X } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, ChevronRight, FileText, ImagePlus, LogOut, Package, Plus, RefreshCw, Send, Truck, X } from 'lucide-react';
 import { PortalApi, PortalHttpError, portalToken, type PortalMe, type PortalQuote, type PortalRequest } from './api';
 import { ACCEPT, EXT, MAX_FILES, fmtSize, tooBig } from '../components/EnquiryForm';
 import { NewShipping, ShippingDetail, ShippingList } from './Shipping';
@@ -29,8 +29,8 @@ const fromHash = (): View => {
   const h = location.hash, m = /^#\/r\/([\w-]+)$/.exec(h), s = /^#\/s\/([\w-]+)$/.exec(h), p = /^#\/premium\/([\w-]+)(\?.*)?$/.exec(h);
   if (h === '#/premium') return { name: 'premium' };
   if (h === '#/premium/new') return { name: 'premiumNew' };
-  if (h === '#/premium/new/find-supplier') return { name: 'premiumNew', service: 'FIND_SUPPLIER' };
-  if (h === '#/premium/new/source-product') return { name: 'premiumNew', service: 'SOURCE_PRODUCT' };
+  if (h === '#/premium/new/find-supplier') return { name: 'premiumNew', service: 'SOURCE_PRODUCT' };
+  if (h === '#/premium/new/source-product' || h === '#/premium/new') return { name: 'premiumNew', service: 'SOURCE_PRODUCT' };
   if (p && p[1] !== 'new') return { name: 'premiumDetail', id: p[1] };
   return h === '#/alerts' ? { name: 'alerts' } : h === '#/s/new' ? { name: 'newShipping' } : s ? { name: 'shipping', id: s[1] } : m ? { name: 'request', id: m[1] } : h === '#/new' ? { name: 'new' } : { name: 'home' };
 };
@@ -140,7 +140,6 @@ function Home({ list, ships, go }: { list: PortalRequest[] | null; ships: Portal
         <h1 className="text-xl font-semibold text-ink-900">My requests</h1>
         <div className="flex flex-wrap gap-2"><button onClick={() => go('#/new')} className={primary} data-testid="portal-new"><Plus size={18} />Sourcing</button>
           <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><Truck size={18} />Shipping</button>
-          <button onClick={() => go('#/premium/new/find-supplier')} className={ghost} data-testid="portal-premium"><Search size={18} />Find a supplier</button>
           <button onClick={() => go('#/premium/new/source-product')} className={ghost} data-testid="portal-source-product"><Package size={18} />Source a product</button></div>
       </div>
       {(fqWaiting > 0 || info > 0) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-shipping-waiting">{[fqWaiting && `${fqWaiting} freight quote${fqWaiting > 1 ? 's' : ''} waiting for your decision`, info && `${info} shipping request${info > 1 ? 's need' : ' needs'} more information`].filter(Boolean).join(' · ')}.</div>}
@@ -309,7 +308,7 @@ export function Portal() {
   // ?next=find-supplier|source-product|premium lands on the matching request form after sign-in.
   const afterLogin = () => {
     const q = new URLSearchParams(location.search); const n = q.get('next');
-    const dest = n === 'source-product' ? '#/premium/new/source-product' : (n === 'find-supplier' || n === 'premium') ? '#/premium/new/find-supplier' : null;
+    const dest = n === 'source-product' || n === 'find-supplier' || n === 'premium' ? '#/premium/new/source-product' : null;
     if (dest) { history.replaceState(null, '', '/portal' + dest); setView(fromHash()); }
     else if (q.has('register')) history.replaceState(null, '', '/portal' + location.hash);
   };

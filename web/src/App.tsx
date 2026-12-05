@@ -23,7 +23,7 @@ import { SupplierStatus } from './pages/SupplierStatus';
 import { Banners } from './pages/Banners';
 import { TrendingVideos } from './pages/TrendingVideos';
 import { PremiumSourcing } from './pages/PremiumSourcing';
-import { FindSupplierPage, PayCheckoutPage, PayReturnPage, SourceProductPage } from './premium/FindSupplier';
+import { PayCheckoutPage, PayReturnPage, SourceProductPage } from './premium/FindSupplier';
 import { DownloadPage } from './pages/Download';
 import { Portal } from './portal/Portal';
 import { SupportWidget } from './support/SupportWidget';
@@ -107,4 +107,4 @@ function PublicSite() {
   );
 }
 
-export default function App() { if (isPortal()) return <Portal />; if (isPayCheckout()) return <PayCheckoutPage />; if (isPayReturn()) return <PayReturnPage />; if (isFindSupplier()) return <AppProvider><FindSupplierPage /><SupportWidget mode="public" /></AppProvider>; if (isSourceProduct()) return <AppProvider><SourceProductPage /><SupportWidget mode="public" /></AppProvider>; return <AppProvider>{isDownload() ? <DownloadPage /> : isSupplierPath() ? <SupplierAccess /> : isApp() ? <Shell /> : <PublicSite />}</AppProvider>; }
+export default function App() { if (isPortal()) return <Portal />; if (isPayCheckout()) return <PayCheckoutPage />; if (isPayReturn()) return <PayReturnPage />; if (isFindSupplier()) { location.replace('/source-a-product' + location.search + location.hash); return null; } if (isSourceProduct()) return <AppProvider><SourceProductPage /><SupportWidget mode="public" /></AppProvider>; return <AppProvider>{isDownload() ? <DownloadPage /> : isSupplierPath() ? <SupplierAccess /> : isApp() ? <Shell /> : <PublicSite />}</AppProvider>; }

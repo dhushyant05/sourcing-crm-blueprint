@@ -113,19 +113,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     Widget tile(String key, String title, String paidSub, IconData icon, {Key? widgetKey}) {
       final s = _svc(key);
       final free = s?['billingMode'] != 'paid';
-      final promo = '${s?['promo'] ?? 'Premium · Free for a limited time'}';
+      final opening = s?['paymentsOpeningSoon'] == true;
+      final promo = '${s?['promo'] ?? (opening ? 'Payments opening soon — this request is free for now' : 'Premium · Free for a limited time')}';
       return Card(key: widgetKey, color: accent.withValues(alpha: .08), elevation: 0, child: ListTile(
         leading: Icon(icon, color: accent),
-        title: Text(free ? '$title · Free' : title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(free ? '$promo — raise a request, no payment today' : paidSub),
+        title: Text(free && !opening ? '$title · Free' : title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(free ? (opening ? promo : '$promo — raise a request, no payment today') : paidSub),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _open(PremiumListScreen(api: api)),
       ));
     }
     return [
-      tile('FIND_SUPPLIER', 'Find a supplier', 'We find the right supplier for you', Icons.manage_search, widgetKey: const Key('premium-entry')),
-      const SizedBox(height: 8),
-      tile('SOURCE_PRODUCT', 'Source a product', 'We source and quote the product for you', Icons.inventory_2_outlined, widgetKey: const Key('premium-source-entry')),
+      tile('SOURCE_PRODUCT', 'Source a product — ₹999', 'We source and procure the product, then quote it through the usual order flow', Icons.inventory_2_outlined, widgetKey: const Key('premium-source-entry')),
     ];
   }
 
