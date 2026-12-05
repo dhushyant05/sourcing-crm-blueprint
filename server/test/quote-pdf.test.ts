@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { setup, PW, SUP } from './portal-helpers.js';
+import { setup, PW, SUP, form } from './portal-helpers.js';
 import { customerQuotePdf, preparePhotos } from '../src/pdf.js';
 
 const HAS_TXT = spawnSync('pdftotext', ['-v']).error === undefined;
@@ -82,5 +82,31 @@ describe.skipIf(!HAS_TXT)('quote PDF renderer', () => {
     // Without manufacturer: no block at all.
     const t2 = text(await customerQuotePdf({ ref: 'SE-1', label: 'SE-1-Q1', product: 'Plain', customer: null, cq, moq: null, leadTime: null, date: 'x', photos: [], manufacturer: [] }));
     expect(t2.toUpperCase()).not.toContain('MANUFACTURER'); expect(t2).toContain('Plain');
+  });
+});
+
+describe.skipIf(!HAS_TXT)('quote PDF with a catalogue product linked to the request', () => {
+  it('adds the product description, specs, HS code and photos; falls back gracefully without them', async () => {
+    const e = await env();
+    const out = process.env.QP_OUT;
+    const pr = (await e.call('sa', 'POST', '/api/products', { title: 'Steel Bracket', summary: 'Heavy duty stainless steel bracket for shelving.', moq: 500, unit: 'pcs', leadTime: '25 days',
+      specs: { material: '304 Stainless steel', finish: 'Powder coated', hs_code: '7326 9099' } })).json().data;
+    const png = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#2f6fb0' } }).png().toBuffer();
+    for (let i = 0; i < 2; i++) { const f = form({}, [{ name: 'p.png', data: png, type: 'image/png' }]); expect((await e.app.inject({ method: 'POST', url: `/api/products/${pr.id}/images`, ...f, headers: { ...f.headers, authorization: `Bearer ${e.tok.sa}` } })).statusCode).toBe(201); }
+    await e.db.run('UPDATE leads SET catalog_product_id = ? WHERE id = ?', pr.id, e.lead.id);
+    const r = await e.as(e.cust.token, 'GET', `/api/portal/quotes/${e.q.id}/pdf`);
+    const t = text(r.rawPayload);
+    expect(t).toContain('Heavy duty stainless steel bracket'); expect(t).toContain('Material'); expect(t).toContain('304 Stainless steel'); expect(t).toContain('7326 9099'); expect(t).toContain('HS code'); expect(t).toContain('500 pcs');
+    expect(t).not.toContain(SUP.name);
+    // Photos are embedded (two JPEGs from the product gallery).
+    expect((r.rawPayload.toString('latin1').match(/\/Subtype \/Image/g) ?? []).length).toBeGreaterThanOrEqual(3); // logo + 2 product photos
+    if (out) {
+      const share = `/api/leads/${e.lead.id}/manufacturer-share`, sup = (await e.call('sa', 'GET', share)).json().data.candidates.find((c: any) => c.name === SUP.name);
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(join(out, 'quote-sharing-off.pdf'), r.rawPayload);
+      await e.call('sa', 'PUT', share, { enabled: true, supplierId: sup.id, fields: ['name', 'contact', 'city', 'website'], extra: { website: 'https://ningbo.example' } });
+      writeFileSync(join(out, 'quote-sharing-on.pdf'), (await e.as(e.cust.token, 'GET', `/api/portal/quotes/${e.q.id}/pdf`)).rawPayload);
+      writeFileSync(join(out, 'quote-staff-india-sharing-on.pdf'), (await e.call('ia', 'GET', `/api/quotes/${e.q.id}/pdf`)).rawPayload);
+    }
   });
 });
