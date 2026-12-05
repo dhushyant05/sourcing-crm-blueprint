@@ -1779,7 +1779,7 @@ export function marketplaceTeamAllowed(url: string, method = 'GET') {
   if (method === 'PUT' && /^\/api\/leads\/:id\/manufacturer-share$/.test(url)) return true;
   // Customer registrations: the Marketplace Team approves / rejects / resets (see app.ts regDecide).
   if (method === 'POST' && /^\/api\/portal-admin\/login-requests\/:id\/(approve|reject|note|reset-password|send-login-email)$/.test(url)) return true;
-  return /^\/api\/me(\/|$)/.test(url) || /^\/api\/products(\/|$)/.test(url) || /^\/api\/catalog(\/|$)/.test(url) || /^\/api\/banners(\/|$)/.test(url) || /^\/api\/trending-videos(\/|$)/.test(url) || /^\/api\/premium-sourcing(\/|$)/.test(url) || /^\/api\/supplier(\/|$)/.test(url) || /^\/api\/chat(\/|$)/.test(url) || /^\/api\/leads\/[^/]+\/chat/.test(url) || /^\/api\/quotes\/[^/]+\/files/.test(url) || /^\/api\/notifications(\/|$)/.test(url) || /^\/api\/devices$/.test(url) || /^\/api\/push\/config$/.test(url);
+  return /^\/api\/me(\/|$)/.test(url) || /^\/api\/products(\/|$)/.test(url) || /^\/api\/catalog(\/|$)/.test(url) || /^\/api\/banners(\/|$)/.test(url) || /^\/api\/trending-videos(\/|$)/.test(url) || /^\/api\/premium-sourcing(\/|$)/.test(url) || /^\/api\/supplier(\/|$)/.test(url) || /^\/api\/chat(\/|$)/.test(url) || /^\/api\/leads\/[^/]+\/chat/.test(url) || /^\/api\/quotes\/[^/]+\/files/.test(url) || /^\/api\/notifications(\/|$)/.test(url) || /^\/api\/devices$/.test(url) || /^\/api\/push\/config$/.test(url) || /^\/api\/mail(\/|$)/.test(url);
 }
 
 /** Suppliers may only use their own catalog and profile routes. */
