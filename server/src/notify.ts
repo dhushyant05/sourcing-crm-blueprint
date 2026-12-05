@@ -119,7 +119,8 @@ export class Notifier {
   // ---- in-app inbox ----
   async inbox(customerUserId: string, limit = 50) {
     const rows = await this.db.all('SELECT * FROM customer_notifications WHERE customer_user_id = ? ORDER BY created_at DESC, id LIMIT ?', customerUserId, Math.min(Math.max(limit, 1), 200));
-    return { unread: await this.unread(customerUserId), data: rows.map((r: any) => ({ id: r.id, template: r.template, title: r.title, body: r.body, reference: r.reference,
+    const [unread, chatUnread] = await Promise.all([this.unread(customerUserId), this.chatUnread(customerUserId)]);
+    return { unread, chatUnread, data: rows.map((r: any) => ({ id: r.id, template: r.template, title: r.title, body: r.body, reference: r.reference,
       target: { kind: r.target_kind ?? 'home', id: r.target_id ?? null }, link: targetHash({ kind: r.target_kind ?? 'home', id: r.target_id }), createdAt: r.created_at, read: !!r.read_at })) };
   }
   /**
@@ -145,6 +146,8 @@ export class Notifier {
         target: { kind: r.target_kind ?? 'home', id: r.target_id ?? null }, createdAt: new Date(r.created_at).toISOString() })) };
   }
   async unread(customerUserId: string) { return Number((await this.db.get('SELECT count(*)::int AS c FROM customer_notifications WHERE customer_user_id = ? AND read_at IS NULL', customerUserId))?.c ?? 0); }
+  /** Unread staff chat replies only (floating chat badge). Scoped to this customer login. */
+  async chatUnread(customerUserId: string) { return Number((await this.db.get("SELECT count(*)::int AS c FROM customer_notifications WHERE customer_user_id = ? AND read_at IS NULL AND template = 'SUPPORT_REPLY'", customerUserId))?.c ?? 0); }
   async markRead(customerUserId: string, id?: string) {
     if (id) return (await this.db.run('UPDATE customer_notifications SET read_at = now() WHERE customer_user_id = ? AND id = ? AND read_at IS NULL', customerUserId, id)) > 0;
     return (await this.db.run('UPDATE customer_notifications SET read_at = now() WHERE customer_user_id = ? AND read_at IS NULL', customerUserId)) > 0;

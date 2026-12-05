@@ -285,6 +285,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           bottomReserve: (_tab == 1 || _tab == 2) ? 88 : 16,
           onMoved: (right, y) { _bubbleAt = (right: right, y: y); widget.session.store.write(_bubbleKey, '${right ? 'r' : 'l'},${y.toStringAsFixed(3)}'); },
         ))),
+        // In-app banner: Android often hides the heads-up while this app is in front, so a visible pop-up still appears (Open goes to the alert).
+        Positioned(left: 12, right: 12, top: 8, child: ListenableBuilder(listenable: _notif, builder: (_, _) {
+          if (_notif.toasts.isEmpty) return const SizedBox.shrink();
+          return Column(children: [
+            for (final n in _notif.toasts)
+              _AlertToast(
+                key: ValueKey('${n['id']}'),
+                title: n['template'] == 'SUPPORT_REPLY' ? 'Source Easy support' : '${n['title'] ?? 'Source Easy'}',
+                body: '${n['body'] ?? ''}',
+                onOpen: () {
+                  final id = '${n['id']}';
+                  _notif.dismissToast(id);
+                  unawaited(_notif.markRead(id));
+                  final t = n['target'] is Map ? NotifTarget.parse((n['target'] as Map)['kind'], (n['target'] as Map)['id']) : null;
+                  if (t != null) unawaited(openTarget(t));
+                },
+                onClose: () => _notif.dismissToast('${n['id']}'),
+              ),
+          ]);
+        })),
       ]),
       floatingActionButton: (_tab == 1 || _tab == 2)
           ? FloatingActionButton.extended(key: const Key('fab-new'), icon: const Icon(Icons.add), label: Text(_tab == 1 ? 'New request' : 'Ship goods'),
@@ -368,5 +388,39 @@ class _GreetingBannerState extends State<GreetingBanner> {
       child: Stack(children: [body, if (g['dismissible'] == true) Positioned(right: 4, top: 4, child: IconButton(key: const Key('greeting-close'), tooltip: 'Close greeting', color: Colors.white,
           icon: const Icon(Icons.close), onPressed: () async { await cache.dismiss(g); await _pick(); setState(() => _g = null); }))]),
     ))));
+  }
+}
+
+/// In-app pop-up for a new alert while the app is open (mirrors the staff web toast).
+class _AlertToast extends StatelessWidget {
+  const _AlertToast({super.key, required this.title, required this.body, required this.onOpen, required this.onClose});
+  final String title, body;
+  final VoidCallback onOpen, onClose;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        key: const Key('alert-toast'),
+        elevation: 8, color: scheme.surface, borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(radius: 16, backgroundColor: scheme.primaryContainer, child: Icon(Icons.chat_bubble, size: 16, color: scheme.onPrimaryContainer)),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+              if (body.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))),
+              const SizedBox(height: 6),
+              Row(children: [
+                TextButton(key: const Key('alert-toast-open'), onPressed: onOpen, style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.only(right: 12)), child: const Text('Open')),
+                TextButton(key: const Key('alert-toast-close'), onPressed: onClose, style: TextButton.styleFrom(visualDensity: VisualDensity.compact), child: const Text('Close')),
+              ]),
+            ])),
+          ]),
+        ),
+      ),
+    );
   }
 }

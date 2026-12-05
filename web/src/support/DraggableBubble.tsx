@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { badgeLabel } from '../lib/live';
 
 /**
  * Floating, draggable chat bubble. Drag it anywhere; on release it snaps to the nearest side edge. It stays clear of the
@@ -19,6 +20,14 @@ export function DraggableBubble({ storageKey = 'se-chat-bubble-v1', onTap, label
   storageKey?: string; onTap: () => void; label: string; children: ReactNode; badge?: number; testId?: string;
 }) {
   const [pos, setPos] = useState<Pos>(() => loadBubblePos(storageKey) ?? { side: 'right', y: bottomReserve() });
+  const prevBadge = useRef(badge ?? 0);
+  const [pulse, setPulse] = useState(false);
+  useEffect(() => {
+    const n = badge ?? 0;
+    if (n > prevBadge.current) { setPulse(true); const t = setTimeout(() => setPulse(false), 1400); prevBadge.current = n; return () => clearTimeout(t); }
+    prevBadge.current = n;
+  }, [badge]);
+
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const start = useRef<{ px: number; py: number; moved: boolean; id: number } | null>(null);
   const ref = useRef<HTMLButtonElement>(null);
@@ -64,7 +73,9 @@ export function DraggableBubble({ storageKey = 'se-chat-bubble-v1', onTap, label
       className="fixed z-[60] flex cursor-grab select-none items-center justify-center rounded-full bg-brand-600 text-white shadow-lift ring-4 ring-white/70 hover:bg-brand-700 active:cursor-grabbing dark:ring-ink-900/70">
       {children}
       {!!badge && badge > 0 && (
-        <span data-testid="support-widget-badge" className="absolute -right-1 -top-1 min-w-[20px] rounded-full bg-rose-500 px-1 text-center text-[11px] font-semibold leading-5 text-white">{badge > 99 ? '99+' : badge}</span>
+        <span data-testid="support-widget-badge" data-count={badge} className={`absolute -right-1 -top-1 min-w-[20px] rounded-full bg-rose-500 px-1 text-center text-[11px] font-semibold leading-5 text-white ${pulse ? 'se-badge-pulse' : ''}`}>{badgeLabel(badge)}
+          {pulse && <span className="absolute inset-0 -z-10 rounded-full bg-rose-400 se-badge-ring" aria-hidden />}
+        </span>
       )}
     </button>
   );

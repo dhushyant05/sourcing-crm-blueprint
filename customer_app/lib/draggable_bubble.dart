@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'notifications.dart';
 
 /// Floating, draggable chat bubble. Drag it anywhere inside its parent [Stack]; on release it snaps to the nearest side
 /// edge, never covers the bottom navigation / FABs ([bottomReserve]) or the safe areas, and remembers where it was
@@ -64,11 +65,15 @@ class _DraggableChatBubbleState extends State<DraggableChatBubble> {
               color: scheme.primary, elevation: _drag != null ? 10 : 6, shape: const CircleBorder(), shadowColor: Colors.black54,
               child: InkWell(customBorder: const CircleBorder(), onTap: widget.onTap, child: SizedBox(width: s, height: s, child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
                 Icon(widget.icon, color: scheme.onPrimary),
-                if (widget.badge > 0) Positioned(right: -2, top: -2, child: Container(
-                  key: const Key('chat-bubble-badge'),
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1), constraints: const BoxConstraints(minWidth: 20),
-                  decoration: BoxDecoration(color: const Color(0xFFE11D48), borderRadius: BorderRadius.circular(10), border: Border.all(color: scheme.surface, width: 1.5)),
-                  child: Text(widget.badge > 99 ? '99+' : '${widget.badge}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)))),
+                if (widget.badge > 0) Positioned(right: -2, top: -2, child: TweenAnimationBuilder<double>(
+                  key: ValueKey(widget.badge),
+                  tween: Tween(begin: 1.2, end: 1), duration: const Duration(milliseconds: 450), curve: Curves.easeOut,
+                  builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                  child: Container(
+                    key: const Key('chat-bubble-badge'),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1), constraints: const BoxConstraints(minWidth: 20),
+                    decoration: BoxDecoration(color: const Color(0xFFE11D48), borderRadius: BorderRadius.circular(10), border: Border.all(color: scheme.surface, width: 1.5)),
+                    child: Text(badgeLabel(widget.badge), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))))),
               ]))),
             ))),
           ),

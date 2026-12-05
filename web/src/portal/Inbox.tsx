@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { desktopNotify, playPortalBell, portalMuted, setPortalMuted, setupAlerts } from '../lib/live';
 import { AlertCircle, Bell, BellRing, CheckCheck, ChevronRight, ClipboardList, Clock3, CreditCard, Factory, FileText, MessageCircle, Package, Truck, Volume2, VolumeX } from 'lucide-react';
 import type { PortalApi, PortalDashboard, PortalManufacturer, PortalNotification, PortalTarget } from './api';
@@ -26,20 +27,45 @@ export function PortalBell({ api, go, refreshKey }: { api: PortalApi; go: (h: st
   const box = useRef<HTMLDivElement>(null);
   const [muted, setMuted] = useState(portalMuted), [perm, setPerm] = useState<string>(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission));
   const seen = useRef<Set<string> | null>(null), goRef = useRef(go); goRef.current = go;
-  // Same behaviour as the staff bell: a new alert (staff message, quote, payment…) rings once, and shows a desktop notification when the tab is in the background.
+  // Same as the staff bell: a new alert rings once, pops up an in-page toast (tab visible, or no desktop-notification permission), and a browser notification when the tab is hidden.
+  const [toasts, setToasts] = useState<{ id: string; title: string; body: string; target: PortalTarget; template: string }[]>([]);
+  const dropToast = (id: string) => setToasts((x) => x.filter((y) => y.id !== id));
   const load = useCallback(() => api.notifications().then((r) => {
     const first = !seen.current; seen.current ??= new Set();
     const fresh = r.data.filter((n) => !n.read && !seen.current!.has(n.id));
     r.data.forEach((n) => seen.current!.add(n.id));
     setRows(r.data); setUnread(r.unread);
-    dispatchEvent(new CustomEvent('portal-chat-unread', { detail: r.data.filter((n) => !n.read && n.template === 'SUPPORT_REPLY').length }));
+    const chatUnread = r.chatUnread ?? r.data.filter((n) => !n.read && n.template === 'SUPPORT_REPLY').length;
+    dispatchEvent(new CustomEvent('portal-chat-unread', { detail: chatUnread }));
     if (first || !fresh.length) return;
     const watching = document.visibilityState === 'visible' && (window as any).__seChatOpen === true && fresh.every((n) => n.template === 'SUPPORT_REPLY');
     if (watching) return; // they are reading that very chat
     playPortalBell();
-    if (document.hidden && !portalMuted()) desktopNotify(fresh[0]!.title, fresh[0]!.body, `se-${fresh[0]!.id}`, () => openTarget(fresh[0]!.target, goRef.current));
+    const canDesktop = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    if (document.hidden && canDesktop && !portalMuted()) {
+      desktopNotify(fresh[0]!.title, fresh[0]!.body, `se-${fresh[0]!.id}`, () => openTarget(fresh[0]!.target, goRef.current));
+    }
+    if (!document.hidden || !canDesktop) {
+      setToasts((x) => {
+        const add = fresh.slice(0, 3).map((n) => ({
+          id: n.id,
+          title: n.template === 'SUPPORT_REPLY' ? 'Source Easy support' : n.title,
+          body: n.body,
+          target: n.target,
+          template: n.template,
+        }));
+        const ids = new Set(add.map((t) => t.id));
+        return [...add, ...x.filter((y) => !ids.has(y.id))].slice(0, 4);
+      });
+      fresh.slice(0, 3).forEach((n) => setTimeout(() => setToasts((x) => x.filter((y) => y.id !== n.id)), 10_000));
+    }
   }).catch(() => undefined), [api]);
   useEffect(() => { setupAlerts({ askPermission: false }); }, []);
+  useEffect(() => {
+    const h = () => setToasts((x) => x.filter((y) => y.template !== 'SUPPORT_REPLY'));
+    addEventListener('se:support-open', h); return () => removeEventListener('se:support-open', h);
+  }, []);
+
   useEffect(() => { void load(); }, [load, refreshKey]);
   useEffect(() => { const h = () => void load(); addEventListener('portal-notif-refresh', h); return () => removeEventListener('portal-notif-refresh', h); }, [load]);
   useEffect(() => { const t = setInterval(() => void load(), 60_000); return () => clearInterval(t); }, [load]); // fallback if the live stream drops
@@ -88,6 +114,22 @@ export function PortalBell({ api, go, refreshKey }: { api: PortalApi; go: (h: st
           </ul>
         </div>
       )}
+      {toasts.length > 0 && createPortal(
+        <div className="fixed bottom-24 right-4 z-[80] flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2" data-testid="portal-toasts">
+          {toasts.map((n) => (
+            <div key={n.id} role="alert" data-testid="portal-toast" className="flex gap-3 rounded-xl border border-ink-200 bg-white p-3 shadow-lift">
+              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-700"><MessageCircle size={16} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink-900">{n.title}</span>
+                <span className="mt-0.5 line-clamp-2 block text-xs text-ink-500">{n.body}</span>
+                <span className="mt-1.5 flex gap-3 text-xs">
+                  <button type="button" data-testid="portal-toast-open" className="font-medium text-brand-700" onClick={() => { if (n.template === 'SUPPORT_REPLY' || n.target.kind === 'support') setToasts((x) => x.filter((y) => y.template !== 'SUPPORT_REPLY')); else dropToast(n.id); openTarget(n.target, goRef.current); }}>Open</button>
+                  <button type="button" data-testid="portal-toast-close" className="text-ink-500" onClick={() => dropToast(n.id)}>Close</button>
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>, document.body)}
     </div>
   );
 }

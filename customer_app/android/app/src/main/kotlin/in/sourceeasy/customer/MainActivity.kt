@@ -102,8 +102,8 @@ class MainActivity : FlutterActivity() {
                 }
                 "show" -> try {
                     // Same notification the background worker posts (one implementation, in the se_alert_notify plugin).
-                    AlertNotifyPlugin.show(this, call.argument<String>("title") ?: "Source Easy", call.argument<String>("body") ?: "", call.argument<String>("target"))
-                    result.success(null)
+                    val ok = AlertNotifyPlugin.show(this, call.argument<String>("title") ?: "Source Easy", call.argument<String>("body") ?: "", call.argument<String>("target"), call.argument<Int>("number") ?: 0)
+                    result.success(ok)
                 } catch (e: Exception) { result.error("notify_failed", e.message, null) }
                 else -> result.notImplemented()
             }
