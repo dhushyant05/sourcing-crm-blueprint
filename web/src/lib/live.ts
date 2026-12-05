@@ -33,3 +33,6 @@ const MUTE_KEY = 'se.portalMuted';
 export const portalMuted = () => { try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; } };
 export const setPortalMuted = (m: boolean) => { try { m ? localStorage.setItem(MUTE_KEY, '1') : localStorage.removeItem(MUTE_KEY); } catch { /* private mode */ } };
 export function playPortalBell() { if (!portalMuted()) playBell(); }
+
+/** Red bubble badge: 1, 2 … 9, then "9+". */
+export function badgeLabel(n: number) { return n > 9 ? '9+' : String(Math.max(0, n)); }

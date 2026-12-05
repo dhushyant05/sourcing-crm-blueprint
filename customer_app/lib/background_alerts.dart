@@ -163,8 +163,8 @@ class BackgroundAlertCheck {
 /// Shows alerts through the plugin that is registered in every engine (including the worker's).
 class BackgroundNotifier implements LocalNotifier {
   @override
-  Future<void> show(String title, String body, NotifTarget? target) async {
-    try { await SeAlertNotify.show(title: title, body: body, target: target?.encode()); } catch (_) {}
+  Future<bool> show(String title, String body, NotifTarget? target, {int number = 0}) async {
+    try { return await SeAlertNotify.show(title: title, body: body, target: target?.encode(), number: number); } catch (_) { return false; }
   }
   @override
   Future<NotifTarget?> takeTapped() async => null;

@@ -14,7 +14,7 @@ class FakeLocal implements LocalNotifier {
   final shown = <(String, String, String?)>[];
   NotifTarget? tapped;
   @override
-  Future<void> show(String title, String body, NotifTarget? target) async => shown.add((title, body, target?.encode()));
+  Future<bool> show(String title, String body, NotifTarget? target, {int number = 0}) async { shown.add((title, body, target?.encode())); return true; }
   @override
   Future<NotifTarget?> takeTapped() async { final t = tapped; tapped = null; return t; }
 }
@@ -93,7 +93,15 @@ void main() {
     await c.refresh();
     expect(local.shown.length, 2);
     expect(c.supportUnread, 3);
+    expect(c.toasts.length, 2); // in-app banners for the two that rang
     c.dispose();
+  });
+
+  test('badge label is 1, 2 … 9, then 9+', () {
+    expect(badgeLabel(1), '1');
+    expect(badgeLabel(9), '9');
+    expect(badgeLabel(10), '9+');
+    expect(badgeLabel(99), '9+');
   });
 
   testWidgets('Inbox badge + alerts list; tapping an alert marks it read and opens the request; dashboard shows action needed', (t) async {
@@ -148,6 +156,37 @@ void main() {
     expect(await kv.read('pos'), isNotNull);
     await t.tap(b);
     expect(taps, 1);
+  });
+
+  testWidgets('chat bubble shows 9+ once ten staff messages are unread', (t) async {
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: Stack(children: [
+      const SizedBox.expand(),
+      Positioned.fill(child: DraggableChatBubble(onTap: () {}, badge: 10)),
+    ]))));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('chat-bubble-badge')), findsOneWidget);
+    expect(find.text('9+'), findsOneWidget);
+    expect(find.text('10'), findsNothing);
+  });
+
+  testWidgets('a new staff message shows an in-app banner with Open, and the bubble badge', (t) async {
+    final (s, session) = await signedIn();
+    final local = FakeLocal();
+    await t.pumpWidget(MaterialApp(home: HomeScreen(session: session, live: false, local: local)));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('alert-toast')), findsNothing);
+    s.notifs.insert(0, notif('S1', 'Source Easy replied to your chat', template: 'SUPPORT_REPLY', target: {'kind': 'support', 'id': 'C1'}));
+    await t.pump(const Duration(seconds: 13));
+    await t.pump();
+    expect(find.byKey(const Key('alert-toast')), findsOneWidget);
+    expect(find.text('Source Easy support'), findsOneWidget);
+    expect(find.byKey(const Key('chat-bubble-badge')), findsOneWidget);
+    expect(find.text('1'), findsWidgets);
+    expect(local.shown, isNotEmpty);
+    await t.tap(find.byKey(const Key('alert-toast-open')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('alert-toast')), findsNothing);
+    expect(find.text('Chat with Source Easy'), findsWidgets); // opened the chat
   });
 
   testWidgets('support chat shows the desk Online/Offline within seconds (stream signal or the 10 s refresh)', (t) async {

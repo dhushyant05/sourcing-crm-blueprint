@@ -68,12 +68,14 @@
   var css = document.createElement('style');
   css.textContent = [
     ':host{all:initial}',
+    '@keyframes se-badge-pop{0%{transform:scale(1)}35%{transform:scale(1.28)}100%{transform:scale(1)}}',
+    '@keyframes se-badge-ring{0%{transform:scale(1);opacity:.7}100%{transform:scale(2.1);opacity:0}}',
     '*{box-sizing:border-box;font-family:"Inter Variable",Inter,"Noto Sans SC",system-ui,-apple-system,"Segoe UI",sans-serif}',
     '.wrap{position:fixed;right:20px;bottom:20px;z-index:2147483000;display:flex;flex-direction:column;align-items:flex-end;gap:12px;pointer-events:none}',
     '.launcher{pointer-events:auto;position:relative;width:60px;height:60px;border-radius:50%;border:0;cursor:pointer;background:' + BLUE + ';color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(16,36,58,.35);transition:transform .15s,background .15s}',
     '.launcher:hover{background:#12538a;transform:translateY(-1px)}.launcher:focus-visible{outline:3px solid ' + CYAN + ';outline-offset:3px}',
     '.launcher svg{width:28px;height:28px}',
-    '.badge{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#e11d48;color:#fff;font-size:12px;font-weight:700;line-height:22px;text-align:center;box-shadow:0 0 0 2px #fff}',
+    '.badge{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#e11d48;color:#fff;font-size:12px;font-weight:700;line-height:22px;text-align:center;box-shadow:0 0 0 2px #fff}.badge.pulse{animation:se-badge-pop .45s ease-out}',
     '.panel{pointer-events:auto;width:370px;max-width:calc(100vw - 24px);height:min(600px,calc(100vh - 110px));background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(16,36,58,.35);display:flex;flex-direction:column;overflow:hidden;color:#172638;font-size:14px;line-height:1.45}',
     '.head{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 14px;background:' + NAVY + ';color:#fff;flex-shrink:0}',
     '.logo{width:36px;height:36px;border-radius:8px;background:#fff;object-fit:contain;padding:3px;flex-shrink:0}',
@@ -163,10 +165,13 @@
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') loadPresence(); });
   }
   function lastSeen() { return store.get(SEEN_KEY) || ''; }
+  var pulseUntil = 0;
   function computeUnread() {
     if (!state.conv) { state.unread = 0; return; }
     var seen = lastSeen();
-    state.unread = state.conv.messages.filter(function (m) { return m.authorKind === 'staff' && (!seen || m.at > seen); }).length;
+    var n = state.conv.messages.filter(function (m) { return m.authorKind === 'staff' && (!seen || m.at > seen); }).length;
+    if (n > state.unread) pulseUntil = Date.now() + 1400;
+    state.unread = n;
   }
   function markSeen() {
     if (!state.conv || !state.conv.messages.length) return;
@@ -289,7 +294,7 @@
     b.setAttribute('data-testid', 'fe-chat-launcher');
     b.appendChild(svg(state.open ? ICON_X : ICON_CHAT));
     if (!state.open && state.unread > 0) {
-      var bd = el('span', 'badge', state.unread > 99 ? '99+' : String(state.unread));
+      var bd = el('span', 'badge' + (Date.now() < pulseUntil ? ' pulse' : ''), state.unread > 9 ? '9+' : String(state.unread));
       bd.setAttribute('data-testid', 'fe-chat-badge'); bd.setAttribute('aria-label', state.unread + ' unread');
       b.appendChild(bd);
     }

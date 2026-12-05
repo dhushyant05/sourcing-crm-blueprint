@@ -147,12 +147,17 @@ export function SupportWidget({ mode }: { mode: Mode }) {
   }, []);
 
   useEffect(() => { void loadDesk().catch(() => undefined); }, [loadDesk]);
-  // The portal bell tells the bubble how many chat alerts are unread (also right after sign-in, for messages sent while away).
+  // The portal bell (and the dedicated unread endpoint) tell the bubble how many staff messages are unread. Server-side, so a reload keeps the number.
   useEffect(() => { (window as any).__seChatOpen = open; return () => { (window as any).__seChatOpen = false; }; }, [open]);
   useEffect(() => {
     if (!isPortal) return;
-    const h = (e: Event) => { if (!open) setUnread(Number((e as CustomEvent).detail) || 0); };
-    addEventListener('portal-chat-unread', h); return () => removeEventListener('portal-chat-unread', h);
+    const apply = (n: number) => { if (!open) setUnread(n); };
+    const h = (e: Event) => apply(Number((e as CustomEvent).detail) || 0);
+    addEventListener('portal-chat-unread', h);
+    const tick = () => { if (open) return; void fetch('/api/portal/support/unread', { headers: authHeaders(), credentials: 'include', cache: 'no-store' })
+      .then((r) => r.ok ? r.json() : null).then((j) => { if (j && typeof j.data?.unread === 'number') apply(j.data.unread); }).catch(() => undefined); };
+    tick();
+    return () => removeEventListener('portal-chat-unread', h);
   }, [isPortal, open]);
 
   // The signed-in customer's open portal tab tells the support desk "I'm here" (Online / Last seen on their side), every 30 s.
@@ -323,8 +328,8 @@ export function SupportWidget({ mode }: { mode: Mode }) {
 
   // Floating, draggable bubble: drag anywhere, snaps to the nearest side, remembers its spot, never covers the bottom nav.
   const bubble = !open && (
-    <DraggableBubble testId="support-widget-open" label="Chat with Source Easy" storageKey={`se-chat-bubble-${mode}-v1`} badge={unread}
-      onTap={() => { setOpen(true); setUnread(0); }}>
+    <DraggableBubble testId="support-widget-open" label="Chat with Source Easy" storageKey={`se-chat-bubble-${mode}-v1`} badge={open ? 0 : unread}
+      onTap={() => { setOpen(true); }}>
       <MessageCircle size={22} />
     </DraggableBubble>
   );

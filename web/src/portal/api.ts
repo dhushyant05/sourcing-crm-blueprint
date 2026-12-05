@@ -63,7 +63,9 @@ export class PortalApi {
   }
   me() { return this.call<{ data: PortalMe }>('GET', '/me').then((r) => r.data); }
   dashboard() { return this.call<{ data: PortalDashboard }>('GET', '/dashboard').then((r) => r.data); }
-  notifications() { return this.call<{ data: { unread: number; data: PortalNotification[] } }>('GET', '/notifications').then((r) => r.data); }
+  notifications() { return this.call<{ data: { unread: number; chatUnread?: number; data: PortalNotification[] } }>('GET', '/notifications').then((r) => r.data); }
+  /** Unread staff chat messages for the floating bubble (server-side, so it survives a reload). */
+  supportUnread() { return this.call<{ data: { unread: number } }>('GET', '/support/unread').then((r) => r.data.unread); }
   readNotification(id: string) { return this.call<{ unread: number }>('POST', `/notifications/${encodeURIComponent(id)}/read`, {}); }
   readAllNotifications() { return this.call<{ unread: number }>('POST', '/notifications/read-all', {}); }
   async changePassword(currentPassword: string, newPassword: string) {

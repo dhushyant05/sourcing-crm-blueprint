@@ -38,7 +38,7 @@ class AlertNotifyPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val c = context ?: return result.error("no_context", "No context", null)
         when (call.method) {
             "enabled" -> result.success(canPost(c))
-            "show" -> try { result.success(show(c, call.argument<String>("title") ?: "Source Easy", call.argument<String>("body") ?: "", call.argument<String>("target"))) }
+            "show" -> try { result.success(show(c, call.argument<String>("title") ?: "Source Easy", call.argument<String>("body") ?: "", call.argument<String>("target"), call.argument<Int>("number") ?: 0)) }
                       catch (e: Exception) { result.error("notify_failed", e.message, null) }
             else -> result.notImplemented()
         }
@@ -62,7 +62,7 @@ class AlertNotifyPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             })
         }
 
-        fun show(c: Context, title: String, body: String, target: String?): Boolean {
+        fun show(c: Context, title: String, body: String, target: String?, number: Int = 0): Boolean {
             if (!canPost(c)) return false
             ensureChannel(c)
             val nid = (System.currentTimeMillis() % 100000).toInt()
@@ -72,7 +72,11 @@ class AlertNotifyPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
             val icon = c.resources.getIdentifier("ic_stat_notify", "drawable", c.packageName).takeIf { it != 0 } ?: c.applicationInfo.icon
             val n = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(icon).setColor(0xFF0E7490.toInt())
                 .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE).setDefaults(NotificationCompat.DEFAULT_ALL).setAutoCancel(true).setContentIntent(open).build()
+                .setPriority(NotificationCompat.PRIORITY_MAX).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true).setContentIntent(open)
+                .apply { if (number > 0) setNumber(number) }
+                .build()
             NotificationManagerCompat.from(c).notify(nid, n)
             return true
         }

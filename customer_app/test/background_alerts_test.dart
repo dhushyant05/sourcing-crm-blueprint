@@ -12,7 +12,7 @@ import 'fake_server.dart';
 class FakeLocal implements LocalNotifier {
   final shown = <(String, String, String?)>[];
   @override
-  Future<void> show(String title, String body, NotifTarget? target) async => shown.add((title, body, target?.encode()));
+  Future<bool> show(String title, String body, NotifTarget? target, {int number = 0}) async { shown.add((title, body, target?.encode())); return true; }
   @override
   Future<NotifTarget?> takeTapped() async => null;
 }

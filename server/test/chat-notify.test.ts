@@ -82,4 +82,25 @@ describe('customer chat alerts: every staff message rings the bell', () => {
     const evs = live.split('\n').filter((l) => l.startsWith('data:')).map((l) => JSON.parse(l.slice(5))).filter((e) => e.sub === 'message');
     expect(evs.map((e) => e.staff)).toEqual([true, false]);
   });
+
+  it('the chat unread endpoint counts only unread staff replies, survives a reload, and clears when the chat is opened', async () => {
+    const t = await setup();
+    const a = await t.customer('Asha Badge', '9000000305', 'BadgeCo');
+    const b = await t.customer('Bina Badge', '9000000306', 'BinaBadge');
+    const lead = await leadOf(t, a.ref);
+    expect((await t.app.inject({ method: 'GET', url: '/api/portal/support/unread' })).statusCode).toBe(401);
+    expect((await t.as(a.token, 'GET', '/api/portal/support/unread')).json().data.unread).toBe(0);
+
+    const cid = (await t.call('ia', 'POST', '/api/chat/customer-conversations', { leadId: lead.id, message: 'First for the badge' })).json().data.conversationId;
+    await t.call('ia', 'POST', `/api/chat/conversations/${cid}/messages`, { content: 'Second for the badge' });
+    await wait();
+    expect((await t.as(a.token, 'GET', '/api/portal/support/unread')).json().data).toEqual({ unread: 2 });
+    // The inbox lists them too, and chatUnread is separate from the total (which can include quotes later).
+    const inbox = (await t.as(a.token, 'GET', '/api/portal/notifications')).json().data;
+    expect(inbox.chatUnread).toBe(2);
+    expect((await t.as(b.token, 'GET', '/api/portal/support/unread')).json().data.unread).toBe(0); // another customer never sees this
+
+    expect((await t.as(a.token, 'GET', `/api/portal/support/conversations/${cid}`)).statusCode).toBe(200);
+    expect((await t.as(a.token, 'GET', '/api/portal/support/unread')).json().data.unread).toBe(0);
+  });
 });

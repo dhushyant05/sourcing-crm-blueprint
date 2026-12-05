@@ -2823,7 +2823,7 @@ export async function buildApp(o: AppOptions) {
         if (lid && (await isOwnLead(c, lid))) send('change', { type: 'request', id: lid });
         const sid = d.shippingRequestId ? String(d.shippingRequestId) : null;
         if (sid && (await isOwnShipping(c, sid))) send('change', { type: 'shipping', id: sid });
-        if (d.type === 'customer-notif' && d.customerUserId === c.id) send('notification', { unread: await notifier.unread(c.id) });
+        if (d.type === 'customer-notif' && d.customerUserId === c.id) send('notification', { unread: await notifier.unread(c.id), chatUnread: await notifier.chatUnread(c.id) });
       })().catch(() => undefined); });
       const ping = setInterval(() => { void (async () => {
         const now = await portal.byId(c.id);
@@ -3250,6 +3250,8 @@ export async function buildApp(o: AppOptions) {
     api.get<{ Querystring: { limit?: string } }>('/api/portal/notifications', async (req) => ({ data: await notifier.inbox(req.customer!.id, Number(req.query?.limit ?? 50) || 50) }));
     api.get<{ Querystring: { since?: string; limit?: string } }>('/api/portal/notifications/poll', async (req) => ({ data: await notifier.poll(req.customer!.id, req.query?.since ? String(req.query.since) : null, Number(req.query?.limit ?? 10) || 10) }));
     api.get('/api/portal/notifications/unread', async (req) => ({ data: { unread: await notifier.unread(req.customer!.id) } }));
+    // Unread staff chat messages (floating bubble). Survives a reload; cleared when the customer opens that conversation.
+    api.get('/api/portal/support/unread', async (req) => ({ data: { unread: await notifier.chatUnread(req.customer!.id) } }));
     api.post<{ Params: { id: string } }>('/api/portal/notifications/:id/read', async (req) => ({ ok: await notifier.markRead(req.customer!.id, String(req.params.id)), unread: await notifier.unread(req.customer!.id) }));
     api.post('/api/portal/notifications/read-all', async (req) => ({ ok: await notifier.markRead(req.customer!.id), unread: await notifier.unread(req.customer!.id) }));
 
