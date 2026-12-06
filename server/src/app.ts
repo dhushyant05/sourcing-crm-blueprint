@@ -971,7 +971,7 @@ export async function buildApp(o: AppOptions) {
     registerGatewayAdmin(api, paymentSettings, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     registerIntegrationsAdmin(api, integrations, (id) => (id ? o.users.byId(id)?.name ?? null : null));
     registerPushSettings(api, pushSettings, push, (id) => (id ? o.users.byId(id)?.name ?? null : null));
-    registerMail(api, { mail: mailService, uploads, settings: mailSettings, users: () => o.users.list(), userById: (id) => o.users.byId(id) ?? undefined,
+    registerMail(api, { mail: mailService, uploads, settings: mailSettings, enableMail: async (by) => { await integrations.save('mail_server', { enabled: true }, by); await refreshMailReady(); }, users: () => o.users.list(), userById: (id) => o.users.byId(id) ?? undefined,
       readMultipart, leadRef: async (id) => ((await o.db.get('SELECT lead_ref FROM leads WHERE id = ?', id))?.lead_ref ?? null),
       customerName: async (id) => { const c = await o.db.get('SELECT name, company FROM customers WHERE id = ?', id); return c ? (c.company ? `${c.name} · ${c.company}` : c.name) : null; } });
     // Mailbox / login changes can change which mailbox sends system mail.
