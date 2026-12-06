@@ -5,7 +5,7 @@ import { staffReq } from '../catalog/api';
 interface Preset { id: string; label: string; imap: string; smtp: string; help: string }
 interface Account { id: string; login: string; provider: string; providerLabel: string; servers: { imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; smtpSecurity: string }; enabled: boolean; passwordSaved: boolean; lastOkAt: string | null; lastError: string | null }
 interface Mailbox { id: string; address: string; displayName: string; kind: 'PERSONAL' | 'SHARED'; ownerUserId: string | null; ownerName: string | null; audience: 'INDIA' | 'CHINA'; roles: string[]; memberIds: string[]; accountId: string | null; catchAll: boolean; enabled: boolean }
-interface Admin { presets: Preset[]; accounts: Account[]; mailboxes: Mailbox[]; staff: { id: string; name: string; email: string; role: string }[]; roleOptions: { INDIA: string[]; CHINA: string[] }; enabled: boolean; domain: string; notifyMailbox: string | null; defaultSender: string | null; audit: { action: string; by: string; at: string; detail: unknown }[] }
+interface Admin { presets: Preset[]; accounts: Account[]; mailboxes: Mailbox[]; staff: { id: string; name: string; email: string; role: string }[]; roleOptions: { INDIA: string[]; CHINA: string[] }; enabled: boolean; domain: string; fromName: string; pollSeconds: number; initialDays: number; notifyMailbox: string | null; defaultSender: string | null; audit: { action: string; by: string; at: string; detail: unknown }[] }
 type MbForm = Partial<Mailbox> & { address: string };
 
 const when = (s: string | null) => (s ? new Date(s).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST' : '—');
@@ -16,7 +16,8 @@ export function MailAdmin() {
   const [d, setD] = useState<Admin | null>(null), [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState<string | null>(null);
   const [acc, setAcc] = useState<{ id?: string; login: string; provider: string; password: string; inbox?: boolean } | null>(null);
   const [mb, setMb] = useState<MbForm | null>(null), [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { try { setD((await staffReq<{ data: Admin }>('GET', '/api/mail/admin')).data); } catch (e) { setErr((e as Error).message); } }, []);
+  const [opt, setOpt] = useState<{ domain: string; fromName: string; pollSeconds: string; initialDays: string } | null>(null);
+  const load = useCallback(async () => { try { const data = (await staffReq<{ data: Admin }>('GET', '/api/mail/admin')).data; setD(data); setOpt({ domain: data.domain ?? '', fromName: data.fromName ?? 'Source Easy', pollSeconds: String(data.pollSeconds ?? 60), initialDays: String(data.initialDays ?? 30) }); } catch (e) { setErr((e as Error).message); } }, []);
   useEffect(() => { void load(); if (new URLSearchParams(location.hash.split('?')[1] || '').get('section') === 'mailboxes') setTimeout(() => document.getElementById('mail-admin')?.scrollIntoView({ behavior: 'smooth' }), 300); }, [load]);
   const run = async (fn: () => Promise<unknown>, ok?: string) => { setBusy(true); setErr(null); setMsg(null); try { await fn(); if (ok) setMsg(ok); await load(); return true; } catch (e) { setErr((e as Error).message); return false; } finally { setBusy(false); } };
   if (!d) return <section id="mail-admin" className="card mt-6 p-6 text-sm text-ink-500">{err ?? 'Loading mailboxes…'}</section>;
@@ -27,10 +28,21 @@ export function MailAdmin() {
     <section id="mail-admin" className="card mt-6 p-6" data-testid="mail-admin">
       <h2 className="flex items-center gap-2 font-semibold text-ink-900 dark:text-white"><Mail size={18} className="text-brand-600" />Mailboxes (own email)</h2>
       <p className="mt-1 text-sm text-ink-500">Connect your company mailboxes: an existing Gmail address, or @{d.domain || 'your domain'} addresses at Zoho Mail (India) or Google Workspace. Each login uses an app password, which is stored encrypted and never shown again. Personal mailboxes are private to their owner.</p>
-      {!d.enabled && <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" data-testid="mail-off-banner" role="status">
-        Mail is still switched off, so the inbox stays empty and login emails are not sent — even if a login Test says “signed in”.
-        <button type="button" className="btn-primary mt-2" disabled={busy} data-testid="mail-turn-on" onClick={() => void run(() => staffReq('PUT', '/api/integrations/mail_server', { enabled: true }), 'Mail is on. New mail will appear within a minute.')}>Turn Mail on</button>
-      </div>}
+      <div className="mt-4 rounded-lg border border-ink-100 p-4 dark:border-ink-800" data-testid="mail-switch">
+        <label className="flex items-center gap-2 text-sm font-medium text-ink-800 dark:text-ink-100">
+          <input type="checkbox" checked={d.enabled} disabled={busy} data-testid="mail-enabled" onChange={(e) => void run(() => staffReq('PUT', '/api/integrations/mail_server', { enabled: e.target.checked }), e.target.checked ? 'Mail is on. New mail will appear within a minute.' : 'Mail is off. The inbox will not check for new mail, and login emails will not be sent.')} />
+          Mail is on
+        </label>
+        {!d.enabled && <p className="mt-2 text-xs text-amber-800 dark:text-amber-200" data-testid="mail-off-banner">Mail is switched off, so the inbox stays empty and login emails are not sent — even if a login Test says “signed in”.</p>}
+      </div>
+
+      <form className="mt-4 grid gap-3 rounded-lg border border-ink-100 p-4 dark:border-ink-800 sm:grid-cols-2" data-testid="mail-options" onSubmit={(e) => { e.preventDefault(); if (!opt) return; void run(() => staffReq('PUT', '/api/integrations/mail_server', { values: { domain: opt.domain, fromName: opt.fromName, pollSeconds: opt.pollSeconds, initialDays: opt.initialDays } }), 'Mail settings saved'); }}>
+        <label className="label">Email domain<input className="input mt-1" value={opt?.domain ?? ''} onChange={(e) => setOpt({ ...(opt ?? { domain: '', fromName: 'Source Easy', pollSeconds: '60', initialDays: '30' }), domain: e.target.value })} placeholder="sourceeasy.in" /></label>
+        <label className="label">Sender name for login and notification emails<input className="input mt-1" value={opt?.fromName ?? ''} onChange={(e) => setOpt({ ...(opt ?? { domain: '', fromName: '', pollSeconds: '60', initialDays: '30' }), fromName: e.target.value })} placeholder="Source Easy" /></label>
+        <label className="label">Check for new mail every (seconds)<input className="input mt-1" type="number" min={20} max={3600} value={opt?.pollSeconds ?? ''} onChange={(e) => setOpt({ ...(opt ?? { domain: '', fromName: 'Source Easy', pollSeconds: '', initialDays: '30' }), pollSeconds: e.target.value })} /></label>
+        <label className="label">On first connect, import the last (days)<input className="input mt-1" type="number" min={1} max={365} value={opt?.initialDays ?? ''} onChange={(e) => setOpt({ ...(opt ?? { domain: '', fromName: 'Source Easy', pollSeconds: '60', initialDays: '' }), initialDays: e.target.value })} /></label>
+        <div className="sm:col-span-2"><button className="btn-outline" disabled={busy} type="submit">Save mail settings</button></div>
+      </form>
 
       <h3 className="mt-5 text-sm font-semibold text-ink-800 dark:text-ink-100">Mailbox logins</h3>
       <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-100 dark:divide-ink-800 dark:border-ink-800" data-testid="mail-accounts">
@@ -70,7 +82,7 @@ export function MailAdmin() {
             <option value="">Automatic{d.defaultSender && !d.notifyMailbox ? ` (now ${d.defaultSender})` : ''}</option>
             {d.mailboxes.filter((b) => b.enabled && b.accountId).map((b) => <option key={b.id} value={b.address}>{b.displayName} &lt;{b.address}&gt;</option>)}
           </select></label>
-        <p className="mt-1 text-xs text-ink-500">{d.defaultSender ? <>System emails go out as “Source Easy” &lt;{d.defaultSender}&gt;, and replies come back to the same address.</> : 'No mailbox can send yet. Add a login and a mailbox first.'} Moving to Zoho later? Add the Zoho login and mailbox, then pick it here.</p>
+        <p className="mt-1 text-xs text-ink-500">{d.defaultSender ? <>System emails go out as “{d.fromName || 'Source Easy'}” &lt;{d.defaultSender}&gt;, and replies come back to the same address.</> : 'No mailbox can send yet. Add a login and a mailbox first.'} Moving to Zoho later? Add the Zoho login and mailbox, then pick it here.</p>
       </div>
 
       <h3 className="mt-6 text-sm font-semibold text-ink-800 dark:text-ink-100">Mailboxes</h3>

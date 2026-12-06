@@ -322,6 +322,9 @@ describe('own email: login details and customer notifications', () => {
     expect((await e.box({ address: 'team@gmail.com', displayName: 'Source Easy', kind: 'SHARED', audience: 'INDIA', catchAll: true, accountId: g.id })).statusCode).toBe(201);
     const admin = (await e.call('sa', 'GET', '/api/mail/admin')).json().data;
     expect(admin.defaultSender).toBe('team@gmail.com'); expect(admin.notifyMailbox).toBeNull();
+    expect(admin).toMatchObject({ fromName: 'Source Easy', pollSeconds: 60, initialDays: 30, domain: 'sourceeasy.in' });
+    // Integrations API still lists the unused Email sending / Support email / Mail server providers (Settings no longer shows those cards).
+    expect((await e.call('sa', 'GET', '/api/integrations')).json().data.map((x: { provider: string }) => x.provider)).toEqual(expect.arrayContaining(['mail_server', 'email', 'support_email']));
     expect((await e.call('sa', 'GET', '/api/mail/status')).json().data.configured).toBe(true);
     // Customer mail to the Gmail address lands in it and is linked to the customer.
     e.gmail.put('INBOX', eml({ from: 'Buyer <buyer@arora.in>', to: 'team@gmail.com', subject: 'TEST need a quote', id: '<g1@arora.test>' }));

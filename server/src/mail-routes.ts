@@ -10,7 +10,7 @@ import { sanitizeComposerHtml, snippetOf, htmlToText, parseAddressList } from '.
 
 export interface MailRouteDeps {
   mail: MailService; uploads: UploadStore;
-  settings: () => { enabled: boolean; domain: string; notifyMailbox: string | null };
+  settings: () => { enabled: boolean; domain: string; fromName: string; pollSeconds: number; initialDays: number; notifyMailbox: string | null };
   /** Turns Mail on (integration mail_server) after a successful login test when a mailbox is already connected. */
   enableMail?: (by: string) => Promise<void>;
   users: () => User[]; userById: (id: string) => User | undefined;
@@ -157,7 +157,7 @@ export function registerMail(api: FastifyInstance, d: MailRouteDeps) {
       staff: users.map((x) => ({ id: x.id, name: x.name, email: x.email, role: x.role })),
       roleOptions: { INDIA: allowedRoles('INDIA'), CHINA: allowedRoles('CHINA') },
       enabled: d.settings().enabled,
-      domain: d.settings().domain,
+      domain: d.settings().domain, fromName: d.settings().fromName, pollSeconds: d.settings().pollSeconds, initialDays: d.settings().initialDays,
       notifyMailbox: d.settings().notifyMailbox, defaultSender: (await d.mail.systemMailbox())?.address ?? null,
       audit: audit.map((x: any) => ({ action: x.action, by: userName(x.actor_id), at: x.at, mailboxId: x.mailbox_id, accountId: x.account_id, detail: x.detail })),
     } };
