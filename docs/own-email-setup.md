@@ -35,7 +35,7 @@ You can start today with an existing Gmail address, for example the company's `�
    - Turn on 2-Step Verification for the account (https://myaccount.google.com/security).
    - Create an App Password at https://myaccount.google.com/apppasswords (name it "Source Easy").
    - Check that IMAP is enabled in Gmail: Settings → *Forwarding and POP/IMAP*.
-2. **Source Easy → Settings → Integrations → Mail server (own email)**: switch it **on** and save. Leave the domain as `sourceeasy.in`. If you added a login first and Test said “signed in” but the inbox stayed empty, Mail was still off — open Settings → Mailboxes and click **Turn Mail on**, or press Test again after this update (a successful Test now turns Mail on when a mailbox is already connected).
+2. **Source Easy → Settings → Mailboxes**: tick **Mail is on**. Leave the domain as `sourceeasy.in`. If you added a login first and Test said “signed in” but the inbox stayed empty, Mail was still off — tick **Mail is on**, or press Test again (a successful Test turns Mail on when a mailbox is already connected).
 3. **Settings → Mailboxes → Add login**:
    - Provider **Google (Gmail / Workspace)**.
    - Enter the Gmail address and paste the App Password. Spaces don't matter, and only you type it: nobody else stores it.
@@ -97,11 +97,11 @@ Paying for fewer users:
 
 ### 1.4 Connect in Source Easy (super admin)
 
-1. **Settings → Integrations → Mail server (own email)**.
-   - Domain: `sourceeasy.in`.
-   - The sending mailbox is chosen in Settings → Mailboxes → *Send login details and customer emails from*. **Automatic** means `support@<domain>`, then the shared catch-all, then the first shared India mailbox.
-   - Optional: From name, poll seconds (default 60) and days to import at first sync (default 30).
-   - Switch it **on** and save.
+1. **Settings → Mailboxes**.
+   - Tick **Mail is on**.
+   - Domain: `sourceeasy.in` (under mail settings).
+   - The sending mailbox is *Send login details and customer emails from*. **Automatic** means `support@<domain>`, then the shared catch-all, then the first shared India mailbox.
+   - Optional: sender name (default “Source Easy”), poll seconds (default 60) and days to import at first sync (default 30).
 2. **Settings → Mailboxes → Add login**: Provider **Zoho Mail (India)**, the full address, and the app password → **Save**, then **Test**.
    - Test signs in to IMAP and SMTP and sends nothing.
 3. **Add support@, sourcing@, sales@** creates the three shared India mailboxes (support@ is the catch-all) linked to that login. Adjust roles under **Edit**.
@@ -112,7 +112,7 @@ Paying for fewer users:
 
 ### 1.5 Customer notification emails
 
-**Settings → Integrations → Email sending** has **Zoho Mail (India)** and **Google** presets. You don't need it once Mail is set up. The priority is:
+Login details and customer notification emails are sent from the mailbox chosen in Settings → Mailboxes. A leftover “Email sending” (SMTP) setup, if one was saved earlier, is only a fallback and is no longer shown in Settings. The priority is:
 
 1. the notification mailbox (when Mail is on and that mailbox has a login);
 2. Email sending;

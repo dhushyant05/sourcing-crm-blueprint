@@ -122,7 +122,8 @@ export function IntegrationsSection() {
       <p className="mt-1 text-sm text-ink-500">Only the super admin sees this. Keys are encrypted on the server, never shown again, and take effect immediately. Anything saved here overrides the server’s .env settings.</p>
       {err && <p className="mt-3 text-sm text-rose-600">{err}</p>}
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
-        {list?.map((v) => <IntegrationCard key={v.provider} v={v} onChange={upd}>{v.provider === 'ai_search' && api.aiIndex ? <div className="-mx-5 -mb-5 border-t border-ink-100 dark:border-ink-800"><AiIndexCard embedded key={`${v.updatedAt}-${v.active}`} /></div> : null}</IntegrationCard>)}
+        {/* Mail server, Email sending and Support email are unused in Settings now: sending and receiving go through Settings → Mailboxes. The API still accepts them. */}
+        {list?.filter((v) => !['mail_server', 'email', 'support_email'].includes(v.provider)).map((v) => <IntegrationCard key={v.provider} v={v} onChange={upd}>{v.provider === 'ai_search' && api.aiIndex ? <div className="-mx-5 -mb-5 border-t border-ink-100 dark:border-ink-800"><AiIndexCard embedded key={`${v.updatedAt}-${v.active}`} /></div> : null}</IntegrationCard>)}
         <section className="card flex items-start gap-3 p-5 text-sm" data-testid="integration-razorpay">
           <CreditCard size={18} className="mt-0.5 text-ink-400" />
           <div><h3 className="font-semibold text-ink-900 dark:text-white">Payment gateway (Razorpay)</h3>
