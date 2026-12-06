@@ -54,7 +54,7 @@ export class PortalStore {
     } catch { return null; }
   }
   // ---- users ----
-  async byId(id: string) { const r = await this.db.get('SELECT * FROM customer_users WHERE id = ?', id); return r ? cu(r) : null; }
+  async byId(id: string, db: Db = this.db) { const r = await db.get('SELECT * FROM customer_users WHERE id = ?', id); return r ? cu(r) : null; }
   async byCustomer(customerId: string) { const r = await this.db.get('SELECT * FROM customer_users WHERE customer_id = ?', customerId); return r ? cu(r) : null; }
   async byPhone(phone: string) { const k = phoneKey(phone); if (!k) return null; const r = await this.db.get('SELECT * FROM customer_users WHERE phone_key = ?', k); return r ? cu(r) : null; }
   async create(customerId: string, b: { name: string; phone: string; email?: string | null }, password: string, by: string | null, db: Db = this.db) {
@@ -64,7 +64,9 @@ export class PortalStore {
     const id = randomUUID();
     await db.run(`INSERT INTO customer_users (id, customer_id, phone, phone_key, name, email, password_hash, must_change_password, issued_by) VALUES (?,?,?,?,?,?,?,true,?)`,
       id, customerId, b.phone.trim().slice(0, 40), k, (b.name || b.phone).trim().slice(0, 120), b.email?.trim().slice(0, 160) || null, await bcrypt.hash(password, 12), by);
-    return (await this.byId(id))!;
+    const login = await this.byId(id, db);
+    if (!login) throw new PortalError('Could not read the new portal login', 500);
+    return login;
   }
   /** Only a VERIFIED email (self-registered with an email OTP) can be used as a login ID; otherwise the mobile number. */
   async byVerifiedEmail(email: string) { const r = await this.db.get('SELECT * FROM customer_users WHERE lower(email) = ? AND email_verified_at IS NOT NULL', email.trim().toLowerCase()); return r ? cu(r) : null; }
