@@ -348,4 +348,24 @@ describe('own email: login details and customer notifications', () => {
     expect((await e.call('sa', 'GET', '/api/mail/admin')).json().data.defaultSender).toBe('sales@sourceeasy.in');
     expect((await e.call('sa', 'GET', '/api/integrations/mail_server')).json().data.active).toBe(true); // still on
   });
+  it('a successful login Test turns Mail on when a mailbox is already connected, then the inbox fills', async () => {
+    const e = await env();
+    // Same situation as live: login + shared Gmail mailbox saved, notifyMailbox set, but the Mail server toggle left off.
+    const g = await e.acct('team@gmail.com', 'google', GPASS);
+    expect((await e.box({ address: 'team@gmail.com', displayName: 'Source Easy', kind: 'SHARED', audience: 'INDIA', catchAll: true, accountId: g.id })).statusCode).toBe(201);
+    await e.call('sa', 'PUT', '/api/integrations/mail_server', { values: { notifyMailbox: 'team@gmail.com' } });
+    expect((await e.call('sa', 'GET', '/api/mail/admin')).json().data.enabled).toBe(false);
+    expect((await e.call('sa', 'GET', '/api/mail/status')).json().data).toMatchObject({ enabled: false, configured: false });
+    expect((await e.call('is', 'GET', '/api/mail/mailboxes')).json().data).toEqual([]);
+    e.gmail.put('INBOX', eml({ from: 'Buyer <buyer@arora.in>', to: 'team@gmail.com', subject: 'TEST after sign-in', id: '<g-on@arora.test>' }));
+    const t = (await e.call('sa', 'POST', `/api/mail/admin/accounts/${g.id}/test`)).json().data;
+    expect(t.ok).toBe(true); expect(t.mailEnabled).toBe(true);
+    expect((await e.call('sa', 'GET', '/api/mail/status')).json().data).toMatchObject({ enabled: true, configured: true });
+    const bid = await idOf(e, 'is', 'team@gmail.com');
+    expect((await e.call('is', 'GET', `/api/mail/threads?mailbox=${bid}&folder=INBOX`)).json().data[0]).toMatchObject({ subject: 'TEST after sign-in' });
+    // Already on: a later Test does not error and leaves it on.
+    const again = (await e.call('sa', 'POST', `/api/mail/admin/accounts/${g.id}/test`)).json().data;
+    expect(again.ok).toBe(true); expect(again.mailEnabled).toBe(true);
+    expect((await e.call('sa', 'GET', '/api/integrations/mail_server')).json().data.active).toBe(true);
+  });
 });

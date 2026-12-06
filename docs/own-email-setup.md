@@ -35,7 +35,7 @@ You can start today with an existing Gmail address, for example the company's `�
    - Turn on 2-Step Verification for the account (https://myaccount.google.com/security).
    - Create an App Password at https://myaccount.google.com/apppasswords (name it "Source Easy").
    - Check that IMAP is enabled in Gmail: Settings → *Forwarding and POP/IMAP*.
-2. **Source Easy → Settings → Integrations → Mail server (own email)**: switch it **on** and save. Leave the domain as `sourceeasy.in`.
+2. **Source Easy → Settings → Integrations → Mail server (own email)**: switch it **on** and save. Leave the domain as `sourceeasy.in`. If you added a login first and Test said “signed in” but the inbox stayed empty, Mail was still off — open Settings → Mailboxes and click **Turn Mail on**, or press Test again after this update (a successful Test now turns Mail on when a mailbox is already connected).
 3. **Settings → Mailboxes → Add login**:
    - Provider **Google (Gmail / Workspace)**.
    - Enter the Gmail address and paste the App Password. Spaces don't matter, and only you type it: nobody else stores it.

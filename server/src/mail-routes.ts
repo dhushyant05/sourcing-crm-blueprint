@@ -11,6 +11,8 @@ import { sanitizeComposerHtml, snippetOf, htmlToText, parseAddressList } from '.
 export interface MailRouteDeps {
   mail: MailService; uploads: UploadStore;
   settings: () => { enabled: boolean; domain: string; notifyMailbox: string | null };
+  /** Turns Mail on (integration mail_server) after a successful login test when a mailbox is already connected. */
+  enableMail?: (by: string) => Promise<void>;
   users: () => User[]; userById: (id: string) => User | undefined;
   readMultipart: (req: FastifyRequest, maxFiles: number) => Promise<{ fields: Record<string, string>; files: Staged[]; err: { status: number; error: string; code: string } | null }>;
   leadRef: (leadId: string) => Promise<string | null>;
@@ -154,6 +156,7 @@ export function registerMail(api: FastifyInstance, d: MailRouteDeps) {
       mailboxes: (await st.mailboxes()).map((b) => ({ ...b, ownerName: userName(b.ownerUserId), memberNames: b.memberIds.map(userName) })),
       staff: users.map((x) => ({ id: x.id, name: x.name, email: x.email, role: x.role })),
       roleOptions: { INDIA: allowedRoles('INDIA'), CHINA: allowedRoles('CHINA') },
+      enabled: d.settings().enabled,
       domain: d.settings().domain,
       notifyMailbox: d.settings().notifyMailbox, defaultSender: (await d.mail.systemMailbox())?.address ?? null,
       audit: audit.map((x: any) => ({ action: x.action, by: userName(x.actor_id), at: x.at, mailboxId: x.mailbox_id, accountId: x.account_id, detail: x.detail })),
@@ -166,7 +169,14 @@ export function registerMail(api: FastifyInstance, d: MailRouteDeps) {
     await st.deleteAccount(by, req.params.id); return { data: { ok: true } };
   });
   api.post<{ Params: { id: string } }>('/api/mail/admin/accounts/:id/test', async (req) => {
-    const by = sa(req); const r = await d.mail.testAccount(req.params.id); await st.audit(by, 'ACCOUNT_TESTED', { accountId: req.params.id }, { ok: r.ok }); return { data: r };
+    const by = sa(req); const r = await d.mail.testAccount(req.params.id); await st.audit(by, 'ACCOUNT_TESTED', { accountId: req.params.id }, { ok: r.ok });
+    // A successful Test used to leave Mail switched off if the Integrations toggle was never flipped, so the inbox stayed empty.
+    let mailEnabled = d.settings().enabled;
+    if (r.ok && !mailEnabled && d.enableMail) {
+      const linked = (await st.mailboxes()).some((b) => b.accountId === req.params.id && b.enabled);
+      if (linked) { await d.enableMail(by); mailEnabled = true; await d.mail.tick([req.params.id]).catch(() => undefined); }
+    }
+    return { data: { ...r, mailEnabled } };
   });
   api.post<{ Body: Record<string, unknown> }>('/api/mail/admin/mailboxes', async (req, reply) => reply.code(201).send({ data: await st.saveMailbox(sa(req), req.body ?? {}, d.userById, d.settings().domain) }));
   api.put<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/mail/admin/mailboxes/:id', async (req) => ({ data: await st.saveMailbox(sa(req), req.body ?? {}, d.userById, d.settings().domain, req.params.id) }));

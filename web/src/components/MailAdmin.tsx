@@ -5,7 +5,7 @@ import { staffReq } from '../catalog/api';
 interface Preset { id: string; label: string; imap: string; smtp: string; help: string }
 interface Account { id: string; login: string; provider: string; providerLabel: string; servers: { imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; smtpSecurity: string }; enabled: boolean; passwordSaved: boolean; lastOkAt: string | null; lastError: string | null }
 interface Mailbox { id: string; address: string; displayName: string; kind: 'PERSONAL' | 'SHARED'; ownerUserId: string | null; ownerName: string | null; audience: 'INDIA' | 'CHINA'; roles: string[]; memberIds: string[]; accountId: string | null; catchAll: boolean; enabled: boolean }
-interface Admin { presets: Preset[]; accounts: Account[]; mailboxes: Mailbox[]; staff: { id: string; name: string; email: string; role: string }[]; roleOptions: { INDIA: string[]; CHINA: string[] }; domain: string; notifyMailbox: string | null; defaultSender: string | null; audit: { action: string; by: string; at: string; detail: unknown }[] }
+interface Admin { presets: Preset[]; accounts: Account[]; mailboxes: Mailbox[]; staff: { id: string; name: string; email: string; role: string }[]; roleOptions: { INDIA: string[]; CHINA: string[] }; enabled: boolean; domain: string; notifyMailbox: string | null; defaultSender: string | null; audit: { action: string; by: string; at: string; detail: unknown }[] }
 type MbForm = Partial<Mailbox> & { address: string };
 
 const when = (s: string | null) => (s ? new Date(s).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST' : '—');
@@ -27,6 +27,10 @@ export function MailAdmin() {
     <section id="mail-admin" className="card mt-6 p-6" data-testid="mail-admin">
       <h2 className="flex items-center gap-2 font-semibold text-ink-900 dark:text-white"><Mail size={18} className="text-brand-600" />Mailboxes (own email)</h2>
       <p className="mt-1 text-sm text-ink-500">Connect your company mailboxes: an existing Gmail address, or @{d.domain || 'your domain'} addresses at Zoho Mail (India) or Google Workspace. Each login uses an app password, which is stored encrypted and never shown again. Personal mailboxes are private to their owner.</p>
+      {!d.enabled && <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" data-testid="mail-off-banner" role="status">
+        Mail is still switched off, so the inbox stays empty and login emails are not sent — even if a login Test says “signed in”.
+        <button type="button" className="btn-primary mt-2" disabled={busy} data-testid="mail-turn-on" onClick={() => void run(() => staffReq('PUT', '/api/integrations/mail_server', { enabled: true }), 'Mail is on. New mail will appear within a minute.')}>Turn Mail on</button>
+      </div>}
 
       <h3 className="mt-5 text-sm font-semibold text-ink-800 dark:text-ink-100">Mailbox logins</h3>
       <ul className="mt-2 divide-y divide-ink-100 rounded-lg border border-ink-100 dark:divide-ink-800 dark:border-ink-800" data-testid="mail-accounts">
@@ -48,7 +52,7 @@ export function MailAdmin() {
           // Quick start (e.g. one Gmail address): a shared India inbox for this address that catches all mail and sends system email.
           if (!acc.id && acc.inbox && !d.mailboxes.some((b) => b.address === r.data.login)) {
             await staffReq('POST', '/api/mail/admin/mailboxes', { address: r.data.login, displayName: 'Source Easy', kind: 'SHARED', audience: 'INDIA', catchAll: !d.mailboxes.some((b) => b.catchAll), accountId: r.data.id });
-            if (!d.notifyMailbox) await staffReq('PUT', '/api/integrations/mail_server', { values: { notifyMailbox: r.data.login } });
+            await staffReq('PUT', '/api/integrations/mail_server', { enabled: true, values: { notifyMailbox: d.notifyMailbox || r.data.login } });
           }
         }, 'Login saved').then((ok) => ok && setAcc(null)); }} data-testid="mail-account-form">
         <label className="label">Provider<select className="input mt-1" value={acc.provider} onChange={(e) => setAcc({ ...acc, provider: e.target.value })}>{d.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
