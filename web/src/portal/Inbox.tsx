@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { desktopNotify, playPortalBell, portalMuted, setPortalMuted, setupAlerts } from '../lib/live';
 import { AlertCircle, Bell, BellRing, CheckCheck, ChevronRight, ClipboardList, Clock3, CreditCard, Factory, FileText, MessageCircle, Package, Truck, Volume2, VolumeX } from 'lucide-react';
 import type { PortalApi, PortalDashboard, PortalManufacturer, PortalNotification, PortalTarget } from './api';
+import { DASH_CARDS, cardHref } from './dashLinks';
 import { openSupportWidget } from '../support/open-support';
 
 const ago = (s: string) => {
@@ -142,23 +143,27 @@ export function Dashboard({ api, go, refreshKey }: { api: PortalApi; go: (h: str
   const [d, setD] = useState<PortalDashboard | null>(null), [err, setErr] = useState(false);
   useEffect(() => { api.dashboard().then((x) => { setD(x); setErr(false); }).catch(() => setErr(true)); }, [api, refreshKey]);
   if (err && !d) return null;
-  const cards: [string, number | undefined, typeof Bell, string][] = [
-    ['Open requests', d?.summary.openRequests, ClipboardList, 'text-brand-700 bg-brand-50'],
-    ['Awaiting your action', d?.summary.awaitingAction, AlertCircle, 'text-amber-700 bg-amber-50'],
-    ['Quotes to review', d?.summary.quotesToReview, FileText, 'text-violet-700 bg-violet-50'],
-    ['Orders in progress', d?.summary.ordersInProgress, Package, 'text-emerald-700 bg-emerald-50'],
-    ['Shipments', d?.summary.shipments, Truck, 'text-sky-700 bg-sky-50'],
-  ];
+  const tone: Record<string, string> = {
+    openRequests: 'text-brand-700 bg-brand-50', awaitingAction: 'text-amber-700 bg-amber-50', quotesToReview: 'text-violet-700 bg-violet-50',
+    ordersInProgress: 'text-emerald-700 bg-emerald-50', shipments: 'text-sky-700 bg-sky-50',
+  };
+  const icon = { openRequests: ClipboardList, awaitingAction: AlertCircle, quotesToReview: FileText, ordersInProgress: Package, shipments: Truck };
   return (
     <div className="space-y-4" data-testid="portal-dashboard">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {cards.map(([label, n, I, tone]) => (
-          <div key={label} className="rounded-2xl border border-ink-100 bg-white p-3 shadow-sm" data-testid="portal-summary-card">
-            <span className={`grid h-8 w-8 place-items-center rounded-lg ${tone}`}><I size={16} /></span>
-            <div className="mt-2 text-2xl font-semibold tabular-nums text-ink-900">{n ?? '–'}</div>
-            <div className="text-xs leading-tight text-ink-500">{label}</div>
-          </div>
-        ))}
+        {DASH_CARDS.map((c) => {
+          const n = d?.summary[c.key], I = icon[c.key], href = d ? cardHref(d.cardLinks?.[c.key] ?? { filter: c.filter }) : undefined;
+          return (
+            <button key={c.key} type="button" disabled={!href} onClick={() => href && go(href)}
+              data-testid={`portal-summary-card-${c.filter}`} data-href={href}
+              aria-label={n == null ? c.label : `${c.label}: ${n}. Open ${n === 1 ? 'it' : 'the list'}.`}
+              className="rounded-2xl border border-ink-100 bg-white p-3 text-left shadow-sm transition hover:border-brand-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-default enabled:cursor-pointer">
+              <span className={`grid h-8 w-8 place-items-center rounded-lg ${tone[c.key]}`}><I size={16} /></span>
+              <div className="mt-2 text-2xl font-semibold tabular-nums text-ink-900">{n ?? '–'}</div>
+              <div className="text-xs leading-tight text-ink-500">{c.label}</div>
+            </button>
+          );
+        })}
       </div>
       {!!d?.actionNeeded.length && (
         <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4" data-testid="portal-action-needed">

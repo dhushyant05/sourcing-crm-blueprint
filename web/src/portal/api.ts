@@ -15,8 +15,10 @@ export interface PortalRequest { id: string; type: 'SOURCING'; reference: string
 export interface PortalManufacturer { details: { field: string; label: string; value: string }[]; sharedAt: string }
 export type PortalTarget = { kind: 'request' | 'premium' | 'shipping' | 'support' | 'home'; id: string | null };
 export interface PortalNotification { id: string; template: string; title: string; body: string; reference: string | null; target: PortalTarget; link: string; createdAt: string; read: boolean }
+export type DashCardLink = { filter: 'open' | 'action' | 'quotes' | 'orders' | 'ships'; target: PortalTarget | null };
 export interface PortalDashboard {
   summary: { openRequests: number; awaitingAction: number; quotesToReview: number; ordersInProgress: number; shipments: number };
+  cardLinks: Record<'openRequests' | 'awaitingAction' | 'quotesToReview' | 'ordersInProgress' | 'shipments', DashCardLink>;
   actionNeeded: { kind: string; title: string; detail: string; reference: string | null; target: PortalTarget; at: string | null }[];
   activity: { at: string; text: string; reference: string | null; target: PortalTarget }[];
   premium: { id: string; reference: string; product: string; status: string; statusLabel: string; paymentStatus: 'FREE' | 'PAID' | 'DUE' | 'REFUNDED' | 'CANCELLED'; createdAt: string }[];
