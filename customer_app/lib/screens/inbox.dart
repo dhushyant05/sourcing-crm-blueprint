@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../dash_links.dart';
 import '../format.dart';
 import '../notifications.dart';
 import '../push.dart';
@@ -13,9 +14,11 @@ NotifTarget? targetOf(Object? t) => t is Map ? NotifTarget.parse(t['kind'], t['i
 /// Customer dashboard (signed-in Home): summary cards, "Action needed", Source a product payment status and recent
 /// activity. Everything comes from /api/portal/dashboard, scoped by the server to this customer's own records.
 class DashboardPanel extends StatefulWidget {
-  const DashboardPanel({super.key, required this.api, required this.onOpen, this.refresh = 0});
+  const DashboardPanel({super.key, required this.api, required this.onOpen, this.onCard, this.refresh = 0});
   final PortalApi api;
   final OpenTarget onOpen;
+  /// Summary card: one item opens it, several open the filtered list.
+  final void Function(CardNav nav)? onCard;
   /// Bump to reload (live updates, pull to refresh).
   final int refresh;
   @override
@@ -43,23 +46,36 @@ class _DashboardPanelState extends State<DashboardPanel> {
     final activity = ((d['activity'] as List?) ?? []).cast<Json>();
     final premium = ((d['premium'] as List?) ?? []).cast<Json>();
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    Widget card(String k, String label, Object? n, IconData icon, Color c) => Container(
-          key: Key('dash-$k'), width: 116, margin: const EdgeInsets.only(right: 8), padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: c.withValues(alpha: .08), borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: .18))),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(icon, size: 18, color: c), const SizedBox(height: 6),
-            Text('${n ?? 0}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-            Text(label, maxLines: 2, style: TextStyle(fontSize: 11.5, color: muted, height: 1.2)),
-          ]));
+    Widget card(String k, String key, String label, Object? n, IconData icon, Color c) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Material(
+            color: c.withValues(alpha: .08),
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              key: Key('dash-$k'),
+              borderRadius: BorderRadius.circular(16),
+              onTap: widget.onCard == null ? null : () => widget.onCard!(cardNav(d, key)),
+              child: Container(
+                width: 116, padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: c.withValues(alpha: .18))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(icon, size: 18, color: c), const SizedBox(height: 6),
+                  Text('${n ?? 0}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  Text(label, maxLines: 2, style: TextStyle(fontSize: 11.5, color: muted, height: 1.2)),
+                ]),
+              ),
+            ),
+          ),
+        );
     return Column(key: const Key('dashboard'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Your dashboard', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
       SizedBox(height: 118, child: ListView(scrollDirection: Axis.horizontal, children: [
-        card('open', 'Open requests', s['openRequests'], Icons.inventory_2_outlined, brand),
-        card('action', 'Awaiting your action', s['awaitingAction'], Icons.pending_actions_outlined, accent),
-        card('quotes', 'Quotes to review', s['quotesToReview'], Icons.request_quote_outlined, const Color(0xFF7C3AED)),
-        card('orders', 'Orders in progress', s['ordersInProgress'], Icons.precision_manufacturing_outlined, const Color(0xFF0E7490)),
-        card('ships', 'Shipments', s['shipments'], Icons.local_shipping_outlined, success),
+        card('open', 'openRequests', 'Open requests', s['openRequests'], Icons.inventory_2_outlined, brand),
+        card('action', 'awaitingAction', 'Awaiting your action', s['awaitingAction'], Icons.pending_actions_outlined, accent),
+        card('quotes', 'quotesToReview', 'Quotes to review', s['quotesToReview'], Icons.request_quote_outlined, const Color(0xFF7C3AED)),
+        card('orders', 'ordersInProgress', 'Orders in progress', s['ordersInProgress'], Icons.precision_manufacturing_outlined, const Color(0xFF0E7490)),
+        card('ships', 'shipments', 'Shipments', s['shipments'], Icons.local_shipping_outlined, success),
       ])),
       if (action.isNotEmpty) ...[
         const SizedBox(height: 12),

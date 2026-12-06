@@ -27,6 +27,17 @@ describe('customer notification centre', () => {
     const dash = (await e.as(e.cust.token, 'GET', '/api/portal/dashboard')).json().data;
     expect(dash.summary.quotesToReview).toBe(1);
     expect(dash.actionNeeded.some((a: any) => a.kind === 'QUOTE' && a.target.id === e.lead.id)).toBe(true);
+    expect(dash.cardLinks.quotesToReview).toEqual({ filter: 'quotes', target: { kind: 'request', id: e.lead.id } });
+    expect(dash.cardLinks.awaitingAction).toEqual({ filter: 'action', target: { kind: 'request', id: e.lead.id } });
+    // A second quote waiting → cards go to the filtered list, not a single request.
+    await e.call('ia', 'POST', `/api/leads/${e.lead.id}/assign`, { office: 'CHINA', assignedTo: e.ids.cs });
+    const q2 = (await e.call('cs', 'POST', `/api/leads/${e.lead.id}/quotes`, { newSupplier: { ...SUP, name: 'Other Mill' }, product: 'Thing 2', unitPrice: '4', currency: 'CNY' })).json().data;
+    await e.call('cs', 'POST', `/api/leads/${e.lead.id}/assign`, { office: 'INDIA' });
+    await e.call('ia', 'PUT', `/api/quotes/${q2.id}/customer`, { qty: 80, unitPrice: 60 });
+    await e.call('ia', 'POST', `/api/quotes/${q2.id}/status`, { status: 'SENT' });
+    const dash2 = (await e.as(e.cust.token, 'GET', '/api/portal/dashboard')).json().data;
+    expect(dash2.summary.quotesToReview).toBe(2);
+    expect(dash2.cardLinks.quotesToReview).toEqual({ filter: 'quotes', target: null });
     // The customer-facing payloads never carry supplier identity or China prices.
     expect(JSON.stringify(inbox)).not.toContain(SUP.name);
     expect(JSON.stringify(dash)).not.toContain(SUP.name);

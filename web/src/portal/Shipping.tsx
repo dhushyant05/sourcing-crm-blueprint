@@ -54,8 +54,9 @@ function FilePicker({ f, label }: { f: ReturnType<typeof useFiles>; label: strin
   );
 }
 
-export function ShippingList({ list, go }: { list: PortalShipping[] | null; go: (h: string) => void }) {
-  if (!list?.length) return null;
+export function ShippingList({ list, go, empty }: { list: PortalShipping[] | null; go: (h: string) => void; empty?: string }) {
+  if (list === null) return null;
+  if (!list.length) return empty ? <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">{empty}</div> : null;
   return (
     <section className="space-y-3">
       <h2 className="font-semibold text-ink-900">Shipping requests</h2>

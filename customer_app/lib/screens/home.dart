@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../background_alerts.dart';
+import '../dash_links.dart';
 import '../draggable_bubble.dart';
 import '../greetings.dart';
 import '../notifications.dart';
@@ -34,6 +35,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   PortalApi get api => widget.session.api;
   int _tab = 0;
+  String? _listFilter;
   List<Json>? _reqs, _ships;
   Json? _premium;
   String? _err;
@@ -105,6 +107,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Deep link from a notification (in-app list, phone notification or push) to the right screen.
+  void _openCard(CardNav nav) {
+    if (nav.opensItem && nav.target != null) { openTarget(nav.target!); return; }
+    setState(() { _listFilter = nav.filter; _tab = nav.filter == 'ships' ? 2 : 1; });
+  }
+
   Future<void> openTarget(NotifTarget t) async {
     if (!mounted) return;
     switch (t.kind) {
@@ -228,17 +235,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
   }
 
-  Widget _list(List<Json>? items, Widget Function(Json) tile, String empty) => RefreshIndicator(
+  Widget _list(List<Json>? items, Widget Function(Json) tile, String empty) {
+    final filter = _listFilter;
+    final shown = items == null || filter == null ? items
+        : items.where((r) => _tab == 2 ? shippingMatchesFilter(r, filter) : requestMatchesFilter(r, filter)).toList();
+    final emptyMsg = filter != null ? 'No ${(dashFilterLabels[filter] ?? filter).toLowerCase()} right now.' : empty;
+    return RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
           if (_tab == 1) GreetingBanner(api: api, store: widget.session.store),
-          if (_tab == 1) ..._premiumTiles(),
-          if (_err != null && items == null) ErrorRetry(_err!, _refresh)
-          else if (items == null) const SizedBox(height: 240, child: SeSkeletonList(rows: 4))
-          else if (items.isEmpty) SeEmpty(icon: Icons.inbox_outlined, message: empty)
-          else ...items.map(tile),
+          if (_tab == 1 && filter == null) ..._premiumTiles(),
+          if (filter != null) Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Align(alignment: Alignment.centerLeft, child: InputChip(
+              key: const Key('dash-filter-chip'),
+              label: Text(dashFilterLabels[filter] ?? filter),
+              deleteIcon: const Icon(Icons.close, size: 18, key: Key('dash-filter-clear')),
+              onDeleted: () => setState(() => _listFilter = null),
+            )),
+          ),
+          if (_err != null && shown == null) ErrorRetry(_err!, _refresh)
+          else if (shown == null) const SizedBox(height: 240, child: SeSkeletonList(rows: 4))
+          else if (shown.isEmpty) SeEmpty(icon: Icons.inbox_outlined, message: emptyMsg)
+          else ...shown.map(tile),
         ]),
       );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -257,7 +279,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ])],
       ),
       body: Stack(children: [IndexedStack(index: _tab, children: [
-        MarketplaceTab(api: api, signedIn: true, onRefresh: _refresh, header: DashboardPanel(api: api, refresh: _dash, onOpen: openTarget)),
+        MarketplaceTab(api: api, signedIn: true, onRefresh: _refresh, header: DashboardPanel(api: api, refresh: _dash, onOpen: openTarget, onCard: _openCard)),
         _list(_reqs, (r) => RequestTile(r, onTap: () => _open(RequestDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No requests yet. Tap “New request” to tell us what you need.'),
         _list(_ships, (r) => ShippingTile(r, onTap: () => _open(ShippingDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No shipping requests yet.'),
         NotificationsList(center: _notif, onOpen: openTarget, header: [

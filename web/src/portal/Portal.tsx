@@ -11,6 +11,7 @@ import { PremiumDetail, PremiumList, PremiumNew, Register } from './Premium';
 import { signup, type SignupStatus } from '../premium/api';
 import { takePrefill } from '../components/RequestGate';
 import { Dashboard, ManufacturerCard, PortalBell } from './Inbox';
+import { DASH_FILTER_LABEL, isDashFilter, requestMatchesFilter, shippingMatchesFilter, type DashFilter } from './dashLinks';
 import { openSupportWidget } from '../support/open-support';
 
 // Customer portal (English only, mobile-first). Separate login from the staff app; every call goes to /api/portal/*.
@@ -27,16 +28,22 @@ const btn = 'inline-flex min-h-[48px] items-center justify-center gap-2 rounded-
 const primary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 const ghost = `${btn} border border-ink-200 text-ink-700 hover:bg-ink-50`;
 
-type View = { name: 'premium' } | { name: 'premiumNew'; service?: 'FIND_SUPPLIER' | 'SOURCE_PRODUCT' } | { name: 'premiumDetail'; id: string } | { name: 'home' } | { name: 'new' } | { name: 'request'; id: string } | { name: 'newShipping' } | { name: 'shipping'; id: string } | { name: 'alerts' } | { name: 'support' };
+type View = { name: 'premium' } | { name: 'premiumNew'; service?: 'FIND_SUPPLIER' | 'SOURCE_PRODUCT' } | { name: 'premiumDetail'; id: string } | { name: 'home'; filter?: DashFilter } | { name: 'new' } | { name: 'request'; id: string; focus?: string } | { name: 'newShipping' } | { name: 'shipping'; id: string; focus?: string } | { name: 'alerts' } | { name: 'support' };
 const fromHash = (): View => {
-  const h = location.hash, m = /^#\/r\/([\w-]+)$/.exec(h), s = /^#\/s\/([\w-]+)$/.exec(h), p = /^#\/premium\/([\w-]+)(\?.*)?$/.exec(h);
+  const raw = location.hash || '#/';
+  const qAt = raw.indexOf('?');
+  const h = qAt >= 0 ? raw.slice(0, qAt) : raw;
+  const q = new URLSearchParams(qAt >= 0 ? raw.slice(qAt + 1) : '');
+  const focus = q.get('focus') || undefined;
+  const filter = isDashFilter(q.get('filter') ?? undefined) ? q.get('filter') as DashFilter : undefined;
+  const m = /^#\/r\/([\w-]+)$/.exec(h), s = /^#\/s\/([\w-]+)$/.exec(h), p = /^#\/premium\/([\w-]+)$/.exec(h);
   if (h === '#/premium') return { name: 'premium' };
   if (h === '#/premium/new') return { name: 'premiumNew' };
   if (h === '#/premium/new/find-supplier') return { name: 'premiumNew', service: 'SOURCE_PRODUCT' };
   if (h === '#/premium/new/source-product' || h === '#/premium/new') return { name: 'premiumNew', service: 'SOURCE_PRODUCT' };
   if (p && p[1] !== 'new') return { name: 'premiumDetail', id: p[1] };
   if (h === '#/support') return { name: 'support' };
-  return h === '#/alerts' ? { name: 'alerts' } : h === '#/s/new' ? { name: 'newShipping' } : s ? { name: 'shipping', id: s[1] } : m ? { name: 'request', id: m[1] } : h === '#/new' ? { name: 'new' } : { name: 'home' };
+  return h === '#/alerts' ? { name: 'alerts' } : h === '#/s/new' ? { name: 'newShipping' } : s ? { name: 'shipping', id: s[1], focus } : m ? { name: 'request', id: m[1], focus } : h === '#/new' ? { name: 'new' } : { name: 'home', filter };
 };
 
 function Brand() { return <a href="/" className="flex items-center gap-2"><img src="/brand/mark.png" alt="" className="h-8 w-8 object-contain" /><span className="font-semibold text-ink-900">Source Easy</span><span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">Customer portal</span></a>; }
@@ -136,8 +143,24 @@ function Progress({ r }: { r: PortalRequest }) {
   );
 }
 
-function Home({ list, ships, go, api, refreshKey }: { list: PortalRequest[] | null; ships: PortalShipping[] | null; go: (h: string) => void; api: PortalApi; refreshKey: number }) {
+function FilterChip({ filter, onClear }: { filter?: DashFilter; onClear: () => void }) {
+  if (!filter) return null;
+  return (
+    <div className="flex items-center gap-2" data-testid="portal-filter-chip">
+      <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-sm font-medium text-brand-800">
+        {DASH_FILTER_LABEL[filter]}
+        <button type="button" aria-label="Clear filter" onClick={onClear} className="ml-1 grid h-5 w-5 place-items-center rounded-full hover:bg-brand-100" data-testid="portal-filter-clear"><X size={12} /></button>
+      </span>
+    </div>
+  );
+}
+
+function Home({ list, ships, go, api, refreshKey, filter }: { list: PortalRequest[] | null; ships: PortalShipping[] | null; go: (h: string) => void; api: PortalApi; refreshKey: number; filter?: DashFilter }) {
+  const shown = list && filter ? list.filter((r) => requestMatchesFilter(r, filter)) : list;
+  const shownShips = ships && filter ? ships.filter((r) => shippingMatchesFilter(r, filter)) : ships;
   const waiting = (list ?? []).filter((r) => r.quotesWaiting > 0), fqWaiting = (ships ?? []).filter((r) => r.quoteWaiting).length, info = (ships ?? []).filter((r) => r.canReply).length;
+  const hideSourcing = filter === 'ships';
+  const hideShipping = filter === 'quotes' || filter === 'orders';
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
@@ -147,14 +170,15 @@ function Home({ list, ships, go, api, refreshKey }: { list: PortalRequest[] | nu
           <button onClick={() => go('#/premium/new/source-product')} className={ghost} data-testid="portal-source-product"><Package size={18} />Source a product</button></div>
       </div>
       <Dashboard api={api} go={go} refreshKey={refreshKey} />
-      <h2 className="pt-1 text-lg font-semibold text-ink-900">Sourcing requests</h2>
-      {(fqWaiting > 0 || info > 0) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-shipping-waiting">{[fqWaiting && `${fqWaiting} freight quote${fqWaiting > 1 ? 's' : ''} waiting for your decision`, info && `${info} shipping request${info > 1 ? 's need' : ' needs'} more information`].filter(Boolean).join(' · ')}.</div>}
-      {waiting.length > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-waiting">{waiting.length === 1 ? 'A quote is waiting for your decision.' : `${waiting.length} quotes are waiting for your decision.`}</div>}
-      {list === null ? <p className="text-sm text-ink-400">Loading…</p> : list.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">No requests yet. Tap “New request” to tell us what you need.</div>
+      <FilterChip filter={filter} onClear={() => go('#/')} />
+      {!hideSourcing && <h2 className="pt-1 text-lg font-semibold text-ink-900">Sourcing requests</h2>}
+      {!filter && (fqWaiting > 0 || info > 0) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-shipping-waiting">{[fqWaiting && `${fqWaiting} freight quote${fqWaiting > 1 ? 's' : ''} waiting for your decision`, info && `${info} shipping request${info > 1 ? 's need' : ' needs'} more information`].filter(Boolean).join(' · ')}.</div>}
+      {!filter && waiting.length > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="portal-waiting">{waiting.length === 1 ? 'A quote is waiting for your decision.' : `${waiting.length} quotes are waiting for your decision.`}</div>}
+      {hideSourcing ? null : shown === null ? <p className="text-sm text-ink-400">Loading…</p> : shown.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">{filter ? `No ${DASH_FILTER_LABEL[filter].toLowerCase()} right now.` : 'No requests yet. Tap “New request” to tell us what you need.'}</div>
       ) : (
         <ul className="space-y-3" data-testid="portal-list">
-          {list.map((r) => (
+          {shown.map((r) => (
             <li key={r.id}><button onClick={() => go(`#/r/${r.id}`)} className="w-full rounded-2xl border border-ink-100 bg-white p-4 text-left shadow-sm hover:border-brand-200">
               <div className="flex items-center justify-between gap-2"><span className="font-mono text-sm font-semibold text-brand-700">{r.reference}</span>
                 <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${r.closed ? 'bg-ink-100 text-ink-500' : 'bg-brand-50 text-brand-700'}`}>{r.closed ? 'Closed' : stageLabel(r.stage)}</span></div>
@@ -165,7 +189,7 @@ function Home({ list, ships, go, api, refreshKey }: { list: PortalRequest[] | nu
           ))}
         </ul>
       )}
-      <ShippingList list={ships} go={go} />
+      {!hideShipping && <ShippingList list={shownShips} go={go} empty={filter ? `No ${DASH_FILTER_LABEL[filter].toLowerCase()} right now.` : undefined} />}
     </div>
   );
 }
@@ -247,11 +271,16 @@ function QuoteCard({ q, api, reasons, onChange }: { q: PortalQuote; api: PortalA
   );
 }
 
-function Detail({ api, id, back, reasons }: { api: PortalApi; id: string; back: () => void; reasons: string[] }) {
+function Detail({ api, id, back, reasons, focus }: { api: PortalApi; id: string; back: () => void; reasons: string[]; focus?: string }) {
   const [r, setR] = useState<PortalRequest | null>(null), [err, setErr] = useState<string | null>(null);
   const load = useCallback(() => api.request(id).then(setR).catch((x) => setErr((x as Error).message)), [api, id]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const h = (e: Event) => { if ((e as CustomEvent).detail === id) void load(); }; addEventListener('portal-change', h); return () => removeEventListener('portal-change', h); }, [id, load]);
+  useEffect(() => {
+    if (!focus || !r) return;
+    const el = document.getElementById(focus === 'quote' ? 'portal-quotes' : focus === 'order' ? 'portal-orders' : '');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [focus, id, r]);
   if (err) return <div className="space-y-3"><button onClick={back} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button><p className="text-sm text-rose-600">{err}</p></div>;
   if (!r) return <p className="text-sm text-ink-400">Loading…</p>;
   return (
@@ -261,8 +290,8 @@ function Detail({ api, id, back, reasons }: { api: PortalApi; id: string; back: 
         <div className="mt-1 text-sm text-ink-500">{[r.quantity && `${r.quantity} ${r.unit ?? ''}`, r.deliveryCity && `to ${r.deliveryCity}`, r.targetPrice && `target ${r.targetPrice.amount} ${r.targetPrice.currency}`].filter(Boolean).join(' · ')}</div></div>
       {r.closed ? <p className="rounded-xl bg-ink-50 p-3 text-sm text-ink-600">This request is closed.</p> : <Progress r={r} />}
       <ManufacturerCard m={r.manufacturer} />
-      {!!r.quotes?.length && <section><h2 className="mb-2 font-semibold text-ink-900">Quotes</h2><div className="space-y-3">{r.quotes.map((q) => <QuoteCard key={q.id} q={q} api={api} reasons={reasons} onChange={setR} />)}</div></section>}
-      {!!r.orders?.length && <section><h2 className="mb-2 font-semibold text-ink-900">Order</h2><div className="space-y-3">{r.orders.map((o) => (
+      {!!r.quotes?.length && <section id="portal-quotes" data-testid="portal-quotes"><h2 className="mb-2 font-semibold text-ink-900">Quotes</h2><div className="space-y-3">{r.quotes.map((q) => <QuoteCard key={q.id} q={q} api={api} reasons={reasons} onChange={setR} />)}</div></section>}
+      {!!r.orders?.length && <section id="portal-orders" data-testid="portal-orders"><h2 className="mb-2 font-semibold text-ink-900">Order</h2><div className="space-y-3">{r.orders.map((o) => (
         <div key={o.id} className="rounded-xl border border-ink-100 p-4 text-sm" data-testid="portal-order">
           <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-ink-900"><Package size={16} />{o.product}</span><span className="font-semibold">{inr(o.value)}</span></div>
           <div className="mt-1 text-ink-500">{o.qty} units · {PAY[o.paymentStatus] ?? o.paymentStatus}</div>
@@ -339,7 +368,7 @@ export function Portal() {
       </header>
       <main className="mx-auto max-w-3xl px-4 py-6">
         {flash && <div role="status" className="mb-4 flex items-center gap-2 rounded-xl bg-accent-50 p-3 text-sm text-accent-800"><CheckCircle2 size={16} />{flash}<button className="ml-auto" aria-label="Dismiss" onClick={() => setFlash(null)}><X size={14} /></button></div>}
-        {view.name === 'home' && <><PortalGreeting api={api} /><Home list={list} ships={ships} go={go} api={api} refreshKey={tick} /></>}
+        {view.name === 'home' && <><PortalGreeting api={api} /><Home list={list} ships={ships} go={go} api={api} refreshKey={tick} filter={view.filter} /></>}
         {view.name === 'alerts' && <NotifyPrefs api={api} back={() => go('#/')} />}
         {view.name === 'newShipping' && <NewShipping api={api} cancel={() => go('#/')} done={(r) => { setFlash(`Shipping request ${r.reference} sent. Our team will review it.`); void refresh(); go(`#/s/${r.id}`); }} />}
         {view.name === 'shipping' && <ShippingDetail api={api} id={view.id} reasons={reasons} back={() => go('#/')} />}
@@ -347,7 +376,7 @@ export function Portal() {
         {view.name === 'premium' && <PremiumList go={go} />}
         {view.name === 'premiumNew' && <PremiumNew go={go} service={view.service} />}
         {view.name === 'premiumDetail' && <PremiumDetail id={view.id} go={go} />}
-        {view.name === 'request' && <Detail api={api} id={view.id} reasons={reasons} back={() => go('#/')} />}
+        {view.name === 'request' && <Detail api={api} id={view.id} reasons={reasons} focus={view.focus} back={() => go('#/')} />}
       </main>
       <SupportWidget mode="portal" />
     </div>

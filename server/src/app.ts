@@ -3260,23 +3260,25 @@ export async function buildApp(o: AppOptions) {
       const c = req.customer!;
       const action: { kind: string; title: string; detail: string; reference: string | null; target: { kind: string; id: string }; at: string | null }[] = [];
       const activity: { at: string; text: string; reference: string | null; target: { kind: string; id: string } }[] = [];
+      const openT: { kind: string; id: string }[] = [], quoteT: { kind: string; id: string }[] = [], orderT: { kind: string; id: string }[] = [], shipT: { kind: string; id: string }[] = [];
+      const one = <T,>(xs: T[]) => xs.length === 1 ? xs[0]! : null;
       let openRequests = 0, quotesToReview = 0, ordersInProgress = 0, shipments = 0;
       for (const id of await ownLeadIds(c)) {
         const l = await leadDb.get(id); if (!l) continue;
         const r = await portalRequest(l, false), ref = (l.leadRef as string) ?? null;
-        if (!r.closed) openRequests++;
+        if (!r.closed) { openRequests++; openT.push({ kind: 'request', id }); }
         const qs = await quotes.list(id);
-        qs.forEach((q, i) => { if (q.status === 'SENT' && q.cq) { quotesToReview++; action.push({ kind: 'QUOTE', title: `Review quote ${ref ?? 'Quote'}-Q${i + 1}`, detail: String(l.productInterest ?? ''), reference: ref, target: { kind: 'request', id }, at: q.sentAt ?? null }); } });
+        qs.forEach((q, i) => { if (q.status === 'SENT' && q.cq) { quotesToReview++; quoteT.push({ kind: 'request', id }); action.push({ kind: 'QUOTE', title: `Review quote ${ref ?? 'Quote'}-Q${i + 1}`, detail: String(l.productInterest ?? ''), reference: ref, target: { kind: 'request', id }, at: q.sentAt ?? null }); } });
         for (const x of await orders.byLead(id)) {
           if (x.closedAt || x.indiaStatus === 'DELIVERED') continue;
-          ordersInProgress++;
-          const sh = await ships.byOrder(x.id); if (sh && !['DELIVERED', 'PENDING'].includes(String(sh.status))) shipments++;
+          ordersInProgress++; orderT.push({ kind: 'request', id });
+          const sh = await ships.byOrder(x.id); if (sh && !['DELIVERED', 'PENDING'].includes(String(sh.status))) { shipments++; shipT.push({ kind: 'request', id }); }
         }
         for (const e of (await wf.customerEvents(id)).slice(-6)) activity.push({ at: e.at, text: e.text, reference: ref, target: { kind: 'request', id } });
       }
       for (const r of await srs.list({ customerId: c.customerId })) {
         const open = SR_OPEN.includes(r.status as never) || ['BOOKED', 'IN_TRANSIT', 'ARRIVED', 'CUSTOMS', 'CLEARED', 'OUT_FOR_DELIVERY'].includes(r.status);
-        if (open) shipments++;
+        if (open) { shipments++; shipT.push({ kind: 'shipping', id: r.id }); }
         if (r.status === 'NEEDS_INFO') action.push({ kind: 'SHIPPING_INFO', title: `Reply to ${r.ref}`, detail: 'Our team needs more information', reference: r.ref, target: { kind: 'shipping', id: r.id }, at: r.updatedAt ?? null });
         if ((await srs.quotes(r.id)).some((q) => q.status === 'SENT') && r.status === 'QUOTED') action.push({ kind: 'FREIGHT_QUOTE', title: `Accept freight quote for ${r.ref}`, detail: r.goods.slice(0, 120), reference: r.ref, target: { kind: 'shipping', id: r.id }, at: r.updatedAt ?? null });
         for (const e of (await srs.customerEvents(r.id)).slice(-4)) activity.push({ at: e.at, text: e.text, reference: r.ref, target: { kind: 'shipping', id: r.id } });
@@ -3285,12 +3287,19 @@ export async function buildApp(o: AppOptions) {
       for (const p of await o.db.all<any>("SELECT p.id, p.ref, p.product, p.status, p.billing_mode, p.created_at, p.updated_at, p.service_type, EXISTS (SELECT 1 FROM premium_payments x WHERE x.request_id = p.id AND x.purpose = 'INITIAL' AND x.status = 'PAID') AS paid FROM premium_requests p WHERE p.customer_id = ? ORDER BY p.created_at DESC LIMIT 20", c.customerId)) {
         const paymentStatus = p.billing_mode === 'free' ? 'FREE' : p.status === 'REFUNDED' ? 'REFUNDED' : p.paid ? 'PAID' : p.status === 'CANCELLED' ? 'CANCELLED' : 'DUE';
         premium.push({ id: p.id, reference: p.ref, product: p.product, status: p.status, statusLabel: customerStatusLabel(p.service_type === 'SOURCE_PRODUCT' ? 'SOURCE_PRODUCT' : 'FIND_SUPPLIER', p.status), paymentStatus, createdAt: p.created_at });
-        if (!['CLOSED', 'CANCELLED', 'REFUNDED'].includes(p.status)) openRequests++;
+        if (!['CLOSED', 'CANCELLED', 'REFUNDED'].includes(p.status)) { openRequests++; openT.push({ kind: 'premium', id: p.id }); }
         if (p.status === 'AWAITING_PAYMENT' && paymentStatus === 'DUE') action.push({ kind: 'PREMIUM_PAY', title: `Complete payment for ${p.ref}`, detail: String(p.product).slice(0, 120), reference: p.ref, target: { kind: 'premium', id: p.id }, at: p.created_at });
       }
       activity.sort((a, b) => String(b.at).localeCompare(String(a.at)));
       action.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
-      return { data: { summary: { openRequests, awaitingAction: action.length, quotesToReview, ordersInProgress, shipments }, actionNeeded: action.slice(0, 20), activity: activity.slice(0, 15), premium, unread: await notifier.unread(c.id) } };
+      const cardLinks = {
+        openRequests: { filter: 'open', target: one(openT) },
+        awaitingAction: { filter: 'action', target: action.length === 1 ? action[0]!.target : null },
+        quotesToReview: { filter: 'quotes', target: one(quoteT) },
+        ordersInProgress: { filter: 'orders', target: one(orderT) },
+        shipments: { filter: 'ships', target: one(shipT) },
+      };
+      return { data: { summary: { openRequests, awaitingAction: action.length, quotesToReview, ordersInProgress, shipments }, cardLinks, actionNeeded: action.slice(0, 20), activity: activity.slice(0, 15), premium, unread: await notifier.unread(c.id) } };
     });
     /** Orders of the customer's own (portal-visible) sourcing requests that can still get a shipping request. */
     api.get('/api/portal/shippable-orders', async (req) => {
