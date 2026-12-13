@@ -20,7 +20,7 @@ export class AvatarStore {
       const meta = await sharp(buf, { limitInputPixels: 50e6 }).metadata();
       if (!meta.format || !['jpeg', 'png', 'webp', 'gif', 'heif', 'avif'].includes(meta.format)) throw new Error('format');
       out = await sharp(buf, { limitInputPixels: 50e6 }).rotate().resize(256, 256, { fit: 'cover', position: 'attention' }).webp({ quality: 82 }).toBuffer();
-    } catch { throw new BadImage('Upload an image (JPG, PNG, WebP or HEIC)'); }
+    } catch { throw new BadImage('This file is not a supported image. Use JPG, PNG or WebP, up to 5 MB.'); }
     const at = new Date().toISOString();
     await this.db.run('INSERT INTO avatars (user_id, data, updated_at) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', userId, out, at);
     await this.load();

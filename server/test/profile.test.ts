@@ -41,6 +41,28 @@ describe('profile', () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/me/avatar', headers: H(t) })).json().avatarUrl).toBeNull();
     expect((await app.inject({ method: 'GET', url })).statusCode).toBe(404);
   });
+  it('accepts a JPG sent as application/octet-stream (staff app Upload photo), and checks the bytes', async () => {
+    const t = (await login('staff@x.in')).json().token;
+    const jpg = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#08f' } }).jpeg().toBuffer();
+    for (const [type, name] of [['application/octet-stream', 'scaled_logo.jpg'], ['application/octet-stream', 'LOGO.JPG'], ['application/octet-stream', 'image_picker_no_ext'], ['image/jpg', 'logo.jpg']]) {
+      const f = form(jpg, type, name);
+      const r = await app.inject({ method: 'POST', url: '/api/me/avatar', payload: f.payload, headers: { ...f.headers, ...H(t) } });
+      expect(r.statusCode, `${type} ${name}`).toBe(200);
+      expect(r.json().avatarUrl).toMatch(/^\/api\/avatars\//);
+    }
+    const png = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#0f8' } }).png().toBuffer();
+    const webp = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#80f' } }).webp().toBuffer();
+    for (const b of [png, webp]) {
+      const f = form(b, 'application/octet-stream', 'pic');
+      expect((await app.inject({ method: 'POST', url: '/api/me/avatar', payload: f.payload, headers: { ...f.headers, ...H(t) } })).statusCode).toBe(200);
+    }
+    // Not an image, even when the client claims image/jpeg.
+    const fake = form(Buffer.from('this is not an image'), 'image/jpeg', 'logo.jpg');
+    const bad = await app.inject({ method: 'POST', url: '/api/me/avatar', payload: fake.payload, headers: { ...fake.headers, ...H(t) } });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toMatch(/JPG, PNG or WebP/);
+    await app.inject({ method: 'DELETE', url: '/api/me/avatar', headers: H(t) });
+  });
   it('only the super admin sets staff avatars', async () => {
     const ta = (await login('admin@x.in')).json().token, ts = (await login('staff@x.in')).json().token;
     const staffId = (await app.inject({ method: 'GET', url: '/api/me', headers: H(ts) })).json().id;
