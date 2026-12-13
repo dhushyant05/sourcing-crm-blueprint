@@ -448,7 +448,9 @@ export async function buildApp(o: AppOptions) {
     if (!req.isMultipart()) throw new BadImage('multipart/form-data expected');
     const f = await req.file({ limits: { fileSize: AVATAR_MAX_BYTES, files: 1 } });
     if (!f) throw new BadImage('No file');
-    if (!/^image\//.test(f.mimetype)) { f.file.resume(); throw new BadImage('Upload an image (JPG, PNG, WebP or HEIC)'); }
+    // Do not trust the part's Content-Type: the Flutter http client sends every file as
+    // application/octet-stream, so a real JPG from the staff app was rejected here. The bytes are
+    // checked by sharp (magic bytes + decode) in AvatarStore.set.
     const buf = await f.toBuffer();
     if (f.file.truncated) throw new BadImage('Image must be 5 MB or smaller');
     return buf;
