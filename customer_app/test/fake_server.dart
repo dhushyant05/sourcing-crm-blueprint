@@ -32,6 +32,8 @@ class FakeServer {
   int presenceBeats = 0;
   int pollStatus = 200;
   Map<String, dynamic>? dashboard;
+  Map<String, dynamic>? warehouse;
+  final dropTracking = <Map>[];
   Map<String, dynamic> prefs = {'email': true, 'push': true, 'emailAvailable': false, 'pushAvailable': false};
 
   http.Response _j(Object b, [int s = 200]) => http.Response(jsonEncode(b), s, headers: {'content-type': 'application/json'});
@@ -105,6 +107,12 @@ class FakeServer {
     if (p.startsWith('/api/portal/premium/requests/')) return _j({'data': premium.firstWhere((r) => p.endsWith('/${r['id']}'))});
     if (p == '/api/portal/requests') return _j({'data': requests});
     if (p.startsWith('/api/portal/requests/')) return _j({'data': requests.firstWhere((r) => p.endsWith('/${r['id']}'))});
+    if (p == '/api/portal/china-warehouse') return _j({'data': warehouse ?? {'configured': false, 'warehouse': null, 'markingCode': 'SE-ABC234', 'notice': null}});
+    if (p.startsWith('/api/portal/shipping-requests/') && p.endsWith('/tracking')) {
+      final id = p.split('/')[4]; final b = jsonDecode(req.body) as Map; dropTracking.add(b);
+      final r = ships.firstWhere((r) => r['id'] == id); (r['dropShip'] as Map)['chinaTrackingNumber'] = b['chinaTrackingNumber'];
+      return _j({'data': r});
+    }
     if (p == '/api/portal/shipping-requests') return _j({'data': ships});
     if (p.startsWith('/api/portal/shipping-requests/')) return _j({'data': ships.firstWhere((r) => p.endsWith('/${r['id']}'))});
     if (p == '/api/portal/notifications') return _j({'data': {'unread': notifs.where((n) => n['read'] != true).length, 'data': notifs}});

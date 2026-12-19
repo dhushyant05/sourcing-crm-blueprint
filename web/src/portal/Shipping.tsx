@@ -4,6 +4,8 @@ import type { PortalApi, PortalFreightQuote, PortalShippableOrder, PortalShippin
 import { WorkflowTracker } from './Workflow';
 import { PortalHttpError } from './api';
 import { ACCEPT, EXT, MAX_FILES, fmtSize, tooBig } from '../components/EnquiryForm';
+import { DropShipDetail, isDrop } from './DropShip';
+import { Warehouse } from 'lucide-react';
 
 // Customer portal: Shipping Requests (SH-YYMM-NNNN). English only, mobile-first.
 const field = 'min-h-[48px] w-full rounded-xl border border-ink-200 bg-white px-4 text-[16px] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10';
@@ -59,14 +61,14 @@ export function ShippingList({ list, go, empty }: { list: PortalShipping[] | nul
   if (!list.length) return empty ? <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">{empty}</div> : null;
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold text-ink-900">Shipping requests</h2>
+      <h2 className="font-semibold text-ink-900">Trackzy shipping requests</h2>
       <ul className="space-y-3" data-testid="portal-shipping-list">
         {list.map((r) => { const st = srShown(r); return (
           <li key={r.id}><button onClick={() => go(`#/s/${r.id}`)} className="w-full rounded-2xl border border-ink-100 bg-white p-4 text-left shadow-sm hover:border-brand-200">
             <div className="flex items-center justify-between gap-2"><span className="font-mono text-sm font-semibold text-brand-700">{r.reference}</span>
               <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${['REJECTED', 'CANCELLED'].includes(st) ? 'bg-ink-100 text-ink-500' : st === 'NEEDS_INFO' || r.quoteWaiting ? 'bg-amber-50 text-amber-800' : 'bg-brand-50 text-brand-700'}`}>{SR_STATUS[st] ?? st}</span></div>
             <div className="mt-1 flex items-center justify-between gap-2"><span className="line-clamp-2 text-ink-900">{r.goods}</span><ChevronRight size={18} className="shrink-0 text-ink-300" /></div>
-            <div className="mt-1 text-xs text-ink-400">{r.kind === 'SOURCED' ? `Our order ${r.leadReference ?? ''} · ` : 'Your own goods · '}to {r.destCity ?? '—'} · {when(r.createdAt)}</div>
+            <div className="mt-1 text-xs text-ink-400">{isDrop(r) ? 'Trackzy · China Drop & Ship · ' : r.kind === 'SOURCED' ? `Our order ${r.leadReference ?? ''} · ` : 'Trackzy · Your own goods · '}to {r.destCity ?? '—'} · {when(r.createdAt)}</div>
             {r.workflow && <div className="mt-2"><WorkflowTracker flow={r.workflow} compact /></div>}
           </button></li>
         ); })}
@@ -91,7 +93,10 @@ export function NewShipping({ api, done, cancel }: { api: PortalApi; done: (r: P
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="portal-shipping-form">
       <button type="button" onClick={cancel} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button>
-      <h1 className="text-xl font-semibold text-ink-900">New shipping request</h1>
+      <div><span className="inline-flex rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">Trackzy Shipping</span>
+        <h1 className="mt-2 text-xl font-semibold text-ink-900">New shipping request</h1></div>
+      <button type="button" onClick={() => { location.hash = '#/s/drop'; }} data-testid="sr-goto-drop" className="flex w-full items-center gap-3 rounded-xl border border-brand-200 bg-brand-50/60 p-3 text-left text-sm text-brand-800 hover:bg-brand-50">
+        <Warehouse size={20} /><span className="flex-1"><b>Bought on Taobao, 1688, Alibaba or AliExpress?</b> Use China Drop &amp; Ship — send it to our China warehouse.</span></button>
       <div role="radiogroup" aria-label="What are we shipping?" className="grid grid-cols-2 gap-2">
         {([['FREIGHT_ONLY', 'My own goods'], ['SOURCED', 'An order from Source Easy']] as const).map(([k, t]) => (
           <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} data-testid={`sr-kind-${k}`}
@@ -185,7 +190,8 @@ export function ShippingDetail({ api, id, back, reasons }: { api: PortalApi; id:
       <div><div className="flex items-center gap-2"><Ship size={18} className="text-brand-600" /><span className="font-mono text-sm font-semibold text-brand-700">{r.reference}</span>
         {r.leadReference && <span className="text-xs text-ink-400">for order {r.leadReference}</span>}</div>
         <h1 className="mt-1 text-xl font-semibold text-ink-900">{r.goods}</h1>
-        <p className="text-sm text-ink-500">{SR_STATUS[st] ?? st} · {r.kind === 'SOURCED' ? 'Order from Source Easy' : 'Your own goods'}</p></div>
+        <p className="text-sm text-ink-500">{SR_STATUS[st] ?? st} · {isDrop(r) ? 'Trackzy · China Drop & Ship' : r.kind === 'SOURCED' ? 'Order from Source Easy' : 'Trackzy · Your own goods'}</p></div>
+      {isDrop(r) && r.dropShip && <DropShipDetail api={api} r={r} onChange={setR} />}
       {r.workflow ? <WorkflowTracker flow={r.workflow} /> : !closed && <ol className="flex flex-wrap gap-1.5" aria-label="Progress">{STEPS.map((k, i) => <li key={k} className={`rounded-full px-2.5 py-1 text-xs font-medium ${i < si ? 'bg-brand-100 text-brand-700' : i === si ? 'bg-brand-600 text-white' : 'bg-ink-50 text-ink-400'}`} aria-current={i === si ? 'step' : undefined}>{SR_STATUS[k]}</li>)}</ol>}
       {r.canReply && <form onSubmit={reply} className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4" data-testid="sr-reply">
         <p className="text-sm font-medium text-amber-900">Source Easy needs more information</p>

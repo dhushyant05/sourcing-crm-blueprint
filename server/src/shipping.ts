@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db.js';
 import { yymmOf } from './refs.js';
 import { INCOTERMS, SHIP_MODES } from './quotes.js';
+import { randomInt } from 'node:crypto';
 
 export const SR_KINDS = ['SOURCED', 'FREIGHT_ONLY'] as const;
 export const SR_OPEN = ['SUBMITTED', 'UNDER_REVIEW', 'NEEDS_INFO', 'QUOTED'] as const; // before acceptance
@@ -37,6 +38,9 @@ export const SR_CUSTOMER_TEXT: Record<string, (d: Record<string, unknown>) => st
   SR_STAGE: (d) => `Shipment ${STAGE_LABEL[String(d.status)] ?? 'updated'}`,
   SR_REJECTED: () => 'Request declined by Source Easy',
   SR_CANCELLED: () => 'Request cancelled',
+  DS_TRACKING: () => 'China tracking number updated',
+  DS_RECEIVED: () => 'Parcel received at our China warehouse',
+  DS_MEASURED: () => 'Parcel details updated at our China warehouse',
 };
 const srText = (kind: string, d: Record<string, unknown>) => {
   const f = SR_CUSTOMER_TEXT[kind]; if (!f) return null;
@@ -54,6 +58,10 @@ export interface ShippingRequest {
   customerNote: string | null; status: string; question: string | null; carrier: string | null; tracking: string | null; container: string | null;
   etd: string | null; eta: string | null; deliveredAt: string | null; ownerOffice: string; assignedTo: string | null; internalNote: string | null; rejectReason: string | null;
   createdAt: string; updatedAt: string;
+  // China Drop & Ship (service_type CHINA_DROP_SHIP on a FREIGHT_ONLY request)
+  serviceType: string; sourcePlatform: string | null; chinaTrackingNumber: string | null; chinaCourier: string | null; orderReference: string | null;
+  warehouseMarkingCode: string | null; modePreference: string | null; warehouseReceivedAt: string | null; actualWeightKg: number | null;
+  actualDimensionsCm: string | null; warehouseNotes: string | null;
 }
 export interface FreightQuote { id: string; requestId: string; n: number; amount: number; currency: string; mode: string | null; incoterm: string | null; transit: string | null;
   validUntil: string | null; customerNote: string | null; internalCost: number | null; status: string; reasonCode: string | null; reason: string | null; createdBy: string | null; createdAt: string; decidedAt: string | null; revision: number; customerRev: number }
@@ -65,7 +73,11 @@ const row = (r: any): ShippingRequest => ({ id: r.id, ref: r.ref, kind: r.kind, 
   shipperName: r.shipper_name, shipperPhone: r.shipper_phone, pickupAddress: r.pickup_address, pickupCity: r.pickup_city, destCity: r.dest_city, destAddress: r.dest_address, destPincode: r.dest_pincode,
   mode: r.mode, incoterm: r.incoterm, readyDate: d10(r.ready_date), customerNote: r.customer_note, status: r.status, question: r.question, carrier: r.carrier, tracking: r.tracking, container: r.container,
   etd: d10(r.etd), eta: d10(r.eta), deliveredAt: d10(r.delivered_at), ownerOffice: r.owner_office, assignedTo: r.assigned_to, internalNote: r.internal_note, rejectReason: r.reject_reason,
-  createdAt: r.created_at, updatedAt: r.updated_at });
+  createdAt: r.created_at, updatedAt: r.updated_at,
+  serviceType: r.service_type ?? 'STANDARD', sourcePlatform: r.source_platform ?? null, chinaTrackingNumber: r.china_tracking_number ?? null, chinaCourier: r.china_courier ?? null,
+  orderReference: r.order_reference ?? null, warehouseMarkingCode: r.warehouse_marking_code ?? null, modePreference: r.mode_preference ?? null,
+  warehouseReceivedAt: r.warehouse_received_at ? new Date(r.warehouse_received_at).toISOString() : null, actualWeightKg: num(r.actual_weight_kg),
+  actualDimensionsCm: r.actual_dimensions_cm ?? null, warehouseNotes: r.warehouse_notes ?? null });
 const fq = (r: any): FreightQuote => ({ id: r.id, requestId: r.request_id, n: Number(r.n), amount: Number(r.amount), currency: r.currency, mode: r.mode, incoterm: r.incoterm, transit: r.transit,
   validUntil: d10(r.valid_until), customerNote: r.customer_note, internalCost: num(r.internal_cost), status: r.status, reasonCode: r.reason_code, reason: r.reason, createdBy: r.created_by,
   createdAt: r.created_at, decidedAt: r.decided_at , revision: Number(r.revision ?? 1), customerRev: Number(r.customer_rev ?? 1) });
@@ -95,6 +107,60 @@ export function cleanFields(b: Record<string, unknown>, allowed: readonly string
       : str(x, k === 'goods' || k === 'customerNote' || k === 'internalNote' || k === 'pickupAddress' || k === 'destAddress' ? 1000 : 120);
   }
   return v;
+}
+
+
+// ---------------- China Drop & Ship ----------------
+export const DROP_SHIP = 'CHINA_DROP_SHIP';
+export const DROP_PLATFORMS = ['Taobao', '1688', 'Alibaba', 'AliExpress', 'Pinduoduo', 'WeChat / Direct Supplier', 'Other'] as const;
+export const DROP_MODES = ['AIR', 'SEA', 'BOTH'] as const;
+export const isDropShip = (r: { serviceType?: string | null }) => r.serviceType === DROP_SHIP;
+const MARK_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+/** Stable per-customer marking code SE-XXXXXX, generated once by the server (random, never derived from or accepted as contact details). */
+export async function markingCodeFor(db: Db, customerId: string): Promise<string> {
+  const cur = await db.get<{ code: string }>('SELECT code FROM customer_warehouse_marks WHERE customer_id = ?', customerId);
+  if (cur) return cur.code;
+  for (let i = 0; i < 20; i++) {
+    const code = 'SE-' + Array.from({ length: 6 }, () => MARK_ALPHABET[randomInt(MARK_ALPHABET.length)]).join('');
+    await db.run('INSERT INTO customer_warehouse_marks (customer_id, code) VALUES (?, ?) ON CONFLICT DO NOTHING', customerId, code);
+    const got = await db.get<{ code: string }>('SELECT code FROM customer_warehouse_marks WHERE customer_id = ?', customerId);
+    if (got) return got.code;
+  }
+  throw new SrError('Could not create a marking code, please try again', 500);
+}
+const dsStr = (v: unknown, max: number) => { const t = v == null ? '' : String(v).trim(); return t ? t.slice(0, max) : null; };
+/** Validate the China Drop & Ship fields of a customer submission. */
+export function cleanDropShip(b: Record<string, unknown>) {
+  const platform = dsStr(b.sourcePlatform ?? b.platform, 40);
+  if (!platform) throw new SrError('Choose the platform you bought from', 400, 'required');
+  const match = DROP_PLATFORMS.find((p) => p.toLowerCase() === platform.toLowerCase());
+  if (!match) throw new SrError(`Platform must be one of ${DROP_PLATFORMS.join(', ')}`, 400, 'invalid');
+  const pref = dsStr(b.modePreference, 20)?.toUpperCase() ?? null;
+  if (pref && !DROP_MODES.includes(pref as never)) throw new SrError('Shipping mode must be Air, Sea or Quote both', 400, 'invalid');
+  const trk = (v: unknown, what: string) => { const t = dsStr(v, 80); if (t && !/^[\w\s\-\/#.,]{2,80}$/.test(t)) throw new SrError(`${what} looks wrong`, 400, 'invalid'); return t; };
+  return { sourcePlatform: match, chinaTrackingNumber: trk(b.chinaTrackingNumber, 'Tracking number'), chinaCourier: dsStr(b.chinaCourier, 80),
+    orderReference: trk(b.orderReference, 'Order reference'), modePreference: pref };
+}
+export interface ChinaWarehouse {
+  warehouseName: string; contactName: string; chineseAddress: string; englishAddress: string; cityProvince: string; postalCode: string; phone: string; markingInstructions: string;
+}
+export const WAREHOUSE_KEYS = ['warehouseName', 'contactName', 'chineseAddress', 'englishAddress', 'cityProvince', 'postalCode', 'phone', 'markingInstructions'] as const;
+export const WAREHOUSE_SETTING = 'china_warehouse_address';
+export function cleanWarehouse(b: Record<string, unknown>): ChinaWarehouse {
+  const out = {} as ChinaWarehouse;
+  for (const k of WAREHOUSE_KEYS) out[k] = dsStr(b[k], k === 'chineseAddress' || k === 'englishAddress' || k === 'markingInstructions' ? 1000 : 200) ?? '';
+  return out;
+}
+/** Configured = at least one address (Chinese or English) is filled in. Empty by default: never a made-up address. */
+export const warehouseConfigured = (w: ChinaWarehouse | null) => !!w && !!(w.chineseAddress || w.englishAddress);
+export async function readWarehouse(db: Db): Promise<ChinaWarehouse | null> {
+  const r = await db.get<{ value: unknown }>('SELECT value FROM settings WHERE key = ?', WAREHOUSE_SETTING);
+  if (!r) return null;
+  const v = typeof r.value === 'string' ? JSON.parse(r.value) : r.value;
+  return cleanWarehouse((v ?? {}) as Record<string, unknown>);
+}
+export async function writeWarehouse(db: Db, w: ChinaWarehouse) {
+  await db.run('INSERT INTO settings (key, value) VALUES (?, ?::jsonb) ON CONFLICT (key) DO UPDATE SET value = excluded.value', WAREHOUSE_SETTING, JSON.stringify(w));
 }
 
 export class ShippingStore {
@@ -224,6 +290,29 @@ export class ShippingStore {
     }
   }
   async hasAccepted(requestId: string) { return !!(await this.db.get("SELECT 1 FROM freight_quotes WHERE request_id = ? AND status = 'ACCEPTED'", requestId)); }
+
+  /** Store the China Drop & Ship columns on a freshly created FREIGHT_ONLY request. */
+  async setDropShip(id: string, d: { sourcePlatform: string; chinaTrackingNumber: string | null; chinaCourier: string | null; orderReference: string | null; modePreference: string | null; warehouseMarkingCode: string }, db: Db = this.db) {
+    await db.run(`UPDATE shipping_requests SET service_type = ?, source_platform = ?, china_tracking_number = ?, china_courier = ?, order_reference = ?, mode_preference = ?, warehouse_marking_code = ?,
+      mode = COALESCE(mode, ?) WHERE id = ?`, DROP_SHIP, d.sourcePlatform, d.chinaTrackingNumber, d.chinaCourier, d.orderReference, d.modePreference, d.warehouseMarkingCode,
+      d.modePreference === 'AIR' || d.modePreference === 'SEA' ? d.modePreference : null, id);
+    return (await this.getIn(db, id))!;
+  }
+  async updateDropTracking(id: string, d: Record<string, unknown>, db: Db = this.db) {
+    const cols: Record<string, string> = { chinaTrackingNumber: 'china_tracking_number', chinaCourier: 'china_courier', orderReference: 'order_reference' };
+    const ks = Object.keys(d).filter((k) => cols[k]); if (!ks.length) return this.getIn(db, id);
+    await db.run(`UPDATE shipping_requests SET ${ks.map((k) => `${cols[k]} = ?`).join(', ')}, updated_at = now() WHERE id = ? AND deleted_at IS NULL`, ...ks.map((k) => d[k]), id);
+    return this.getIn(db, id);
+  }
+  async updateWarehouseReceipt(id: string, d: { received?: boolean; actualWeightKg?: number | null; actualDimensionsCm?: string | null; warehouseNotes?: string | null; by: string }, db: Db = this.db) {
+    const sets: string[] = [], p: unknown[] = [];
+    if (d.received) { sets.push('warehouse_received_at = COALESCE(warehouse_received_at, now())', 'warehouse_received_by = COALESCE(warehouse_received_by, ?)'); p.push(d.by); }
+    if ('actualWeightKg' in d) { sets.push('actual_weight_kg = ?'); p.push(d.actualWeightKg); }
+    if ('actualDimensionsCm' in d) { sets.push('actual_dimensions_cm = ?'); p.push(d.actualDimensionsCm); }
+    if ('warehouseNotes' in d) { sets.push('warehouse_notes = ?'); p.push(d.warehouseNotes); }
+    if (sets.length) await db.run(`UPDATE shipping_requests SET ${sets.join(', ')}, updated_at = now() WHERE id = ? AND deleted_at IS NULL`, ...p, id);
+    return this.getIn(db, id);
+  }
   // ---- files ----
   async addFiles(requestId: string, fileIds: Array<string | { id: string; kind?: string | null }>, byKind: 'CUSTOMER' | 'STAFF') {
     for (const x of fileIds) {

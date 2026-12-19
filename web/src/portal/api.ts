@@ -27,11 +27,15 @@ export interface PortalDashboard {
 export interface PortalTracking { stage: string; carrier: string | null; tracking: string | null; container: string | null; etd: string | null; eta: string | null; deliveredAt: string | null; shipmentRef: string | null }
 export interface PortalFreightQuote { id: string; label: string; version: number; amount: number; currency: string; mode: string | null; incoterm: string | null; transit: string | null; validUntil: string | null;
   note: string | null; status: 'SENT' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN'; createdAt: string; decidedAt: string | null; canDecide: boolean }
-export interface PortalShipping { id: string; type: 'SHIPPING'; reference: string; kind: 'SOURCED' | 'FREIGHT_ONLY'; status: string; goods: string; quantity: number | null; unit: string | null;
+export interface PortalShipping { id: string; type: 'SHIPPING'; reference: string; kind: 'SOURCED' | 'FREIGHT_ONLY'; serviceType?: 'STANDARD' | 'CHINA_DROP_SHIP'; dropShip?: PortalDropShip; status: string; goods: string; quantity: number | null; unit: string | null;
   destCity: string | null; createdAt: string; leadReference: string | null; quoteWaiting: boolean; tracking: PortalTracking | null; canCancel: boolean; canReply: boolean; workflow?: PortalFlow;
   packages?: number | null; weightKg?: number | null; cbm?: number | null; shipperName?: string | null; shipperPhone?: string | null; pickupAddress?: string | null; pickupCity?: string | null;
   destAddress?: string | null; destPincode?: string | null; mode?: string | null; incoterm?: string | null; readyDate?: string | null; customerNote?: string | null; question?: string | null;
   freightQuotes?: PortalFreightQuote[]; files?: PortalFile[]; timeline?: { at: string; kind: string; text: string }[] }
+export interface PortalWarehouseAddress { warehouseName: string; contactName: string; chineseAddress: string; englishAddress: string; cityProvince: string; postalCode: string; phone: string; markingInstructions: string }
+export interface PortalChinaWarehouse { configured: boolean; warehouse: PortalWarehouseAddress | null; markingCode: string; notice: string | null }
+export interface PortalDropShip { sourcePlatform: string | null; chinaTrackingNumber: string | null; chinaCourier: string | null; orderReference: string | null; markingCode: string; modePreference: string | null;
+  warehouseReceivedAt: string | null; received: boolean; actualWeightKg: number | null; actualDimensionsCm: string | null; warehouseConfigured: boolean; warehouse: PortalWarehouseAddress | null; canUpdateTracking: boolean }
 export interface PortalShippableOrder { id: string; leadReference: string | null; product: string; qty: number }
 export interface PortalNotifyPrefs { email: boolean; push: boolean; emailAvailable: boolean; pushAvailable: boolean }
 export class PortalHttpError extends Error { status: number; code?: string; constructor(msg: string, status: number, code?: string) { super(msg); this.status = status; this.code = code; } }
@@ -80,6 +84,8 @@ export class PortalApi {
   reject(qid: string, reasonCode: string, reason: string) { return this.call<{ data: PortalRequest }>('POST', `/quotes/${encodeURIComponent(qid)}/reject`, { reasonCode, reason }).then((r) => r.data); }
   reasons() { return this.call<{ data: string[] }>('GET', '/reject-reasons').then((r) => r.data); }
   shippingList() { return this.call<{ data: PortalShipping[] }>('GET', '/shipping-requests').then((r) => r.data); }
+  chinaWarehouse() { return this.call<{ data: PortalChinaWarehouse }>('GET', '/china-warehouse').then((r) => r.data); }
+  updateDropTracking(id: string, b: { chinaTrackingNumber?: string; chinaCourier?: string; orderReference?: string }) { return this.call<{ data: PortalShipping }>('PATCH', `/shipping-requests/${encodeURIComponent(id)}/tracking`, b).then((r) => r.data); }
   shipping(id: string) { return this.call<{ data: PortalShipping }>('GET', `/shipping-requests/${encodeURIComponent(id)}`).then((r) => r.data); }
   createShipping(fd: FormData) { return this.call<{ data: PortalShipping }>('POST', '/shipping-requests', fd).then((r) => r.data); }
   replyShipping(id: string, fd: FormData) { return this.call<{ data: PortalShipping }>('POST', `/shipping-requests/${encodeURIComponent(id)}/reply`, fd).then((r) => r.data); }
