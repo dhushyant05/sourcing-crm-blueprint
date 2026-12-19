@@ -3,6 +3,8 @@ import { ArrowLeft, Camera, CheckCircle2, ChevronRight, FileText, ImagePlus, Log
 import { PortalApi, PortalHttpError, portalToken, type PortalMe, type PortalQuote, type PortalRequest } from './api';
 import { ACCEPT, EXT, MAX_FILES, fmtSize, tooBig } from '../components/EnquiryForm';
 import { NewShipping, ShippingDetail, ShippingList } from './Shipping';
+import { NewDropShip } from './DropShip';
+import { Warehouse } from 'lucide-react';
 import { WorkflowTracker } from './Workflow';
 import type { PortalShipping, PortalNotifyPrefs } from './api';
 import { PortalGreeting } from '../greetings/Portal';
@@ -28,7 +30,7 @@ const btn = 'inline-flex min-h-[48px] items-center justify-center gap-2 rounded-
 const primary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 const ghost = `${btn} border border-ink-200 text-ink-700 hover:bg-ink-50`;
 
-type View = { name: 'premium' } | { name: 'premiumNew'; service?: 'FIND_SUPPLIER' | 'SOURCE_PRODUCT' } | { name: 'premiumDetail'; id: string } | { name: 'home'; filter?: DashFilter } | { name: 'new' } | { name: 'request'; id: string; focus?: string } | { name: 'newShipping' } | { name: 'shipping'; id: string; focus?: string } | { name: 'alerts' } | { name: 'support' };
+type View = { name: 'premium' } | { name: 'premiumNew'; service?: 'FIND_SUPPLIER' | 'SOURCE_PRODUCT' } | { name: 'premiumDetail'; id: string } | { name: 'home'; filter?: DashFilter } | { name: 'new' } | { name: 'request'; id: string; focus?: string } | { name: 'newShipping' } | { name: 'newDrop' } | { name: 'shipping'; id: string; focus?: string } | { name: 'alerts' } | { name: 'support' };
 const fromHash = (): View => {
   const raw = location.hash || '#/';
   const qAt = raw.indexOf('?');
@@ -43,7 +45,7 @@ const fromHash = (): View => {
   if (h === '#/premium/new/source-product' || h === '#/premium/new') return { name: 'premiumNew', service: 'SOURCE_PRODUCT' };
   if (p && p[1] !== 'new') return { name: 'premiumDetail', id: p[1] };
   if (h === '#/support') return { name: 'support' };
-  return h === '#/alerts' ? { name: 'alerts' } : h === '#/s/new' ? { name: 'newShipping' } : s ? { name: 'shipping', id: s[1], focus } : m ? { name: 'request', id: m[1], focus } : h === '#/new' ? { name: 'new' } : { name: 'home', filter };
+  return h === '#/alerts' ? { name: 'alerts' } : h === '#/s/new' ? { name: 'newShipping' } : h === '#/s/drop' ? { name: 'newDrop' } : s ? { name: 'shipping', id: s[1], focus } : m ? { name: 'request', id: m[1], focus } : h === '#/new' ? { name: 'new' } : { name: 'home', filter };
 };
 
 function Brand() { return <a href="/" className="flex items-center gap-2"><img src="/brand/mark.png" alt="" className="h-8 w-8 object-contain" /><span className="font-semibold text-ink-900">Source Easy</span><span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">Customer portal</span></a>; }
@@ -166,7 +168,8 @@ function Home({ list, ships, go, api, refreshKey, filter }: { list: PortalReques
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-ink-900">Dashboard</h1>
         <div className="flex flex-wrap gap-2"><button onClick={() => go('#/new')} className={primary} data-testid="portal-new"><Plus size={18} />Sourcing</button>
-          <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><Truck size={18} />Shipping</button>
+          <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><Truck size={18} />Trackzy Shipping</button>
+          <button onClick={() => go('#/s/drop')} className={ghost} data-testid="portal-new-drop"><Warehouse size={18} />China Drop &amp; Ship</button>
           <button onClick={() => go('#/premium/new/source-product')} className={ghost} data-testid="portal-source-product"><Package size={18} />Source a product</button></div>
       </div>
       <Dashboard api={api} go={go} refreshKey={refreshKey} />
@@ -347,11 +350,11 @@ export function Portal() {
   // ?next=find-supplier|source-product|premium lands on the matching request form after sign-in.
   const afterLogin = () => {
     const q = new URLSearchParams(location.search); const n = q.get('next');
-    const dest = n === 'source-product' || n === 'find-supplier' || n === 'premium' ? '#/premium/new/source-product' : n === 'new' ? '#/new' : n === 'shipping' ? '#/s/new' : null;
+    const dest = n === 'source-product' || n === 'find-supplier' || n === 'premium' ? '#/premium/new/source-product' : n === 'new' ? '#/new' : n === 'shipping' ? '#/s/new' : n === 'drop-ship' ? '#/s/drop' : null;
     if (dest) { history.replaceState(null, '', '/portal' + dest); setView(fromHash()); }
     else if (q.has('register')) history.replaceState(null, '', '/portal' + location.hash);
   };
-  useEffect(() => { if (signedIn && /^(premium|find-supplier|source-product|new|shipping)$/.test(new URLSearchParams(location.search).get('next') ?? '')) afterLogin(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (signedIn && /^(premium|find-supplier|source-product|new|shipping|drop-ship)$/.test(new URLSearchParams(location.search).get('next') ?? '')) afterLogin(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!signedIn) return <Login api={api} onIn={() => { setSignedIn(true); afterLogin(); }} />;
   if (!me) return <p className="p-8 text-sm text-ink-400">Loading…</p>;
   if (me.mustChangePassword || pw) return <ChangePassword api={api} forced={me.mustChangePassword} onDone={() => { setPw(false); void api.me().then(setMe); setFlash('Password saved.'); }} onCancel={me.mustChangePassword ? undefined : () => setPw(false)} />;
@@ -371,6 +374,7 @@ export function Portal() {
         {view.name === 'home' && <><PortalGreeting api={api} /><Home list={list} ships={ships} go={go} api={api} refreshKey={tick} filter={view.filter} /></>}
         {view.name === 'alerts' && <NotifyPrefs api={api} back={() => go('#/')} />}
         {view.name === 'newShipping' && <NewShipping api={api} cancel={() => go('#/')} done={(r) => { setFlash(`Shipping request ${r.reference} sent. Our team will review it.`); void refresh(); go(`#/s/${r.id}`); }} />}
+        {view.name === 'newDrop' && <NewDropShip api={api} cancel={() => go('#/')} done={(r) => { setFlash(`China Drop & Ship request ${r.reference} sent. Our team will review it.`); void refresh(); go(`#/s/${r.id}`); }} />}
         {view.name === 'shipping' && <ShippingDetail api={api} id={view.id} reasons={reasons} back={() => go('#/')} />}
         {view.name === 'new' && <NewRequest api={api} cancel={() => go('#/')} done={(r) => { setFlash(`Request ${r.reference} sent. Our team will get back to you.`); void refresh(); go(`#/r/${r.id}`); }} />}
         {view.name === 'premium' && <PremiumList go={go} />}

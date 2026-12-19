@@ -34,7 +34,8 @@ import { RejectStore, REJECT_REASONS } from './rejections.js';
 import { registerManufacturerShare, ManufacturerShares } from './manufacturer-share.js';
 import { Notifier, httpEmailFromEnv, customerFcmFromEnv, type TemplateKey, type NotifyTarget, type PushAdapter } from './notify.js';
 import { GreetingStore, GreetingError, cleanGreeting, publishProblems, problemCodes, greetingDto, grKey, checkArtwork, GREETING_IMAGE_BYTES, SURFACES } from './greetings.js';
-import { ShippingStore, SrError, cleanFields, CUSTOMER_FIELDS, SR_OPEN, SR_STAGES, STAGE_LABEL, srKey, type ShippingRequest } from './shipping.js';
+import { ShippingStore, SrError, cleanFields, CUSTOMER_FIELDS, SR_OPEN, SR_STAGES, STAGE_LABEL, srKey, type ShippingRequest,
+  DROP_SHIP, isDropShip, markingCodeFor, cleanDropShip, readWarehouse, writeWarehouse, cleanWarehouse, warehouseConfigured } from './shipping.js';
 import { ShipmentStore, SHIP_CHINA_KEYS, SHIP_INDIA_KEYS, CHINA_SHIP_STATUS, INDIA_SHIP_STATUS, shipRank, type Shipment } from './shipments.js';
 import { PushStore } from './push.js';
 import { PushSettings, registerPushSettings } from './push-settings.js';
@@ -2920,6 +2921,13 @@ export async function buildApp(o: AppOptions) {
       return uploads.list(srKey(r.id)).filter((f) => !only || only.has(f.id)).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.createdAt, kind: kinds.get(f.id) ?? f.kind ?? null }));
     };
     const srLeadRef = async (id: string | null) => (id ? (((await leadDb.get(id)) as Rec | null)?.leadRef as string) ?? null : null);
+
+    /** China Drop & Ship fields. china=true: allowlist for the China office (no destination, no customer note is added here; notes are handled by the caller). */
+    const dropShipStaff = (r: ShippingRequest, china: boolean) => (!isDropShip(r) ? { serviceType: r.serviceType ?? 'STANDARD' } : {
+      serviceType: DROP_SHIP, sourcePlatform: r.sourcePlatform, chinaTrackingNumber: r.chinaTrackingNumber, chinaCourier: r.chinaCourier, orderReference: r.orderReference,
+      warehouseMarkingCode: r.warehouseMarkingCode, modePreference: r.modePreference, warehouseReceivedAt: r.warehouseReceivedAt, actualWeightKg: r.actualWeightKg,
+      actualDimensionsCm: r.actualDimensionsCm, warehouseNotes: r.warehouseNotes, ...(china ? { destCity: null } : {}) });
+    const dropShipChinaFiles = async (r: ShippingRequest) => (await srFiles(r, await srs.customerFileIds(r.id)));
     /** Staff DTO: India / super admin see the full record; China gets a strict allowlist (no customer identity, dest contact/address, prices or files). */
     const srStaff = async (u: User, r: ShippingRequest, full: boolean) => {
       const names = userNames(), hide = srChinaView(u);
@@ -2930,19 +2938,31 @@ export async function buildApp(o: AppOptions) {
             mode: r.mode, incoterm: r.incoterm, destCity: r.destCity, carrier: progress?.carrier ?? r.carrier, tracking: progress?.tracking ?? r.tracking,
             container: progress?.container ?? r.container, etd: progress?.etd ?? r.etd, eta: progress?.eta ?? r.eta, deliveredAt: progress?.deliveredAt ?? r.deliveredAt,
             createdAt: r.createdAt, updatedAt: r.updatedAt, assignedTo: r.assignedTo, assignedToName: (r.assignedTo && names.get(r.assignedTo)) || null,
-            leadRef: await srLeadRef(r.leadId), progress, sla: await srSla(r.id), customer: null, canEdit: true, canPrice: false, canMessage: false }
+            leadRef: await srLeadRef(r.leadId), progress, sla: await srSla(r.id), customer: null, canEdit: true, canPrice: false, canMessage: false,
+            // China Drop & Ship: parcel identity only (marking code, platform, China tracking). Never the Indian destination or customer notes.
+            ...dropShipStaff(r, true) }
         : await (async () => { const c = await customers.get(r.customerId);
             return { ...r, customer: c ? { id: c.id, name: c.name, company: c.company, phone: c.phone } : null, assignedToName: (r.assignedTo && names.get(r.assignedTo)) || null,
-              leadRef: await srLeadRef(r.leadId), progress, sla: await srSla(r.id), ...(u.role === 'MARKETPLACE_TEAM' ? { canEdit: false, canPrice: false, canMessage: false, readOnly: true } : { canEdit: true, canPrice: true, canMessage: true }) }; })();
+              leadRef: await srLeadRef(r.leadId), progress, sla: await srSla(r.id), ...dropShipStaff(r, false), ...(u.role === 'MARKETPLACE_TEAM' ? { canEdit: false, canPrice: false, canMessage: false, readOnly: true } : { canEdit: true, canPrice: true, canMessage: true }) }; })();
       if (!full) return base;
       if (hide) {
         const events = (await srs.events(r.id)).map((e: any) => ({ at: e.at, kind: e.kind, by: e.actor_kind === 'CUSTOMER' ? 'Customer' : e.actor_name, data: { status: e.data?.status ?? undefined }, customerVisible: false, customerText: null }));
-        return { ...base, freightQuotes: [], files: [], events };
+        // China Drop & Ship: China receives the parcels, so it sees the customer's parcel photos/screenshots (customer uploads only).
+        return { ...base, freightQuotes: [], files: isDropShip(r) ? await dropShipChinaFiles(r) : [], events };
       }
       const fqs = (await srs.quotes(r.id)).map((q) => ({ ...q, label: `${r.ref}-F${q.n}`, internalCost: can(u, 'prices.inr') ? q.internalCost : null, createdByName: (q.createdBy && names.get(q.createdBy)) || null }));
       const shared = await srs.customerFileIds(r.id);
       return { ...base, freightQuotes: fqs, files: (await srFiles(r)).map((f) => ({ ...f, customerVisible: shared.has(f.id) })),
         events: (await srs.events(r.id)).map((e: any) => ({ at: e.at, kind: e.kind, by: e.actor_kind === 'CUSTOMER' ? 'Customer' : e.actor_name, data: e.data, customerVisible: e.customer_visible, customerText: e.customer_text })) };
+    };
+
+    const dropShipCustomer = async (r: ShippingRequest) => {
+      const w = await readWarehouse(o.db), configured = warehouseConfigured(w);
+      return { sourcePlatform: r.sourcePlatform, chinaTrackingNumber: r.chinaTrackingNumber, chinaCourier: r.chinaCourier, orderReference: r.orderReference,
+        markingCode: r.warehouseMarkingCode ?? await markingCodeFor(o.db, r.customerId), modePreference: r.modePreference,
+        warehouseReceivedAt: r.warehouseReceivedAt, received: !!r.warehouseReceivedAt, actualWeightKg: r.actualWeightKg, actualDimensionsCm: r.actualDimensionsCm,
+        warehouseConfigured: configured, warehouse: configured ? w : null,
+        canUpdateTracking: !['REJECTED', 'CANCELLED', 'DELIVERED'].includes(r.status) };
     };
     /** Customer DTO: an allowlist. Never internal note, internal cost, assignee, reject reason, staff names or other customers. */
     const srCustomer = async (r: ShippingRequest, full: boolean) => {
@@ -2950,13 +2970,14 @@ export async function buildApp(o: AppOptions) {
       const fqs = await srs.quotes(r.id);
       const evs = full ? await srs.customerEvents(r.id) : [];
       const workflow = freightFlow({ createdAt: r.createdAt, status: r.status, quotes: fqs, tracking, events: evs });
-      const base = { id: r.id, type: 'SHIPPING' as const, reference: r.ref, kind: r.kind, status: r.status, goods: r.goods, quantity: r.quantity, unit: r.unit,
+      const base = { id: r.id, type: 'SHIPPING' as const, reference: r.ref, kind: r.kind, serviceType: r.serviceType ?? 'STANDARD', status: r.status, goods: r.goods, quantity: r.quantity, unit: r.unit,
         destCity: r.destCity, createdAt: r.createdAt, leadReference: await srLeadRef(r.leadId), quoteWaiting: fqs.some((q) => q.status === 'SENT'), tracking,
         canCancel: SR_OPEN.includes(r.status as never), canReply: r.status === 'NEEDS_INFO', workflow };
       if (!full) return base;
       return { ...base, packages: r.packages, weightKg: r.weightKg, cbm: r.cbm, shipperName: r.shipperName, shipperPhone: r.shipperPhone, pickupAddress: r.pickupAddress, pickupCity: r.pickupCity,
         destAddress: r.destAddress, destPincode: r.destPincode, mode: r.mode, incoterm: r.incoterm, readyDate: r.readyDate, customerNote: r.customerNote,
         question: r.status === 'NEEDS_INFO' ? r.question : null,
+        ...(isDropShip(r) ? { dropShip: await dropShipCustomer(r) } : {}),
         freightQuotes: fqs.map((q) => ({ id: q.id, label: `${r.ref}-F${q.n}`, version: q.customerRev, amount: q.amount, currency: q.currency, mode: q.mode, incoterm: q.incoterm,
           transit: q.transit, validUntil: q.validUntil, note: q.customerNote, status: q.status, createdAt: q.createdAt, decidedAt: q.decidedAt, canDecide: q.status === 'SENT' && r.status === 'QUOTED' })),
         files: await srFiles(r, await srs.customerFileIds(r.id)), timeline: evs };
@@ -3179,12 +3200,33 @@ export async function buildApp(o: AppOptions) {
       }
       if (to.length) await assign.notify(to, { leadId: r.id, leadRef: r.ref, product: r.goods.slice(0, 120), kind: 'SHIP_READY', office: 'CHINA', byName, detail: null });
     };
-    const srChinaOf = async (id: string) => { const r = await srOf(id); if (!CHINA_SR.has(r.status)) throw Object.assign(new Error('Not found'), { status: 404 }); return r; };
+    // China Drop & Ship parcels arrive at the China warehouse before any quote, so China sees them from submission (not once rejected/cancelled).
+    const chinaSees = (r: ShippingRequest) => CHINA_SR.has(r.status) || (isDropShip(r) && !['REJECTED', 'CANCELLED'].includes(r.status));
+    const srChinaOf = async (id: string) => { const r = await srOf(id); if (!chinaSees(r)) throw Object.assign(new Error('Not found'), { status: 404 }); return r; };
+    /** Strict allowlist for a China Drop & Ship parcel as seen by the China office. */
+    const srChinaDrop = async (r: ShippingRequest) => ({
+      serviceType: DROP_SHIP, warehouseMarkingCode: r.warehouseMarkingCode, sourcePlatform: r.sourcePlatform, chinaTrackingNumber: r.chinaTrackingNumber,
+      chinaCourier: r.chinaCourier, orderReference: r.orderReference, modePreference: r.modePreference,
+      warehouseReceivedAt: r.warehouseReceivedAt, received: !!r.warehouseReceivedAt, actualWeightKg: r.actualWeightKg, actualDimensionsCm: r.actualDimensionsCm,
+      warehouseNotes: r.warehouseNotes, createdAt: r.createdAt, files: await dropShipChinaFiles(r) });
+    const srChinaAny = async (r: ShippingRequest) => ({ ...(await srChina(r)), ...(isDropShip(r) ? { ...(await srChinaDrop(r)), destCity: null } : {}) });
     api.get('/api/china/shipping-requests', async (req) => {
       srChinaGate(req.user!);
-      return { data: await Promise.all((await srs.list({})).filter((r) => CHINA_SR.has(r.status)).map(srChina)) };
+      return { data: await Promise.all((await srs.list({})).filter(chinaSees).map(srChinaAny)) };
     });
-    api.get<{ Params: { id: string } }>('/api/china/shipping-requests/:id', async (req) => { srChinaGate(req.user!); return { data: await srChina(await srChinaOf(req.params.id)) }; });
+    api.get<{ Params: { id: string; fid: string } }>('/api/china/shipping-requests/:id/files/:fid', async (req, reply) => {
+      srChinaGate(req.user!); const r = await srChinaOf(req.params.id);
+      if (!isDropShip(r) || !(await srs.customerFileIds(r.id)).has(req.params.fid)) throw notFound();
+      const f = uploads.file(srKey(r.id), req.params.fid); if (!f) throw notFound();
+      return reply.header('content-type', f.meta.mime).header('content-disposition', `inline; filename="${f.meta.name.replace(/[^\w.\- ]/g, '_')}"`)
+        .header('cache-control', 'private, no-store').header('x-content-type-options', 'nosniff').send(createReadStream(f.path));
+    });
+    api.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/china/shipping-requests/:id/warehouse', async (req) => {
+      const u = req.user!; srChinaGate(u); const r = await srChinaOf(req.params.id); dropOf(r);
+      const nr = await warehouseReceipt(u, r.id, req.body ?? {}, true);
+      return { data: await srChinaAny(nr) };
+    });
+    api.get<{ Params: { id: string } }>('/api/china/shipping-requests/:id', async (req) => { srChinaGate(req.user!); return { data: await srChinaAny(await srChinaOf(req.params.id)) }; });
     /** China: BOOKED / IN_TRANSIT + carrier, tracking, container, ETD, ETA. Only after the customer accepted a freight quote; forward only. */
     api.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/china/shipping-requests/:id/stage', async (req) => {
       const u = req.user!; srChinaGate(u); const r = await srChinaOf(req.params.id), b = req.body ?? {};
@@ -3214,7 +3256,10 @@ export async function buildApp(o: AppOptions) {
       return { data: await srStaff(u, r, true) };
     });
     api.get<{ Params: { id: string; fid: string } }>('/api/shipping-requests/:id/files/:fid', async (req, reply) => {
-      const u = req.user!; srIndia(u); const r = await srOf(req.params.id);
+      const u = req.user!; const r = await srOf(req.params.id);
+      // China office: only the customer's own parcel photos of a China Drop & Ship request.
+      if (srChinaView(u)) { srHandle(u); if (!isDropShip(r) || !(await srs.customerFileIds(r.id)).has(req.params.fid)) throw notFound(); }
+      else srIndia(u);
       const f = uploads.file(srKey(r.id), req.params.fid); if (!f) throw Object.assign(new Error('Not found'), { status: 404 });
       return reply.header('content-type', f.meta.mime).header('content-disposition', `inline; filename="${f.meta.name.replace(/[^\w.\- ]/g, '_')}"`)
         .header('cache-control', 'private, no-store').header('x-content-type-options', 'nosniff').send(createReadStream(f.path));
@@ -3257,6 +3302,65 @@ export async function buildApp(o: AppOptions) {
     api.post<{ Params: { id: string } }>('/api/portal/notifications/:id/read', async (req) => ({ ok: await notifier.markRead(req.customer!.id, String(req.params.id)), unread: await notifier.unread(req.customer!.id) }));
     api.post('/api/portal/notifications/read-all', async (req) => ({ ok: await notifier.markRead(req.customer!.id), unread: await notifier.unread(req.customer!.id) }));
 
+
+    // ---- China Drop & Ship: warehouse address, customer tracking updates, warehouse receipt ----
+    const warehouseEditor = (u: User) => { if (!(u.role === 'SUPER_ADMIN' || u.role === 'INDIA_ADMIN')) throw new Forbidden('Only the super admin or an India admin can change the China warehouse address'); };
+    const warehouseOut = async () => { const w = await readWarehouse(o.db); return { configured: warehouseConfigured(w), warehouse: w ?? cleanWarehouse({}) }; };
+    api.get('/api/settings/china-warehouse', async (req) => { warehouseEditor(req.user!); return { data: await warehouseOut() }; });
+    api.put<{ Body: Record<string, unknown> }>('/api/settings/china-warehouse', async (req) => {
+      warehouseEditor(req.user!);
+      const b = req.body ?? {};
+      for (const k of Object.keys(b)) if (!['warehouseName', 'contactName', 'chineseAddress', 'englishAddress', 'cityProvince', 'postalCode', 'phone', 'markingInstructions'].includes(k)) throw bad(`Unknown field ${k}`);
+      await writeWarehouse(o.db, cleanWarehouse(b));
+      return { data: await warehouseOut() };
+    });
+    /** Logged-in customer: the warehouse address (only once configured) and this customer's own marking code. */
+    api.get('/api/portal/china-warehouse', async (req) => {
+      const c = req.customer!;
+      const w = await readWarehouse(o.db), configured = warehouseConfigured(w);
+      return { data: { configured, warehouse: configured ? w : null, markingCode: await markingCodeFor(o.db, c.customerId),
+        notice: configured ? null : 'Our team will share our China warehouse address and your parcel marking code as soon as you submit your request.' } };
+    });
+    const dropOf = (r: ShippingRequest) => { if (!isDropShip(r)) throw bad('This is not a China Drop & Ship request', 409); return r; };
+    api.patch<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/portal/shipping-requests/:id/tracking', async (req) => {
+      const c = req.customer!; const r = dropOf(await ownSr(c, req.params.id)), b = req.body ?? {};
+      if (['REJECTED', 'CANCELLED', 'DELIVERED'].includes(r.status)) throw bad('This request is closed', 409);
+      for (const k of Object.keys(b)) if (!['chinaTrackingNumber', 'chinaCourier', 'orderReference'].includes(k)) throw bad(`Unknown field ${k}`);
+      const d = (() => { try { return cleanDropShip({ sourcePlatform: r.sourcePlatform, ...b }); } catch (e) { return srErr(e); } })();
+      const patch: Record<string, unknown> = {};
+      for (const k of ['chinaTrackingNumber', 'chinaCourier', 'orderReference'] as const) if (k in b) patch[k] = d[k];
+      if (!Object.keys(patch).length) throw bad('Nothing to update');
+      const nr = (await srs.updateDropTracking(r.id, patch))!;
+      await srs.log(r.id, 'DS_TRACKING', cActor(c), { fields: Object.keys(patch) });
+      await srNotify(nr, 'SHIP_REQUEST_UPDATE', null, `China tracking updated${nr.chinaTrackingNumber ? ` (${nr.chinaTrackingNumber})` : ''}`); await srLive(nr);
+      return { data: await srCustomer(nr, true) };
+    });
+    /** Mark received at the China warehouse + actual weight / dimensions / warehouse notes. China shipping staff, India staff, super admin. */
+    const warehouseReceipt = async (u: User, id: string, b: Record<string, unknown>, chinaDto: boolean) => {
+      const r = dropOf(await srOf(id));
+      if (['REJECTED', 'CANCELLED'].includes(r.status)) throw bad('This request is closed', 409);
+      for (const k of Object.keys(b)) if (!['received', 'actualWeightKg', 'actualDimensionsCm', 'warehouseNotes'].includes(k)) throw bad(`Unknown field ${k}`);
+      const d: { received?: boolean; actualWeightKg?: number | null; actualDimensionsCm?: string | null; warehouseNotes?: string | null; by: string } = { by: u.id };
+      if ('received' in b) d.received = b.received === true || b.received === 'true';
+      if ('actualWeightKg' in b) { const v = b.actualWeightKg; if (v == null || v === '') d.actualWeightKg = null; else { const n = Number(v); if (!Number.isFinite(n) || n <= 0 || n > 1e6) throw bad('Actual weight must be a positive number'); d.actualWeightKg = n; } }
+      if ('actualDimensionsCm' in b) d.actualDimensionsCm = b.actualDimensionsCm == null || b.actualDimensionsCm === '' ? null : String(b.actualDimensionsCm).trim().slice(0, 120);
+      if ('warehouseNotes' in b) d.warehouseNotes = b.warehouseNotes == null || b.warehouseNotes === '' ? null : String(b.warehouseNotes).trim().slice(0, 1000);
+      const firstReceipt = !!d.received && !r.warehouseReceivedAt;
+      const nr = (await srs.updateWarehouseReceipt(r.id, d))!;
+      const actor = srActor(u);
+      if (firstReceipt) {
+        await srs.log(r.id, 'DS_RECEIVED', actor, { office: chinaDto ? 'CHINA' : 'INDIA' });
+        await notifyCustomer(r.customerId, 'ORDER_UPDATE', { reference: r.ref, label: 'received at our China warehouse' }, `${r.id}:DS_RECEIVED`, { kind: 'shipping', id: r.id });
+      } else await srs.log(r.id, 'DS_MEASURED', actor, { fields: Object.keys(b) }, undefined, null);
+      if (chinaDto) await srNotify(nr, 'SHIP_REQUEST_UPDATE', null, firstReceipt ? 'Parcel received at China warehouse' : 'Warehouse details updated');
+      await srLive(nr);
+      return nr;
+    };
+    api.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/shipping-requests/:id/warehouse', async (req) => {
+      const u = req.user!; srHandle(u);
+      const nr = await warehouseReceipt(u, req.params.id, req.body ?? {}, srChinaView(u));
+      return { data: await srStaff(u, nr, true) };
+    });
     // ---- Customer dashboard: summary cards, "Action needed", recent activity, premium payment status ----
     api.get('/api/portal/dashboard', async (req) => {
       const c = req.customer!;
@@ -3319,13 +3423,17 @@ export async function buildApp(o: AppOptions) {
         if ('customerId' in b || 'customer_id' in b) throw bad('Unknown field customerId'); // ownership is never taken from the body
         const dayKey = `se:psr:${c.id}:${new Date().toISOString().slice(0, 10)}`;
         if (Number((await o.bus.get(dayKey)) ?? 0) >= 20) throw Object.assign(new Error('Too many requests today, please contact Source Easy'), { status: 429 });
-        const kind = String(b.kind ?? 'FREIGHT_ONLY').toUpperCase();
+        const drop = [b.kind, b.serviceType].some((x) => String(x ?? '').toUpperCase().replace(/-/g, '_') === DROP_SHIP);
+        const kind = drop ? 'FREIGHT_ONLY' : String(b.kind ?? 'FREIGHT_ONLY').toUpperCase();
         const ord = kind === 'SOURCED' ? await sourcedOrder(c.customerId, String(b.orderId ?? ''), true) : null;
-        const fields = (() => { try { return cleanFields({ ...b, ...(ord && !b.goods ? { goods: ord.product } : {}), ...(ord && !b.quantity ? { quantity: ord.qty } : {}) }, CUSTOMER_FIELDS); } catch (e) { return srErr(e); } })();
+        const ds = drop ? (() => { try { return cleanDropShip(b); } catch (e) { return srErr(e); } })() : null;
+        // Drop & ship parcels are delivered to our China warehouse: no pickup address is asked of the customer.
+        const fields = (() => { try { return cleanFields({ ...b, ...(drop ? { pickupCity: 'China warehouse' } : {}), ...(ord && !b.goods ? { goods: ord.product } : {}), ...(ord && !b.quantity ? { quantity: ord.qty } : {}) }, CUSTOMER_FIELDS); } catch (e) { return srErr(e); } })();
         await o.bus.incr(dayKey, 86400);
-        const r = await srs.create({ kind, customerId: c.customerId, createdByKind: 'CUSTOMER', createdBy: c.id, leadId: ord?.leadId ?? null, orderId: ord?.id ?? null, fields }).catch(srErr);
+        let r = await srs.create({ kind, customerId: c.customerId, createdByKind: 'CUSTOMER', createdBy: c.id, leadId: ord?.leadId ?? null, orderId: ord?.id ?? null, fields }).catch(srErr);
+        if (ds) r = await srs.setDropShip(r.id, { ...ds, warehouseMarkingCode: await markingCodeFor(o.db, c.customerId) });
         await commitSrFiles(r, files, 'CUSTOMER', null);
-        await srs.log(r.id, 'SR_CREATED', cActor(c), { by: 'CUSTOMER', files: files.length });
+        await srs.log(r.id, 'SR_CREATED', cActor(c), { by: 'CUSTOMER', files: files.length, ...(drop ? { serviceType: DROP_SHIP } : {}) });
         await srNotify(r, 'SHIP_REQUEST', c.name); await srLive(r);
         await portal.audit({ id: c.id, kind: 'CUSTOMER' }, 'SHIPPING_REQUEST_CREATED', c.customerId, { ref: r.ref });
         return reply.code(201).send({ data: await srCustomer(r, true) });

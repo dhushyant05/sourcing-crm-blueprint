@@ -45,6 +45,12 @@ export function CompanySections() {
             );
           })()}
         </div>
+          <aside data-testid="homepage-china-drop-ship" className="mt-5 flex flex-col overflow-hidden rounded-3xl border border-brand-100 bg-brand-50/50 p-6 shadow-soft sm:p-8 md:max-w-2xl">
+            <p className="inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white"><Ship size={14} />Trackzy Shipping</p>
+            <h3 className="mt-3 text-2xl font-semibold tracking-tight text-ink-900">China Drop &amp; Ship</h3>
+            <p className="mt-2 flex-1 text-ink-600">Buy from Taobao, 1688, Alibaba, or AliExpress — ship to our China warehouse and we'll deliver it to India. Standard freight shipping from China to India is here too, all under Trackzy.</p>
+            <a href="/shipping" data-testid="homepage-china-drop-ship-cta" className="mt-5 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 font-semibold text-white shadow hover:bg-brand-700">Explore Trackzy Shipping</a>
+          </aside>
       </section>
       <section id="services" className="border-y border-ink-100 bg-ink-50/60">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6">

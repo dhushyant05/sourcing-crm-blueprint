@@ -7,6 +7,7 @@ import '../format.dart';
 import '../widgets.dart';
 import 'requests.dart' show SectionTitle, declineDialog, kv;
 import '../workflow.dart';
+import 'drop_ship.dart';
 
 class ShippingTile extends StatelessWidget {
   const ShippingTile(this.r, {super.key, required this.onTap});
@@ -16,7 +17,7 @@ class ShippingTile extends StatelessWidget {
   Widget build(BuildContext context) => Card(child: ListTile(
         key: Key('sr-${r['id']}'), onTap: onTap, leading: const Icon(Icons.local_shipping_outlined),
         title: Text('${r['goods']}', maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(['${r['reference']}', r['kind'] == 'SOURCED' ? 'Sourced order ${r['leadReference'] ?? ''}' : 'Freight only', if (r['destCity'] != null) 'to ${r['destCity']}'].join(' · ')),
+        subtitle: Text(['${r['reference']}', isDropShip(r) ? 'Trackzy · China Drop & Ship' : r['kind'] == 'SOURCED' ? 'Sourced order ${r['leadReference'] ?? ''}' : 'Trackzy · Freight only', if (r['destCity'] != null) 'to ${r['destCity']}'].join(' · ')),
         trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
           Pill(srStatus[srShown(r)] ?? srShown(r)),
           if (r['quoteWaiting'] == true) const Padding(padding: EdgeInsets.only(top: 4), child: Pill('Quote waiting', color: accent)),
@@ -78,7 +79,8 @@ class _ShippingDetailScreenState extends State<ShippingDetailScreen> {
         const SizedBox(height: 12),
         WorkflowTracker(r['workflow'] is Map ? r['workflow'] as Json : null),
         const SizedBox(height: 8),
-        kv(context, 'Type', r['kind'] == 'SOURCED' ? 'Sourced order ${r['leadReference'] ?? ''}' : 'Freight only'),
+        kv(context, 'Type', isDropShip(r) ? 'Trackzy · China Drop & Ship' : r['kind'] == 'SOURCED' ? 'Sourced order ${r['leadReference'] ?? ''}' : 'Trackzy · Freight only'),
+        if (isDropShip(r)) DropShipDetailSection(api: widget.api, r: r, onChange: (x) => setState(() => _r = x)),
         kv(context, 'Quantity', r['quantity'] != null ? '${r['quantity']} ${r['unit'] ?? ''}' : null),
         kv(context, 'Packages', r['packages']), kv(context, 'Weight', r['weightKg'] != null ? '${r['weightKg']} kg' : null), kv(context, 'Volume', r['cbm'] != null ? '${r['cbm']} CBM' : null),
         kv(context, 'Pickup', [r['pickupAddress'], r['pickupCity']].whereType<String>().join(', ')),
@@ -186,8 +188,12 @@ class _NewShippingScreenState extends State<NewShippingScreen> {
       child: TextField(key: Key('ns-$k'), controller: _c[k], keyboardType: type, decoration: InputDecoration(labelText: label, border: const OutlineInputBorder())));
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('New shipping request')),
+        appBar: AppBar(title: const Text('Trackzy · New shipping request')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
+          Card(child: ListTile(key: const Key('ns-drop'), leading: const Icon(Icons.warehouse_outlined), title: const Text('Bought on Taobao, 1688, Alibaba or AliExpress?'),
+              subtitle: const Text('Use China Drop & Ship — send it to our China warehouse.'), trailing: const Icon(Icons.chevron_right),
+              onTap: () async { final r = await Navigator.push(context, MaterialPageRoute(builder: (_) => NewDropShipScreen(api: widget.api))); if (r != null && context.mounted) Navigator.pop(context, r); })),
+          const SizedBox(height: 12),
           SegmentedButton<String>(segments: const [ButtonSegment(value: 'FREIGHT_ONLY', label: Text('My own goods')), ButtonSegment(value: 'SOURCED', label: Text('A Source Easy order'))],
               selected: {_kind}, onSelectionChanged: (s) => setState(() => _kind = s.first)),
           const SizedBox(height: 12),

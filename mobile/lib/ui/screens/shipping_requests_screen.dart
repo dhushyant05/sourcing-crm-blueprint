@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../l10n/web_strings.dart';
 import '../../services/session.dart';
 import '../widgets/live_refresh.dart';
+import '../widgets/drop_ship_staff.dart';
 
 /// Shipping requests on Android, matching the web (same server routes, same EN / 中文 strings).
 ///  India staff, China staff with shipping permission, and the super admin can see, claim and progress every stage.
@@ -106,9 +107,10 @@ class _ChinaState extends State<ChinaShippingRequestsScreen> with LiveRefresh {
         else for (final r in all) Card(key: Key('csr-${r['ref']}'), child: ExpansionTile(
           initiallyExpanded: r['id'] == _open, onExpansionChanged: (o) => _open = o ? r['id'] as String : null,
           title: Text('${r['ref']} · ${r['goods']}'),
-          subtitle: Text('${tw(context, 'sr.kind.${r['kind']}')} · ${_dash(r['pickupCity'])} → ${_dash(r['destCity'])} · ${_st(context, r['status'])}'),
+          subtitle: Text('${isDropShip(r) ? dropLabel(context) : tw(context, 'sr.kind.${r['kind']}')} · ${_dash(r['pickupCity'])} → ${_dash(r['destCity'])} · ${_st(context, r['status'])}'),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12), expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (isDropShip(r)) DropShipStaffCard(key: Key('drop-${r['id']}'), r: r, china: true, onSaved: (_) => _load()),
             _head(context, tw(context, 'csr.pickup')),
             _row(context, tw(context, 'csr.contact'), r['pickupContact']), _row(context, tw(context, 'csr.phone'), r['pickupPhone']),
             _row(context, tw(context, 'csr.address'), r['pickupAddress']), _row(context, tw(context, 'csr.city'), r['pickupCity']),
@@ -184,7 +186,7 @@ class _IndiaState extends State<IndiaShippingRequestsScreen> with LiveRefresh {
         else if (rows.isEmpty) Padding(padding: const EdgeInsets.all(32), child: Center(child: Text(tw(context, 'sr.none'))))
         else for (final r in rows) Card(child: ListTile(key: Key('sr-${r['ref']}'), onTap: () => _detail(r['id'] as String),
           title: Text('${r['ref']} · ${r['goods']}'),
-          subtitle: Text([if ((r['customer'] as Map?)?['company'] != null || (r['customer'] as Map?)?['name'] != null) _dash((r['customer'] as Map?)?['company'] ?? (r['customer'] as Map?)?['name']), _st(context, r['status']), r['assignedToName'] ?? tw(context, 'sr.unclaimed'), if (r['destCity'] != null) r['destCity']].join(' · ')),
+          subtitle: Text([if (isDropShip(r)) dropLabel(context), if ((r['customer'] as Map?)?['company'] != null || (r['customer'] as Map?)?['name'] != null) _dash((r['customer'] as Map?)?['company'] ?? (r['customer'] as Map?)?['name']), _st(context, r['status']), r['assignedToName'] ?? tw(context, 'sr.unclaimed'), if (r['destCity'] != null) r['destCity']].join(' · ')),
           trailing: (r['sla'] as Map?) == null ? null : Text((r['sla'] as Map)['breached'] == true ? tw(context, 'sr.slaBreached') : tw(context, 'sr.slaDue', {'at': _when((r['sla'] as Map)['dueAt'])}),
               style: TextStyle(fontSize: 11, color: (r['sla'] as Map)['breached'] == true ? cs.error : (r['sla'] as Map)['warned'] == true ? Colors.orange.shade800 : cs.onSurfaceVariant)),
         )),
@@ -247,6 +249,7 @@ class _IndiaDetailState extends State<IndiaShippingRequestDetail> {
               if (stages.isNotEmpty) _StageForm(key: Key('sr-form-${r['updatedAt']}'), r: r, stages: stages,
                   fields: const ['carrier', 'tracking', 'container', 'etd', 'eta', 'deliveredAt'],
                   save: (b) async { final n = await s.repo.srStage(widget.id, b); if (mounted) setState(() => this.r = n); return n; }),
+              if (isDropShip(r)) DropShipStaffCard(key: Key('drop-${r['id']}'), r: r, china: false, onSaved: (n) => setState(() => this.r = {...r, ...n})),
               const SizedBox(height: 8),
               Text(tDelHint(context), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ])),

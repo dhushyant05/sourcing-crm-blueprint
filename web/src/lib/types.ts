@@ -146,6 +146,8 @@ export interface ShippingRequestChina {
   etd: string | null; eta: string | null; stage: string; shipmentRef: string | null; updatedAt: string; canUpdate: boolean;
 }
 export interface ShippingRequestStaff {
+  serviceType?: 'STANDARD' | 'CHINA_DROP_SHIP'; sourcePlatform?: string | null; chinaTrackingNumber?: string | null; chinaCourier?: string | null; orderReference?: string | null;
+  warehouseMarkingCode?: string | null; modePreference?: string | null; warehouseReceivedAt?: string | null; actualWeightKg?: number | null; actualDimensionsCm?: string | null; warehouseNotes?: string | null;
   id: string; ref: string; kind: 'SOURCED' | 'FREIGHT_ONLY'; customerId: string; customer: { id: string; name: string; company: string | null; phone: string | null } | null;
   createdByKind: 'CUSTOMER' | 'STAFF'; leadId: string | null; leadRef: string | null; orderId: string | null; goods: string; quantity: number | null; unit: string | null; packages: number | null;
   weightKg: number | null; cbm: number | null; shipperName: string | null; shipperPhone: string | null; pickupAddress: string | null; pickupCity: string | null;

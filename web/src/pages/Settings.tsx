@@ -11,6 +11,7 @@ import { IntegrationsSection } from '../components/Integrations';
 import { MailAdmin } from '../components/MailAdmin';
 import { staffReq } from '../catalog/api';
 import { LanguageSwitch } from '../components/LanguageSwitch';
+import { ChinaWarehouseCard } from '../components/DropShipStaff';
 
 /** Per-person: email me about unread chat messages (counts and a link only). */
 function ChatEmailCard() {
@@ -84,6 +85,7 @@ export function Settings() {
         )}
       </div>
       {session?.role === 'SUPER_ADMIN' && api.notificationOutbox && <Outbox />}
+      <ChinaWarehouseCard />
       {session?.role === 'SUPER_ADMIN' && <CatalogSettingsCard />}
       {session?.role === 'SUPER_ADMIN' && api.aiIndex && <IntegrationsSection />}
       {session?.role === 'SUPER_ADMIN' && api.aiIndex && <MailAdmin />}

@@ -229,6 +229,8 @@ class PortalApi {
   Future<Json> replyShipping(String id, String message, List<UploadFile> files) async =>
       (await multipart('/api/portal/shipping-requests/${_e(id)}/reply', {'message': message}, files))['data'] as Json;
   Future<Json> cancelShipping(String id) => _data('POST', '/api/portal/shipping-requests/${_e(id)}/cancel', {});
+  Future<Json> chinaWarehouse() => _data('GET', '/api/portal/china-warehouse');
+  Future<Json> updateDropTracking(String id, Json body) => _data('PATCH', '/api/portal/shipping-requests/${_e(id)}/tracking', body);
   Future<List<Json>> shippableOrders() => _list('/api/portal/shippable-orders');
   /// Echo what the customer was shown; the server refuses with 409 `stale` if the quote changed since.
   Future<Json> acceptFreight(Json q) => _data('POST', '/api/portal/freight-quotes/${_e('${q['id']}')}/accept', {'version': q['version'], 'amount': q['amount'], 'currency': q['currency']});

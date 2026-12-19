@@ -1,3 +1,5 @@
+import '../widgets/drop_ship_staff.dart';
+import '../../core/roles.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -40,6 +42,15 @@ class SettingsScreen extends StatelessWidget {
             child: Text(context.l10n.syncNow),
           ),
         ),
+        if (s.role == Role.superAdmin || s.role == Role.indiaAdmin)
+          ListTile(
+            key: const Key('china-warehouse-settings'),
+            leading: const Icon(Icons.warehouse_outlined),
+            title: const Text('China warehouse address'),
+            subtitle: const Text('Trackzy · China Drop & Ship'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChinaWarehouseSettingsScreen())),
+          ),
         const QuickUnlockSettings(),
         if (p.canDownloadBackups)
           ListTile(

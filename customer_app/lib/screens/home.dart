@@ -17,6 +17,7 @@ import 'auth.dart';
 import 'inbox.dart';
 import 'requests.dart';
 import 'shipping.dart';
+import 'drop_ship.dart';
 import 'marketplace.dart';
 import 'premium.dart';
 import 'support_chat.dart';
@@ -235,7 +236,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
   }
 
-  Widget _list(List<Json>? items, Widget Function(Json) tile, String empty) {
+  Widget _list(List<Json>? items, Widget Function(Json) tile, String empty, {List<Widget> header = const []}) {
     final filter = _listFilter;
     final shown = items == null || filter == null ? items
         : items.where((r) => _tab == 2 ? shippingMatchesFilter(r, filter) : requestMatchesFilter(r, filter)).toList();
@@ -243,6 +244,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
+          ...header,
           if (_tab == 1) GreetingBanner(api: api, store: widget.session.store),
           if (_tab == 1 && filter == null) ..._premiumTiles(),
           if (filter != null) Padding(
@@ -281,7 +283,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: Stack(children: [IndexedStack(index: _tab, children: [
         MarketplaceTab(api: api, signedIn: true, onRefresh: _refresh, header: DashboardPanel(api: api, refresh: _dash, onOpen: openTarget, onCard: _openCard)),
         _list(_reqs, (r) => RequestTile(r, onTap: () => _open(RequestDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No requests yet. Tap “New request” to tell us what you need.'),
-        _list(_ships, (r) => ShippingTile(r, onTap: () => _open(ShippingDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No shipping requests yet.'),
+        _list(_ships, (r) => ShippingTile(r, onTap: () => _open(ShippingDetailScreen(api: api, id: '${r['id']}', changes: _changes.stream))), 'No shipping requests yet.', header: const [TrackzyShippingHeader()]),
         NotificationsList(center: _notif, onOpen: openTarget, header: [
           Card(margin: const EdgeInsets.only(bottom: 4), child: ListTile(
             key: const Key('fab-chat'),
@@ -442,6 +444,38 @@ class _AlertToast extends StatelessWidget {
             ])),
           ]),
         ),
+      ),
+    );
+  }
+}
+
+/// Trackzy branding for the Shipping tab, with the China Drop & Ship entry.
+class TrackzyShippingHeader extends StatelessWidget {
+  const TrackzyShippingHeader({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: const Key('trackzy-header'),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Row(children: [Icon(Icons.local_shipping), SizedBox(width: 8), Expanded(child: Text('Trackzy · Shipping & China Drop & Ship', style: TextStyle(fontWeight: FontWeight.w700)))]),
+          const SizedBox(height: 4),
+          const Text('Standard freight from China to India, or buy on Taobao, 1688, Alibaba or AliExpress and drop it at our China warehouse.'),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            key: const Key('new-drop-ship'),
+            icon: const Icon(Icons.warehouse_outlined),
+            label: const Text('China Drop & Ship'),
+            onPressed: () async {
+              final home = context.findAncestorStateOfType<_HomeScreenState>();
+              if (home == null) return;
+              await home._open(NewDropShipScreen(api: home.api));
+              await home._refresh();
+            },
+          ),
+        ]),
       ),
     );
   }

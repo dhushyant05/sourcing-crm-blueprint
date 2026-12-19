@@ -25,6 +25,7 @@ import { Banners } from './pages/Banners';
 import { TrendingVideos } from './pages/TrendingVideos';
 import { PremiumSourcing } from './pages/PremiumSourcing';
 import { PayCheckoutPage, PayReturnPage, SourceProductPage } from './premium/FindSupplier';
+import { TrackzyShippingPage } from './catalog/TrackzyShipping';
 import { DownloadPage } from './pages/Download';
 import { Portal } from './portal/Portal';
 import { SupportWidget } from './support/SupportWidget';
@@ -92,6 +93,9 @@ const isDownload = () => /^\/download\/?$/.test(location.pathname);
 // Customer portal at /portal: its own login realm, English only.
 const isPortal = () => /^\/portal(\/|$)/.test(location.pathname);
 const isFindSupplier = () => /^\/find-supplier\/?$/.test(location.pathname);
+const isTrackzyShipping = () => /^\/shipping\/?$/.test(location.pathname);
+// trackzy.in (and www) serve the Trackzy shipping page at / on the same backend; /portal and /api/* work natively on that host.
+const isTrackzyHost = () => /^(www\.)?trackzy\.in$/i.test(location.hostname);
 const isSourceProduct = () => /^\/source-a-product\/?$/.test(location.pathname);
 const isPayCheckout = () => /^\/pay\/premium\/checkout\/?$/.test(location.pathname);
 const isPayReturn = () => /^\/pay\/premium\/?$/.test(location.pathname);
@@ -109,4 +113,4 @@ function PublicSite() {
   );
 }
 
-export default function App() { if (isPortal()) return <Portal />; if (isPayCheckout()) return <PayCheckoutPage />; if (isPayReturn()) return <PayReturnPage />; if (isFindSupplier()) { location.replace('/source-a-product' + location.search + location.hash); return null; } if (isSourceProduct()) return <AppProvider><SourceProductPage /><SupportWidget mode="public" /></AppProvider>; return <AppProvider>{isDownload() ? <DownloadPage /> : isSupplierPath() ? <SupplierAccess /> : isApp() ? <Shell /> : <PublicSite />}</AppProvider>; }
+export default function App() { if (isPortal()) return <Portal />; if (isPayCheckout()) return <PayCheckoutPage />; if (isPayReturn()) return <PayReturnPage />; if (isFindSupplier()) { location.replace('/source-a-product' + location.search + location.hash); return null; } if (isTrackzyShipping() || (isTrackzyHost() && location.pathname === '/')) return <><TrackzyShippingPage /><SupportWidget mode="public" /></>; if (isSourceProduct()) return <AppProvider><SourceProductPage /><SupportWidget mode="public" /></AppProvider>; return <AppProvider>{isDownload() ? <DownloadPage /> : isSupplierPath() ? <SupplierAccess /> : isApp() ? <Shell /> : <PublicSite />}</AppProvider>; }
