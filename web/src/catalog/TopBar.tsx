@@ -9,6 +9,8 @@ import { isFree, serviceOf, usePremiumInfo } from '../premium/api';
 
 const PORTAL = '/portal';
 const WA = 'https://wa.me/917299541489';
+// Trackzy · China Drop & Ship landing (/shipping). On trackzy.in the root itself is the Trackzy page.
+const dropShipHref = () => (/^(www\.)?trackzy\.in$/i.test(location.hostname) ? '/' : '/shipping');
 
 export function TopBar({ categories, products = [], onSearch, query = '' }: { categories: Category[]; products?: Product[]; onSearch: (q: string) => void; query?: string }) {
   const [q, setQ] = useState(query);
@@ -81,6 +83,7 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
             <a href="/supplier" data-testid="supplier-login" className="hidden min-h-[36px] shrink-0 items-center rounded-lg border border-ink-200 bg-white px-3 text-sm font-medium text-ink-700 hover:bg-ink-50 sm:inline-flex">Supplier login</a>
             <a href="/app" data-testid="staff-login" className="hidden min-h-[36px] shrink-0 items-center rounded-lg border border-brand-200 bg-white px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 sm:inline-flex">Staff login</a>
             <button type="button" onClick={openQuote} className="hidden min-h-[36px] shrink-0 items-center rounded-lg bg-warm-500 px-3 text-sm font-semibold text-white shadow-sm hover:bg-warm-600 sm:inline-flex">Request quote</button>
+            <a href={dropShipHref()} data-testid="nav-drop-ship-phone" className="inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-lg border border-brand-300 bg-brand-50 px-2.5 text-xs font-semibold text-brand-700 sm:hidden">China Drop &amp; Ship</a>
             <button type="button" className="rounded-lg p-2 text-ink-700 lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><Menu size={22} /></button>
           </div>
         </div>
@@ -96,6 +99,7 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
             </MenuBtn>
             <button type="button" onClick={() => go('/#how')} className="shrink-0 rounded-full px-3 py-1.5 hover:bg-white hover:text-brand-700">How Source Easy works</button>
             <a href="/source-a-product" data-testid="nav-source-product" className="shrink-0 rounded-full bg-brand-50 px-3 py-1.5 font-semibold text-brand-700 ring-1 ring-brand-200 hover:bg-white">Source a product{badge(source)}</a>
+            <a href={dropShipHref()} data-testid="nav-drop-ship-strip" className="shrink-0 whitespace-nowrap rounded-full bg-brand-50 px-3 py-1.5 font-semibold text-brand-700 ring-1 ring-brand-200 hover:bg-white">China Drop &amp; Ship</a>
           </nav>
           <form onSubmit={submit} className={`relative flex items-center gap-2 rounded-full border bg-white p-1.5 shadow-soft transition ${ai.enabled ? (focus ? 'border-warm-500 ring-4 ring-warm-100' : 'border-warm-200') : 'border-ink-200'}`} data-testid={ai.enabled ? 'ai-search-bar' : 'search-bar'}>
             {ai.enabled
@@ -128,6 +132,7 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
               <button className="block w-full rounded-lg px-2 py-2 text-left hover:bg-ink-50" onClick={() => go('/#categories')}>Categories</button>
               <button className="block w-full rounded-lg px-2 py-2 text-left hover:bg-ink-50" onClick={() => go('/#how')}>How Source Easy works</button>
               <a href="/source-a-product" data-testid="nav-source-product-mobile" className="block w-full rounded-lg px-2 py-2 text-left font-semibold text-brand-700 hover:bg-ink-50">Source a product{badge(source)}</a>
+              <a href={dropShipHref()} data-testid="nav-drop-ship-mobile" className="block w-full rounded-lg px-2 py-2 text-left font-semibold text-brand-700 hover:bg-ink-50">China Drop &amp; Ship</a>
               {categories.map((c) => <button key={c.id} className="block w-full rounded-lg px-2 py-2 text-left text-ink-600 hover:bg-ink-50" onClick={() => go(`/c/${c.slug}`)}>{c.name}</button>)}
               <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-ink-400">Company</p>
               <button className="block w-full rounded-lg px-2 py-2 text-left hover:bg-ink-50" onClick={() => go('/#services')}>Services</button>
@@ -141,6 +146,7 @@ export function TopBar({ categories, products = [], onSearch, query = '' }: { ca
               <div className="mt-4"><CurrencySwitch /></div>
             </div>
             <div className="space-y-2 border-t border-ink-100 p-4">
+              <a href={dropShipHref()} data-testid="nav-drop-ship-menu" onClick={() => setOpen(false)} className="flex min-h-[44px] w-full items-center justify-center rounded-lg border border-brand-300 font-semibold text-brand-700">China Drop &amp; Ship</a>
               <button type="button" onClick={openQuote} className="flex min-h-[44px] w-full items-center justify-center rounded-lg bg-warm-500 font-semibold text-white">Request quote</button>
               <a href={PORTAL} className="flex min-h-[44px] items-center justify-center rounded-lg border border-brand-200 font-semibold text-brand-700">Customer Portal</a>
               <a href="/supplier" className="flex min-h-[44px] items-center justify-center rounded-lg border border-ink-200 font-medium text-ink-700">Supplier login</a>
