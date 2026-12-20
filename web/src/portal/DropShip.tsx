@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Check, Copy, Send, Warehouse } from 'lucide-react';
 import type { PortalApi, PortalChinaWarehouse, PortalShipping } from './api';
 import { ACCEPT, EXT, MAX_FILES, fmtSize, tooBig } from '../components/EnquiryForm';
+import { TrackzyLogoWide } from '../components/TrackzyLogo';
 
 // Trackzy · China Drop & Ship (customer portal). Buy on a Chinese platform, ship to our China warehouse, we deliver to India.
 const field = 'min-h-[48px] w-full rounded-xl border border-ink-200 bg-white px-4 text-[16px] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10';
@@ -100,9 +101,12 @@ export function NewDropShip({ api, done, cancel }: { api: PortalApi; done: (r: P
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="portal-drop-form">
       <button type="button" onClick={cancel} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button>
-      <div><span className="inline-flex rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">Trackzy · China Drop &amp; Ship</span>
+      <div className="flex flex-wrap items-center gap-4" data-testid="portal-drop-form-head">
+        <span className="inline-flex items-center rounded-2xl border border-ink-100 bg-white px-3 py-1.5 shadow-sm"><TrackzyLogoWide className="h-12 sm:h-14" /></span>
+        <div><span className="inline-flex rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">Trackzy · China Drop &amp; Ship</span>
         <h1 className="mt-2 text-xl font-semibold text-ink-900">New China Drop &amp; Ship request</h1>
         <p className="mt-1 text-sm text-ink-500">Buy from Taobao, 1688, Alibaba, or AliExpress — ship to our China warehouse and we'll deliver it to India.</p></div>
+      </div>
       <WarehouseCard api={api} />
       <div><label className={lbl} htmlFor="d-platform">Platform bought from *</label>
         <select id="d-platform" name="sourcePlatform" className={field} required defaultValue=""><option value="" disabled>Choose platform</option>{PLATFORMS.map((p) => <option key={p} value={p}>{p}</option>)}</select></div>
@@ -150,7 +154,10 @@ export function DropShipDetail({ api, r, onChange }: { api: PortalApi; r: Portal
   return (
     <div className="space-y-4" data-testid="drop-detail">
       <section className="rounded-2xl border border-ink-100 bg-white p-4 text-sm">
-        <span className="inline-flex rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white" data-testid="drop-badge">Trackzy · China Drop &amp; Ship</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center rounded-xl border border-ink-100 bg-white px-2 py-1 shadow-sm"><TrackzyLogoWide className="h-9" /></span>
+          <span className="inline-flex rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white" data-testid="drop-badge">Trackzy · China Drop &amp; Ship</span>
+        </div>
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <dt className="text-ink-500">Platform</dt><dd>{d.sourcePlatform ?? '—'}</dd>
           <dt className="text-ink-500">Marking code</dt><dd className="font-mono font-semibold text-brand-700">{d.markingCode}</dd>

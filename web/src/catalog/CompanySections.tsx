@@ -1,6 +1,7 @@
 import { ClipboardList, Factory, FileText, Mail, MapPin, MessageCircle, Phone, Ship, Sparkles } from 'lucide-react';
 import { RequestGate } from '../components/RequestGate';
 import { serviceOf, usePremiumInfo } from '../premium/api';
+import { TrackzyLogoWide } from '../components/TrackzyLogo';
 
 const PHONE = '+91 72995 41489', TEL = '+917299541489', EMAIL = 'fortuneengineering05@gmail.com';
 const WA = 'https://wa.me/917299541489';
@@ -46,7 +47,10 @@ export function CompanySections() {
           })()}
         </div>
           <aside data-testid="homepage-china-drop-ship" className="mt-5 flex flex-col overflow-hidden rounded-3xl border border-brand-100 bg-brand-50/50 p-6 shadow-soft sm:p-8 md:max-w-2xl">
-            <p className="inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white"><Ship size={14} />Trackzy Shipping</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center rounded-2xl border border-brand-100 bg-white px-3 py-1.5 shadow-soft"><TrackzyLogoWide className="h-12 sm:h-14" /></span>
+              <p className="inline-flex w-fit items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white"><Ship size={14} />Trackzy Shipping</p>
+            </div>
             <h3 className="mt-3 text-2xl font-semibold tracking-tight text-ink-900">China Drop &amp; Ship</h3>
             <p className="mt-2 flex-1 text-ink-600">Buy from Taobao, 1688, Alibaba, or AliExpress — ship to our China warehouse and we'll deliver it to India. Standard freight shipping from China to India is here too, all under Trackzy.</p>
             <a href="/shipping" data-testid="homepage-china-drop-ship-cta" className="mt-5 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 font-semibold text-white shadow hover:bg-brand-700">Explore Trackzy Shipping</a>

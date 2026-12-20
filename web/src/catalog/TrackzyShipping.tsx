@@ -1,5 +1,6 @@
 import { ArrowRight, Boxes, CheckCircle2, LogIn, PackageCheck, Plane, Scale, Ship, Truck, UserPlus, Warehouse } from 'lucide-react';
 import { portalToken } from '../portal/api';
+import { TrackzyLogoFull, TrackzyLogoWide, useTrackzyTab } from '../components/TrackzyLogo';
 
 // Trackzy — Shipping & China Drop & Ship (public landing page at /shipping; trackzy.in forwards here via GoDaddy Forwarding).
 // Same Source Easy backend and the same customer login/registration: every request needs a verified, signed-in customer.
@@ -7,8 +8,10 @@ const DROP_DESC = 'Buy from Taobao, 1688, Alibaba, or AliExpress — ship it to 
 
 export function TrackzyShippingPage() {
   const signedIn = !!portalToken.get();
+  useTrackzyTab();
   const dropHref = signedIn ? '/portal#/s/drop' : '/portal?next=drop-ship';
   const shipHref = signedIn ? '/portal#/s/new' : '/portal?next=shipping';
+  const homeHref = /^(www\.)?trackzy\.in$/i.test(location.hostname) ? '/' : '/shipping';
   const steps = [
     [Boxes, 'Buy and ship to our China warehouse', 'Order on Taobao, 1688, Alibaba, AliExpress or another platform and enter our China warehouse address with your personal marking code (SE-…).'],
     [Scale, 'We receive, check and weigh', 'Our China warehouse team matches the parcel to your marking code, checks it and records the actual weight and size.'],
@@ -19,10 +22,9 @@ export function TrackzyShippingPage() {
     <div className="min-h-screen bg-white text-ink-800" data-testid="trackzy-shipping-page">
       <header className="sticky top-0 z-10 border-b border-ink-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <a href="/shipping" className="flex items-center gap-2" aria-label="Trackzy shipping">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-brand-600 to-accent-600 text-white"><Ship size={20} /></span>
-            <span className="text-lg font-semibold text-ink-900">Trackzy</span>
-            <span className="hidden rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 sm:inline">by Source Easy</span>
+          <a href={homeHref} className="flex min-w-0 items-center gap-2" aria-label="Trackzy shipping">
+            <TrackzyLogoWide className="h-10 sm:h-12" />
+            <span className="hidden rounded-md bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 md:inline">by Source Easy</span>
           </a>
           <nav className="flex items-center gap-2 text-sm">
             <a href="/" className="hidden rounded-lg px-3 py-2 text-ink-600 hover:bg-ink-50 sm:inline-block">Source Easy home</a>
@@ -34,7 +36,13 @@ export function TrackzyShippingPage() {
       </header>
 
       <section className="bg-gradient-to-br from-brand-700 via-brand-600 to-accent-600 text-white">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+        <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-12 sm:px-6 sm:py-16 md:grid-cols-[1fr_auto]">
+          <div className="flex justify-center md:col-start-2 md:row-start-1">
+            <div className="rounded-3xl bg-white p-4 shadow-lift sm:p-6" data-testid="trackzy-hero-logo">
+              <TrackzyLogoFull className="h-48 sm:h-60 md:h-72 lg:h-80" />
+            </div>
+          </div>
+          <div className="md:col-start-1 md:row-start-1">
           <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wide"><Truck size={14} />Trackzy · Shipping &amp; China Drop &amp; Ship</p>
           <h1 className="mt-4 max-w-3xl text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">Ship from China to India with Trackzy</h1>
           <p className="mt-4 max-w-2xl text-lg text-brand-50">Standard freight shipping and China Drop &amp; Ship, handled by the Source Easy team in China and India. Sign in with your Source Easy customer account to raise a request.</p>
@@ -43,6 +51,7 @@ export function TrackzyShippingPage() {
             <a href={shipHref} data-testid="trackzy-cta-shipping" className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-white px-6 font-semibold text-brand-700 shadow hover:bg-brand-50"><Ship size={18} />Standard Shipping Request</a>
           </div>
           {!signedIn && <p className="mt-4 text-sm text-brand-100">Shipping requests are for registered, approved Source Easy customers. New here? Register with your mobile number and email — our team will call you to verify and email your login details.</p>}
+          </div>
         </div>
       </section>
 
@@ -85,7 +94,7 @@ export function TrackzyShippingPage() {
         </div>
       </section>
 
-      <footer className="border-t border-ink-100 py-6 text-center text-sm text-ink-500">© {new Date().getFullYear()} Trackzy · Source Easy<br />Developed and maintained by Fortune AI Technologies</footer>
+      <footer className="border-t border-ink-100 py-6 text-center text-sm text-ink-500"><TrackzyLogoWide className="mx-auto mb-3 h-12" /><p>© {new Date().getFullYear()} Trackzy · Source Easy<br />Developed and maintained by Fortune AI Technologies</p></footer>
     </div>
   );
 }

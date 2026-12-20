@@ -190,6 +190,8 @@ class _NewShippingScreenState extends State<NewShippingScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Trackzy · New shipping request')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
+          const Align(alignment: Alignment.centerLeft, child: TrackzyLogo(key: Key('trackzy-logo'), height: 56)),
+          const SizedBox(height: 12),
           Card(child: ListTile(key: const Key('ns-drop'), leading: const Icon(Icons.warehouse_outlined), title: const Text('Bought on Taobao, 1688, Alibaba or AliExpress?'),
               subtitle: const Text('Use China Drop & Ship — send it to our China warehouse.'), trailing: const Icon(Icons.chevron_right),
               onTap: () async { final r = await Navigator.push(context, MaterialPageRoute(builder: (_) => NewDropShipScreen(api: widget.api))); if (r != null && context.mounted) Navigator.pop(context, r); })),

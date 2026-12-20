@@ -11,6 +11,18 @@ const dropPrefs = [('AIR', 'Air'), ('SEA', 'Sea'), ('BOTH', 'Quote both')];
 bool isDropShip(Json r) => r['serviceType'] == 'CHINA_DROP_SHIP';
 const dropUnconfigured = 'Our team will share our China warehouse address and your parcel marking code as soon as you submit your request.';
 
+/// Official Trackzy logo (horizontal lockup: pin illustration + wordmark) on a white rounded tile.
+class TrackzyLogo extends StatelessWidget {
+  const TrackzyLogo({super.key, this.height = 48});
+  final double height;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE3E8EF))),
+        child: Image.asset('assets/brand/trackzy-logo-wide.png', height: height, fit: BoxFit.contain, semanticLabel: 'Trackzy'),
+      );
+}
+
 class DropBadge extends StatelessWidget {
   const DropBadge({super.key});
   @override
@@ -122,7 +134,9 @@ class _NewDropShipScreenState extends State<NewDropShipScreen> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('China Drop & Ship')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          const DropBadge(),
+          const Align(alignment: Alignment.centerLeft, child: TrackzyLogo(key: Key('trackzy-logo'), height: 64)),
+          const SizedBox(height: 10),
+          const Align(alignment: Alignment.centerLeft, child: DropBadge()),
           const SizedBox(height: 8),
           const Text('Buy from Taobao, 1688, Alibaba, or AliExpress — ship to our China warehouse and we’ll deliver it to India.'),
           const SizedBox(height: 12),

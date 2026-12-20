@@ -460,7 +460,11 @@ class TrackzyShippingHeader extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [Icon(Icons.local_shipping), SizedBox(width: 8), Expanded(child: Text('Trackzy · Shipping & China Drop & Ship', style: TextStyle(fontWeight: FontWeight.w700)))]),
+          const Row(children: [
+            TrackzyLogo(key: Key('trackzy-logo'), height: 44),
+            SizedBox(width: 10),
+            Expanded(child: Text('Shipping & China Drop & Ship', style: TextStyle(fontWeight: FontWeight.w700))),
+          ]),
           const SizedBox(height: 4),
           const Text('Standard freight from China to India, or buy on Taobao, 1688, Alibaba or AliExpress and drop it at our China warehouse.'),
           const SizedBox(height: 8),
