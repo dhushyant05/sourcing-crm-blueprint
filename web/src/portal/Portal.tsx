@@ -4,7 +4,6 @@ import { PortalApi, PortalHttpError, portalToken, type PortalMe, type PortalQuot
 import { ACCEPT, EXT, MAX_FILES, fmtSize, tooBig } from '../components/EnquiryForm';
 import { NewShipping, ShippingDetail, ShippingList } from './Shipping';
 import { NewDropShip } from './DropShip';
-import { Warehouse } from 'lucide-react';
 import { WorkflowTracker } from './Workflow';
 import type { PortalShipping, PortalNotifyPrefs } from './api';
 import { PortalGreeting } from '../greetings/Portal';
@@ -15,6 +14,7 @@ import { takePrefill } from '../components/RequestGate';
 import { Dashboard, ManufacturerCard, PortalBell } from './Inbox';
 import { DASH_FILTER_LABEL, isDashFilter, requestMatchesFilter, shippingMatchesFilter, type DashFilter } from './dashLinks';
 import { openSupportWidget } from '../support/open-support';
+import { TrackzyMark, useTrackzyTab } from '../components/TrackzyLogo';
 
 // Customer portal (English only, mobile-first). Separate login from the staff app; every call goes to /api/portal/*.
 const STAGES: [string, string][] = [['RECEIVED', 'Received'], ['SOURCING', 'Sourcing'], ['QUOTE_READY', 'Quote ready'], ['DECIDED', 'Decided'], ['ORDER', 'Order'], ['SHIPPED', 'Shipped'], ['DELIVERED', 'Delivered']];
@@ -168,8 +168,8 @@ function Home({ list, ships, go, api, refreshKey, filter }: { list: PortalReques
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-ink-900">Dashboard</h1>
         <div className="flex flex-wrap gap-2"><button onClick={() => go('#/new')} className={primary} data-testid="portal-new"><Plus size={18} />Sourcing</button>
-          <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><Truck size={18} />Trackzy Shipping</button>
-          <button onClick={() => go('#/s/drop')} className={ghost} data-testid="portal-new-drop"><Warehouse size={18} />China Drop &amp; Ship</button>
+          <button onClick={() => go('#/s/new')} className={ghost} data-testid="portal-new-shipping"><TrackzyMark className="h-6 w-6" />Trackzy Shipping</button>
+          <button onClick={() => go('#/s/drop')} className={ghost} data-testid="portal-new-drop"><TrackzyMark className="h-6 w-6" />China Drop &amp; Ship</button>
           <button onClick={() => go('#/premium/new/source-product')} className={ghost} data-testid="portal-source-product"><Package size={18} />Source a product</button></div>
       </div>
       <Dashboard api={api} go={go} refreshKey={refreshKey} />
@@ -329,6 +329,7 @@ function NotifyPrefs({ api, back }: { api: PortalApi; back: () => void }) {
 
 export function Portal() {
   const api = useMemo(() => new PortalApi(), []);
+  useTrackzyTab('Trackzy — Customer portal');
   const [signedIn, setSignedIn] = useState(!!portalToken.get()), [me, setMe] = useState<PortalMe | null>(null), [pw, setPw] = useState(false);
   const [view, setView] = useState<View>(fromHash), [list, setList] = useState<PortalRequest[] | null>(null), [reasons, setReasons] = useState<string[]>(Object.keys(REASONS)), [flash, setFlash] = useState<string | null>(null);
   api.onAuthError = () => { portalToken.set(null); setSignedIn(false); setMe(null); };

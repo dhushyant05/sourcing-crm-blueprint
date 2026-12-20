@@ -6,6 +6,7 @@ import { PortalHttpError } from './api';
 import { ACCEPT, EXT, MAX_FILES, fmtSize, tooBig } from '../components/EnquiryForm';
 import { DropShipDetail, isDrop } from './DropShip';
 import { Warehouse } from 'lucide-react';
+import { TrackzyLogoWide } from '../components/TrackzyLogo';
 
 // Customer portal: Shipping Requests (SH-YYMM-NNNN). English only, mobile-first.
 const field = 'min-h-[48px] w-full rounded-xl border border-ink-200 bg-white px-4 text-[16px] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-500/10';
@@ -61,7 +62,10 @@ export function ShippingList({ list, go, empty }: { list: PortalShipping[] | nul
   if (!list.length) return empty ? <div className="rounded-2xl border border-dashed border-ink-200 p-8 text-center text-sm text-ink-500">{empty}</div> : null;
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold text-ink-900">Trackzy shipping requests</h2>
+      <div className="flex items-center gap-3" data-testid="portal-shipping-section-head">
+        <span className="inline-flex items-center rounded-xl border border-ink-100 bg-white px-2 py-1 shadow-sm"><TrackzyLogoWide className="h-9" /></span>
+        <h2 className="font-semibold text-ink-900">Trackzy shipping requests</h2>
+      </div>
       <ul className="space-y-3" data-testid="portal-shipping-list">
         {list.map((r) => { const st = srShown(r); return (
           <li key={r.id}><button onClick={() => go(`#/s/${r.id}`)} className="w-full rounded-2xl border border-ink-100 bg-white p-4 text-left shadow-sm hover:border-brand-200">
@@ -93,8 +97,11 @@ export function NewShipping({ api, done, cancel }: { api: PortalApi; done: (r: P
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="portal-shipping-form">
       <button type="button" onClick={cancel} className="inline-flex items-center gap-1 text-sm text-ink-500"><ArrowLeft size={16} />Back</button>
-      <div><span className="inline-flex rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">Trackzy Shipping</span>
+      <div className="flex flex-wrap items-center gap-4" data-testid="portal-shipping-form-head">
+        <span className="inline-flex items-center rounded-2xl border border-ink-100 bg-white px-3 py-1.5 shadow-sm"><TrackzyLogoWide className="h-12 sm:h-14" /></span>
+        <div><span className="inline-flex rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">Trackzy Shipping</span>
         <h1 className="mt-2 text-xl font-semibold text-ink-900">New shipping request</h1></div>
+      </div>
       <button type="button" onClick={() => { location.hash = '#/s/drop'; }} data-testid="sr-goto-drop" className="flex w-full items-center gap-3 rounded-xl border border-brand-200 bg-brand-50/60 p-3 text-left text-sm text-brand-800 hover:bg-brand-50">
         <Warehouse size={20} /><span className="flex-1"><b>Bought on Taobao, 1688, Alibaba or AliExpress?</b> Use China Drop &amp; Ship — send it to our China warehouse.</span></button>
       <div role="radiogroup" aria-label="What are we shipping?" className="grid grid-cols-2 gap-2">
